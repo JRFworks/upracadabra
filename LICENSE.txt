@@ -1,0 +1,81 @@
+Upracadabra Personal-Use License
+
+Copyright (c) 2026 JRF Works, LLC. All rights reserved except as expressly granted below.
+
+1. Covered materials
+
+This license applies only to those parts of Upracadabra!, including its software,
+source code, documentation and artwork, that JRF Works, LLC owns or is authorized
+to license under these terms (the "Covered Materials"). It does not assert ownership
+of third-party materials or exclusive rights in material that applicable law does
+not protect. Third-party components and their separate licenses are addressed in
+section 5.
+
+2. Free personal use of official builds
+
+Subject to these terms, JRF Works, LLC grants an individual a limited,
+nonexclusive, nontransferable, nonsublicensable license to download, install and
+run unmodified official Upracadabra builds, free of charge, solely for that
+individual's private, noncommercial personal use. An official build is one
+released or expressly designated by JRF Works, LLC as an official build. You may
+make copies reasonably necessary for your own permitted installation and backup.
+
+This permission does not include use for or on behalf of an employer, client,
+business, profession, income-generating activity or other organization. It does
+not include organizational, educational-institution, school, charity or nonprofit
+use, even without payment or profit. Such use requires separate written permission
+from JRF Works, LLC. Private personal use by an individual is not expanded by the
+fact that the software is free of charge.
+
+3. Restrictions and reserved rights
+
+Except with separate written permission from JRF Works, LLC, or to the extent
+permitted by applicable law or a separate third-party license, you may not modify
+the Covered Materials, create derivative works, redistribute or sublicense them,
+rent or sell them, or use them commercially. The installation and backup copies
+expressly allowed in section 2 remain permitted. All rights not expressly granted
+are reserved. No trademark or endorsement permission is granted.
+
+4. Source visibility and hosting-platform rights
+
+If source code is made available for inspection, that visibility permits
+inspection only; it does not grant permission to modify it, build or distribute
+unofficial versions, incorporate it into another product, or use it for a purpose
+not allowed above. This is a proprietary personal-use license, not an open-source
+license.
+
+Nothing in this license restricts rights granted separately under applicable law
+or a hosting platform's terms. In particular, if Covered Materials are published
+in a public GitHub repository, GitHub and its users retain the viewing, forking
+and other rights granted under the applicable GitHub Terms of Service. This
+license does not purport to revoke or narrow those platform rights. Making source
+visible does not by itself grant additional rights under this license.
+
+5. Third-party components and notices
+
+Third-party components and materials retain their own copyright notices and
+licenses. Their terms control those components and prevail over any conflicting
+restriction here. This license does not restrict rights granted by those licenses,
+including modification, redistribution, reverse engineering, debugging or source
+access rights where applicable. See THIRD-PARTY-NOTICES.txt and the individual
+texts under LICENSES/third-party. The same complete notices are available offline
+from About > Third-party notices. Do not remove notices required by those terms.
+
+6. Warranty and liability
+
+To the extent permitted by applicable law, the Covered Materials are provided
+"as is" and "as available", without warranties of any kind, express or implied,
+including merchantability, fitness for a particular purpose and noninfringement.
+No uninterrupted, error-free or update-compatible operation is promised.
+
+To the extent permitted by applicable law, JRF Works, LLC is not liable for loss
+or damage arising from use of or inability to use the Covered Materials, including
+loss of data, profits or business, or indirect, incidental, special or consequential
+damages. These limitations do not exclude or limit liability or rights that cannot
+lawfully be excluded or limited. Applicable mandatory statutory rights remain.
+
+7. Separate permission
+
+For permission beyond this license, contact JRF Works, LLC through its official
+website: https://jrf.works . No broader permission is implied by silence, source
+visibility or availability of an official build.
