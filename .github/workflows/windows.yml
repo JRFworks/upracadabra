@@ -33,5 +33,47 @@ jobs:
           dotnet-version: "10.0.405"
       - name: Build Windows x64
         run: dotnet build src/Upracadabra.App -c Release -r win-x64
-      - name: Run Windows tests
-        run: dotnet test tests/Upracadabra.Tests -c Release -r win-x64
+      - name: Build Windows tests
+        run: dotnet build tests/Upracadabra.Tests -c Release -r win-x64
+      # GitHub's Windows runner is elevated. Several tests verify the actual
+      # Windows token of the test host and child processes before doing work.
+      - name: Run Windows tests as a standard user
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Disposable hosted VM required.' }
+          $name = 'UprTest' + [guid]::NewGuid().ToString('N').Substring(0,10)
+          $secret = ConvertTo-SecureString ('aA1!' + [guid]::NewGuid().ToString('N')) -AsPlainText -Force
+          $account = New-LocalUser -Name $name -Password $secret -AccountExpires (Get-Date).AddHours(1)
+          try {
+            $users = Get-LocalGroup -SID 'S-1-5-32-545'
+            if ($account.SID.Value -notin (Get-LocalGroupMember -Group $users).SID.Value) {
+              Add-LocalGroupMember -Group $users -Member $account
+            }
+            $assembly = Get-Item 'tests/Upracadabra.Tests/bin/Release/*/win-x64/Upracadabra.Tests.dll'
+            if (@($assembly).Count -ne 1) { throw 'Expected exactly one test assembly.' }
+            $info = New-Object System.Diagnostics.ProcessStartInfo
+            $info.FileName = (Get-Command dotnet.exe).Source
+            $info.WorkingDirectory = $assembly.DirectoryName
+            $info.Arguments = 'vstest Upracadabra.Tests.dll'
+            $info.UserName = $name
+            $info.Domain = $env:COMPUTERNAME
+            $info.Password = $secret
+            $info.LoadUserProfile = $true
+            $info.UseShellExecute = $false
+            $info.CreateNoWindow = $true
+            $info.RedirectStandardOutput = $true
+            $info.RedirectStandardError = $true
+            $process = [Diagnostics.Process]::Start($info)
+            $stdout = $process.StandardOutput.ReadToEndAsync()
+            $stderr = $process.StandardError.ReadToEndAsync()
+            $process.WaitForExit()
+            Write-Output $stdout.Result
+            Write-Output $stderr.Result
+            if ($process.ExitCode -ne 0 -or $stdout.Result -notmatch 'Passed:\s+[1-9]') {
+              throw 'Standard-user test run failed or ran no tests.'
+            }
+          } finally {
+            Remove-LocalUser -SID $account.SID
+            $secret.Dispose()
+          }

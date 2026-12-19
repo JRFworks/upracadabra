@@ -44,7 +44,7 @@ dotnet test tests/Upracadabra.Tests -c Release -r win-x64
 dotnet run --project src/Upracadabra.App -c Release -r win-x64 --no-build
 ```
 
-Launching the app starts a real scan by default. Run tests separately from the app. To remove a local build, close it and remove the build folder. If you used Setup, uninstall through **Settings → Apps → Installed apps**. Local preferences and recovery data are kept separately.
+Launching the app starts a real scan by default. Run tests from a regular Windows terminal without administrator privileges. Some tests verify that Windows refuses privileged operations. To remove a local build, close it and remove the build folder. If you used Setup, uninstall through **Settings → Apps → Installed apps**. Local preferences and recovery data are kept separately.
 
 ### Check a release candidate
 
