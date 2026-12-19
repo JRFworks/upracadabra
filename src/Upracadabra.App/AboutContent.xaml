@@ -1,0 +1,10 @@
+<UserControl x:Class="Upracadabra.App.AboutContent" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+ <StackPanel x:Name="AboutBody">
+  <Image x:Name="AboutLogo" Source="Assets/logo-transparent-0.1.10.png" Width="280" Height="84" Stretch="Uniform" HorizontalAlignment="Center" Margin="0,0,0,12" AutomationProperties.Name="Upracadabra!"/>
+  <TextBlock x:Name="AccessibleLogo" Text="Upracadabra!" FontFamily="Georgia" FontSize="30" Foreground="{DynamicResource Ink}" HorizontalAlignment="Center" Visibility="Collapsed" Margin="0,14,0,26"/>
+  <TextBlock HorizontalAlignment="Center" TextAlignment="Center" FontSize="13" Margin="0,0,0,14"><Hyperlink x:Name="LicenseLink" Foreground="{DynamicResource Gold}" Click="OnLicense">License</Hyperlink><Run Text="  ·  "/><Hyperlink x:Name="ThirdPartyLink" Foreground="{DynamicResource Gold}" Click="OnThirdPartyNotices">Third-party notices</Hyperlink></TextBlock>
+  <TextBlock x:Name="VersionText" HorizontalAlignment="Center" TextAlignment="Center" Foreground="{DynamicResource Muted}" FontSize="13" Margin="0,0,0,10"/>
+  <TextBlock x:Name="CopyrightNotice" HorizontalAlignment="Center" TextAlignment="Center" Foreground="{DynamicResource Muted}" FontSize="12"><Run Text="© 2026 "/><Hyperlink Foreground="{DynamicResource Gold}" NavigateUri="https://github.com/JRFworks/upracadabra" RequestNavigate="OnAuthorLink">JRFworks</Hyperlink></TextBlock>
+  <Button x:Name="InstallButton" Content="_Update Upracadabra!" Click="OnInstall" BorderBrush="{DynamicResource Gold}" Visibility="Collapsed"/>
+ </StackPanel>
+</UserControl>

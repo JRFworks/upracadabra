@@ -1,0 +1,61 @@
+"""Offline negative controls for the release checks. Uses only synthetic data."""
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import privacy
+
+
+class ReleaseChecks(unittest.TestCase):
+    def test_identity_exception_only_for_original_docs(self):
+        docs = b"Upracadabra Documentation <docs@upracadabra.invalid>\n"
+        owner = privacy.PROJECT_ID + b"\n"
+        privacy.check_identity(privacy.DOCS_ROOT, docs * 2)
+        privacy.check_identity("new", owner * 2)
+        for people in [docs * 2, docs + owner, owner + docs, owner,
+                       owner + b"Example <author@example.invalid>\n"]:
+            with self.assertRaises(ValueError):
+                privacy.check_identity("new", people)
+
+    def test_nested_and_escaped_profile_paths(self):
+        for slash in ["/", "\\", "\\\\"]:
+            value = slash.join(["Z:", "Users", "example", "settings"])
+            for enc in ("utf-8", "utf-16"):
+                with self.assertRaises(ValueError):
+                    privacy.inspect_data(value.encode(enc), "sample")
+
+    def test_unaligned_binary_markers(self):
+        for value in ["Z:" + "/Users/example", "run." + "pdb", "--owner-" + "test",
+                      "S-1-5-21-" + "456789-10-11-12"]:
+            for enc in ("utf-8", "utf-16le"):
+                with self.assertRaises(ValueError):
+                    privacy.inspect_data(b"\x01" + value.encode(enc), "sample.dll",
+                                         binary=True, product=True)
+
+    def test_no_device_captures(self):
+        for data in [b'{"ComputerName":' + b'"fixture"}', b'{"Snapshot":' + b'{"Rows":[]}}',
+                     b'{"Installed":' + b'{"InstalledVersion":"1"}}']:
+            with self.assertRaises(ValueError):
+                privacy.inspect_data(data, "sample")
+
+    def test_forbidden_history_paths(self):
+        for name in ["src/archive/example.cs", "src/snapshot.json", "docs/proof.png",
+                     "tests/sample.trx", "scripts/export.bundle", "tests/Fixtures/new.jsonl"]:
+            with self.assertRaises(ValueError):
+                privacy.check_path(name, {})
+
+    def test_closed_file_list(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            (folder / "expected.txt").write_text("fixture", encoding="utf-8")
+            privacy.validate_files(folder, {"expected.txt"})
+            (folder / "snapshot.json").write_text("{}", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                privacy.validate_files(folder, {"expected.txt"})
+
+
+if __name__ == "__main__":
+    unittest.main()

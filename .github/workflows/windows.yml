@@ -1,0 +1,37 @@
+name: Windows build
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Verify public history
+        run: python -I -B scripts/privacy.py source
+      - name: Test privacy checks
+        run: python -I -B tests/privacy_tests.py
+      - name: Test packaging rules
+        run: ./tests/Upracadabra.Tests/PackScriptContractTests.ps1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "10.0.405"
+      - name: Build Windows x64
+        run: dotnet build src/Upracadabra.App -c Release -r win-x64
+      - name: Run Windows tests
+        run: dotnet test tests/Upracadabra.Tests -c Release -r win-x64

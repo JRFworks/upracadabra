@@ -1,0 +1,110 @@
+using System.Windows;
+using System.Windows.Controls;
+using Upracadabra.Core.AppUpdates;
+
+namespace Upracadabra.App;
+
+internal sealed partial class ModalContent
+{
+    internal static ModalContent UpdateDetails(BatchUpdateResult result) => Results(result, null);
+
+    internal static ModalContent Results(BatchUpdateResult result, Action<Uri>? open,
+        Action<BatchItemOutcome>? reviewOptions=null, Action<BatchItemOutcome>? recheck=null, TimeProvider? timeProvider=null,
+        Func<BatchItemOutcome,CompatibilityDecision?>? compatibilityResolver=null, Func<BatchItemOutcome,bool>? pending=null,
+        IReadOnlySet<string>? approvedKeys=null, Func<BatchItemOutcome,string?>? confirmedAfterCheck=null)
+    {
+        var clock = timeProvider ?? TimeProvider.System;
+        // The coordinator also records apps that couldn't be prepared. Keep those
+        // diagnostics available without increasing the count the user approved.
+        bool Included(BatchItemOutcome item) => approvedKeys is null ||
+            approvedKeys.Contains(Core.Inventory.InstalledInstanceKey.For(item.Row.Installed));
+        var outcomes = result.Items.Where(Included).Select(item =>
+            (Item:item, Display:confirmedAfterCheck?.Invoke(item) is { } installed
+                ? new OutcomeDisplay("Version confirmed", $"Windows now reports {installed}.", "Good", Updated:true)
+                : Describe(item, pending?.Invoke(item) == true))).ToArray();
+        var updated = outcomes.Count(x => x.Display.Updated);
+        var allCancelled = outcomes.Length > 0 && outcomes.All(x => x.Display.Cancelled);
+        var title = outcomes.Length switch
+        {
+            0 => "Update results",
+            1 when updated == 1 => "Update complete",
+            1 when allCancelled => "Update canceled",
+            1 => "Update needs attention",
+            _ when allCancelled => "Updates canceled",
+            _ when updated == outcomes.Length => $"{updated} apps updated",
+            _ => $"{updated} of {outcomes.Length} apps updated"
+        };
+        var modal = new ModalContent(title, no:"Done", confirmation:false) { PreferredWidth=606, IsUpdatePanel=true };
+        modal.CancelButton.SetResourceReference(BackgroundProperty, "Gold");
+        modal.CancelButton.SetResourceReference(ForegroundProperty, "OnAccent");
+        modal.CancelButton.SetResourceReference(BorderBrushProperty, "Gold");
+        modal.CancelButton.FontWeight = FontWeights.SemiBold;
+
+        // Problems come first, but successful installations remain part of the receipt.
+        foreach (var (item, display) in outcomes.OrderBy(x => x.Display.Updated)) AddRow(item, display);
+        var skipped = result.Items.Where(item => !Included(item)).ToArray();
+        if (skipped.Length != 0)
+        {
+            modal.Add("Outside this update", 14, true);
+            foreach (var item in skipped) AddRow(item, new("Skipped", "This app wasn’t ready for review.", "Muted"));
+        }
+        return modal;
+
+        void AddRow(BatchItemOutcome item, OutcomeDisplay display)
+        {
+            var card = new UpdateAppCard(item, display.Status, display.Message, display.Color, () => OutcomeDetails(item));
+            if (!display.Updated && item.Disposition is (BatchItemDisposition.Failed or BatchItemDisposition.Blocked or BatchItemDisposition.NeedsReview))
+            {
+                if (reviewOptions is not null && compatibilityResolver?.Invoke(item) is not null)
+                {
+                    var review = LinkButton("Review options");
+                    review.Click += (_, _) => reviewOptions(item);
+                    card.Options.Children.Add(review);
+                }
+                else if (recheck is not null)
+                {
+                    var check = LinkButton("Check again");
+                    check.Click += (_, _) => recheck(item);
+                    card.Options.Children.Add(check);
+                }
+                if (open is not null && item.GetOfficialPage(clock.GetUtcNow()) is not null)
+                    card.Options.Children.Add(OfficialPageButton(item, open, clock));
+            }
+            modal.Body.Children.Add(card);
+        }
+    }
+
+    private sealed record OutcomeDisplay(string Status, string Message, string Color="Concern", bool Updated=false, bool Cancelled=false);
+
+    private static OutcomeDisplay Describe(BatchItemOutcome item, bool pending)
+    {
+        var native = item.NativeResult;
+        var row = item.ConfirmedRow ?? item.Row;
+        var version = native?.Installation?.InstalledVersion ?? SelectedExecutionTarget.For(row)?.Version;
+        var display = item.Disposition switch
+        {
+            BatchItemDisposition.Updated when pending || native?.ReconciliationRequired == true =>
+                new OutcomeDisplay("Check needed", "The update finished. Check the installed version before retrying."),
+            BatchItemDisposition.Updated => new OutcomeDisplay("Updated",
+                version is null ? "Installation verified." : $"{RowPresentation.InstalledVersion(row)} → {version}", "Good", Updated:true),
+            BatchItemDisposition.PendingRegistration => new OutcomeDisplay("Waiting for Windows",
+                "App Installer is registering. Upracadabra checks again automatically.", "Gold"),
+            BatchItemDisposition.Uncertain => new OutcomeDisplay("May still be running", "Wait for the installer before trying again."),
+            BatchItemDisposition.FinishedUnverified => new OutcomeDisplay("Unverified", "Check the installed version before trying again."),
+            BatchItemDisposition.Cancelled when native?.CompletionEvidence == UpdateCompletionEvidence.NoMutation =>
+                new OutcomeDisplay("Canceled", "No installer started.", "Muted", Cancelled:true),
+            BatchItemDisposition.Cancelled => new OutcomeDisplay("Check needed", "Cancellation was requested. Check the app before retrying."),
+            BatchItemDisposition.NeedsReview => new OutcomeDisplay("Review again", "The update changed. Check for updates again."),
+            BatchItemDisposition.Blocked => new OutcomeDisplay("Couldn’t start",
+                item.PreparationFailure?.Message ?? "Check for updates again before retrying."),
+            BatchItemDisposition.Failed when native?.Status == "NotUpdated" =>
+                new OutcomeDisplay("Not active yet", "Windows still shows an older version. Use Check now before retrying."),
+            BatchItemDisposition.Failed when native?.Status == "VerificationFailed" =>
+                new OutcomeDisplay("Check needed", "The installer finished. Use Check now to confirm the installed version."),
+            _ => new OutcomeDisplay("Failed", "The installer couldn’t finish. Check the details before trying again.")
+        };
+        if (native?.RestartReported == true)
+            display = display with { Message = display.Message + " A restart was requested." };
+        return display;
+    }
+}

@@ -1,0 +1,19 @@
+{
+  "Microsoft.AppInstaller": "https://github.com/microsoft/winget-cli/releases",
+  "Audacity.Audacity": "https://www.audacityteam.org/download/windows/",
+  "AutoHotkey.AutoHotkey": "https://www.autohotkey.com/download/",
+  "Anthropic.Claude": "https://claude.com/download",
+  "ElectronicArts.EADesktop": "https://www.ea.com/ea-app",
+  "GitHub.cli": "https://cli.github.com/",
+  "IrfanSkiljan.IrfanView": "https://www.irfanview.com/main_download_engl.htm",
+  "Microsoft.Teams": "https://www.microsoft.com/en-us/microsoft-teams/download-app",
+  "Microsoft.VCRedist.2015+.x64": "https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170",
+  "Microsoft.VCRedist.2015+.x86": "https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170",
+  "Microsoft.DotNet.Runtime.6": "https://dotnet.microsoft.com/en-us/download/dotnet/6.0",
+  "Microsoft.DotNet.DesktopRuntime.8": "https://dotnet.microsoft.com/en-us/download/dotnet/8.0",
+  "Mozilla.Firefox": "https://www.mozilla.org/en-US/firefox/new/",
+  "OpenJS.NodeJS.LTS": "https://nodejs.org/en/download",
+  "Microsoft.Outlook": "https://www.microsoft.com/en-us/microsoft-365/outlook/outlook-for-windows",
+  "Microsoft.WSL": "https://learn.microsoft.com/en-us/windows/wsl/install",
+  "Microsoft.WindowsTerminal": "https://learn.microsoft.com/en-us/windows/terminal/install"
+}

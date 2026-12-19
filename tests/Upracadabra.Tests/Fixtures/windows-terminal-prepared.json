@@ -1,0 +1,409 @@
+{
+  "CapturedAt": "2024-01-01T00:00:00+00:00",
+  "Row": {
+    "Installed": {
+      "Identity": "family:microsoft.windowsterminal_8wekyb3d8bbwe:",
+      "Name": "Windows Terminal",
+      "Publisher": "",
+      "InstalledVersion": "1.0.0.0",
+      "Architecture": "x64",
+      "Scope": "user",
+      "Channel": "",
+      "Origins": [
+        "WinGet installed catalog",
+        "Current-user packages"
+      ],
+      "IdentityEvidence": [
+        {
+          "Kind": "winget-msix",
+          "Key": "MSIX\\Microsoft.WindowsTerminal_1.0.0.0_x64__8wekyb3d8bbwe",
+          "Name": "Windows Terminal",
+          "Publisher": "",
+          "Version": "1.0.0.0",
+          "Scope": "unknown",
+          "View": null,
+          "UpgradeCode": null,
+          "ProductState": null,
+          "PublisherIdentity": null,
+          "FullName": "Microsoft.WindowsTerminal_1.0.0.0_x64__8wekyb3d8bbwe",
+          "Architecture": null,
+          "PayloadRoot": null,
+          "EntryPoint": null,
+          "EntryPointOwner": null,
+          "IsBounded": true
+        },
+        {
+          "Kind": "msix",
+          "Key": "Microsoft.WindowsTerminal_8wekyb3d8bbwe",
+          "Name": "Microsoft.WindowsTerminal",
+          "Publisher": "Microsoft Corporation",
+          "Version": "1.0.0.0",
+          "Scope": "user",
+          "View": null,
+          "UpgradeCode": null,
+          "ProductState": null,
+          "PublisherIdentity": "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
+          "FullName": "Microsoft.WindowsTerminal_1.0.0.0_x64__8wekyb3d8bbwe",
+          "Architecture": "x64",
+          "PayloadRoot": null,
+          "EntryPoint": null,
+          "EntryPointOwner": null,
+          "IsBounded": true
+        }
+      ],
+      "IdentityEvidenceIncomplete": false,
+      "HasConflictingKnownChannels": false,
+      "InstanceCorrelation": null,
+      "ObservedChannels": [
+        ""
+      ],
+      "ProductCode": null,
+      "PackageFamilyName": "microsoft.windowsterminal_8wekyb3d8bbwe",
+      "CatalogPackageId": "MSIX\\Microsoft.WindowsTerminal_1.0.0.0_x64__8wekyb3d8bbwe",
+      "InstallerType": "msix",
+      "ConflictingVersions": false,
+      "ObservedVersions": [
+        "1.0.0.0"
+      ]
+    },
+    "Catalog": {
+      "Confidence": "High",
+      "Outcome": "Success",
+      "Latest": {
+        "SourceId": "Microsoft.Winget.Source_8wekyb3d8bbwe",
+        "PackageId": "Microsoft.WindowsTerminal",
+        "Version": "2.0.0.0",
+        "Channel": "",
+        "Architecture": "unknown",
+        "InstallerType": "unknown",
+        "InstallerUri": null,
+        "Scope": "user",
+        "IsApplicable": null,
+        "OfficialPage": "https://docs.microsoft.com/windows/terminal",
+        "SourceUpdatedAt": "2024-01-01T00:00:00+00:00",
+        "Sha256": null
+      },
+      "Relation": "Greater",
+      "CheckedAt": "2024-01-01T00:00:00+00:00",
+      "Evidence": "Unique exact product code/package family match in predefined WinGet source.",
+      "NativeTargetProof": {
+        "CatalogGreatest": {
+          "SourceId": "Microsoft.Winget.Source_8wekyb3d8bbwe",
+          "PackageId": "Microsoft.WindowsTerminal",
+          "Version": "2.0.0.0",
+          "Channel": "",
+          "Architecture": "x64",
+          "InstallerType": "msix",
+          "InstallerUri": null,
+          "Scope": "user",
+          "IsApplicable": true,
+          "OfficialPage": "https://learn.microsoft.com/en-us/windows/terminal/install",
+          "SourceUpdatedAt": "2024-01-01T00:00:00+00:00",
+          "Sha256": null
+        },
+        "SelectedTarget": {
+          "SourceId": "Microsoft.Winget.Source_8wekyb3d8bbwe",
+          "PackageId": "Microsoft.WindowsTerminal",
+          "Version": "2.0.0.0",
+          "Channel": "",
+          "Architecture": "unknown",
+          "InstallerType": "unknown",
+          "InstallerUri": null,
+          "Scope": "user",
+          "IsApplicable": null,
+          "OfficialPage": "https://docs.microsoft.com/windows/terminal",
+          "SourceUpdatedAt": "2024-01-01T00:00:00+00:00",
+          "Sha256": null
+        },
+        "InstalledIdentity": "family:microsoft.windowsterminal_8wekyb3d8bbwe:",
+        "RawInstalledVersion": "1.0.0.0",
+        "MappedInstalledVersion": "1.0.0.0",
+        "Scope": "user",
+        "NativeUpdateAvailable": true,
+        "NativeRelation": "Greater",
+        "ObservedAt": "2024-01-01T00:00:00+00:00",
+        "SourceUpdatedAt": "2024-01-01T00:00:00+00:00"
+      },
+      "CandidatesComparable": true,
+      "IdentityConflict": false,
+      "NativeBinding": {
+        "ProviderId": "winget",
+        "SourceId": "Microsoft.Winget.Source_8wekyb3d8bbwe",
+        "PackageId": "Microsoft.WindowsTerminal",
+        "Channel": "",
+        "InstalledIdentity": "family:microsoft.windowsterminal_8wekyb3d8bbwe:",
+        "Scope": "user",
+        "Architecture": "x64",
+        "ProductCode": null,
+        "PackageFamilyName": "microsoft.windowsterminal_8wekyb3d8bbwe",
+        "ReleaseChannel": null,
+        "IndependentIdentity": false,
+        "BindIdentityEvidence": true,
+        "InstanceCorrelation": null,
+        "ComparisonSupported": false,
+        "InstalledName": "Windows Terminal",
+        "InstalledPublisher": "",
+        "ObservedChannels": [
+          ""
+        ],
+        "IdentityEvidence": [
+          {
+            "Kind": "winget-msix",
+            "Key": "MSIX\\Microsoft.WindowsTerminal_1.0.0.0_x64__8wekyb3d8bbwe",
+            "Name": "Windows Terminal",
+            "Publisher": "",
+            "Version": "1.0.0.0",
+            "Scope": "unknown",
+            "View": null,
+            "UpgradeCode": null,
+            "ProductState": null,
+            "PublisherIdentity": null,
+            "FullName": "Microsoft.WindowsTerminal_1.0.0.0_x64__8wekyb3d8bbwe",
+            "Architecture": null,
+            "PayloadRoot": null,
+            "EntryPoint": null,
+            "EntryPointOwner": null,
+            "IsBounded": true
+          },
+          {
+            "Kind": "msix",
+            "Key": "Microsoft.WindowsTerminal_8wekyb3d8bbwe",
+            "Name": "Microsoft.WindowsTerminal",
+            "Publisher": "Microsoft Corporation",
+            "Version": "1.0.0.0",
+            "Scope": "user",
+            "View": null,
+            "UpgradeCode": null,
+            "ProductState": null,
+            "PublisherIdentity": "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
+            "FullName": "Microsoft.WindowsTerminal_1.0.0.0_x64__8wekyb3d8bbwe",
+            "Architecture": "x64",
+            "PayloadRoot": null,
+            "EntryPoint": null,
+            "EntryPointOwner": null,
+            "IsBounded": true
+          }
+        ],
+        "InstalledVersion": "1.0.0.0"
+      },
+      "Observations": [
+        {
+          "Binding": {
+            "ProviderId": "winget",
+            "SourceId": "Microsoft.Winget.Source_8wekyb3d8bbwe",
+            "PackageId": "Microsoft.WindowsTerminal",
+            "Channel": "",
+            "InstalledIdentity": "family:microsoft.windowsterminal_8wekyb3d8bbwe:",
+            "Scope": "user",
+            "Architecture": "x64",
+            "ProductCode": null,
+            "PackageFamilyName": "microsoft.windowsterminal_8wekyb3d8bbwe",
+            "ReleaseChannel": null,
+            "IndependentIdentity": false,
+            "BindIdentityEvidence": true,
+            "InstanceCorrelation": null,
+            "ComparisonSupported": false,
+            "InstalledName": "Windows Terminal",
+            "InstalledPublisher": "",
+            "ObservedChannels": [
+              ""
+            ],
+            "IdentityEvidence": [
+              {
+                "Kind": "winget-msix",
+                "Key": "MSIX\\Microsoft.WindowsTerminal_1.0.0.0_x64__8wekyb3d8bbwe",
+                "Name": "Windows Terminal",
+                "Publisher": "",
+                "Version": "1.0.0.0",
+                "Scope": "unknown",
+                "View": null,
+                "UpgradeCode": null,
+                "ProductState": null,
+                "PublisherIdentity": null,
+                "FullName": "Microsoft.WindowsTerminal_1.0.0.0_x64__8wekyb3d8bbwe",
+                "Architecture": null,
+                "PayloadRoot": null,
+                "EntryPoint": null,
+                "EntryPointOwner": null,
+                "IsBounded": true
+              },
+              {
+                "Kind": "msix",
+                "Key": "Microsoft.WindowsTerminal_8wekyb3d8bbwe",
+                "Name": "Microsoft.WindowsTerminal",
+                "Publisher": "Microsoft Corporation",
+                "Version": "1.0.0.0",
+                "Scope": "user",
+                "View": null,
+                "UpgradeCode": null,
+                "ProductState": null,
+                "PublisherIdentity": "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
+                "FullName": "Microsoft.WindowsTerminal_1.0.0.0_x64__8wekyb3d8bbwe",
+                "Architecture": "x64",
+                "PayloadRoot": null,
+                "EntryPoint": null,
+                "EntryPointOwner": null,
+                "IsBounded": true
+              }
+            ],
+            "InstalledVersion": "1.0.0.0"
+          },
+          "Version": "2.0.0.0",
+          "Relation": "Greater",
+          "State": "Fresh",
+          "CheckedAt": "2024-01-01T00:00:00+00:00",
+          "PublishedAt": null,
+          "MetadataUri": null,
+          "OfficialPage": "https://learn.microsoft.com/en-us/windows/terminal/install",
+          "Evidence": "Unique exact product code/package family match in predefined WinGet source."
+        }
+      ],
+      "DisplayLatest": {
+        "Binding": {
+          "ProviderId": "winget",
+          "SourceId": "Microsoft.Winget.Source_8wekyb3d8bbwe",
+          "PackageId": "Microsoft.WindowsTerminal",
+          "Channel": "",
+          "InstalledIdentity": "family:microsoft.windowsterminal_8wekyb3d8bbwe:",
+          "Scope": "user",
+          "Architecture": "x64",
+          "ProductCode": null,
+          "PackageFamilyName": "microsoft.windowsterminal_8wekyb3d8bbwe",
+          "ReleaseChannel": null,
+          "IndependentIdentity": false,
+          "BindIdentityEvidence": true,
+          "InstanceCorrelation": null,
+          "ComparisonSupported": false,
+          "InstalledName": "Windows Terminal",
+          "InstalledPublisher": "",
+          "ObservedChannels": [
+            ""
+          ],
+          "IdentityEvidence": [
+            {
+              "Kind": "winget-msix",
+              "Key": "MSIX\\Microsoft.WindowsTerminal_1.0.0.0_x64__8wekyb3d8bbwe",
+              "Name": "Windows Terminal",
+              "Publisher": "",
+              "Version": "1.0.0.0",
+              "Scope": "unknown",
+              "View": null,
+              "UpgradeCode": null,
+              "ProductState": null,
+              "PublisherIdentity": null,
+              "FullName": "Microsoft.WindowsTerminal_1.0.0.0_x64__8wekyb3d8bbwe",
+              "Architecture": null,
+              "PayloadRoot": null,
+              "EntryPoint": null,
+              "EntryPointOwner": null,
+              "IsBounded": true
+            },
+            {
+              "Kind": "msix",
+              "Key": "Microsoft.WindowsTerminal_8wekyb3d8bbwe",
+              "Name": "Microsoft.WindowsTerminal",
+              "Publisher": "Microsoft Corporation",
+              "Version": "1.0.0.0",
+              "Scope": "user",
+              "View": null,
+              "UpgradeCode": null,
+              "ProductState": null,
+              "PublisherIdentity": "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
+              "FullName": "Microsoft.WindowsTerminal_1.0.0.0_x64__8wekyb3d8bbwe",
+              "Architecture": "x64",
+              "PayloadRoot": null,
+              "EntryPoint": null,
+              "EntryPointOwner": null,
+              "IsBounded": true
+            }
+          ],
+          "InstalledVersion": "1.0.0.0"
+        },
+        "Version": "2.0.0.0",
+        "Relation": "Greater",
+        "State": "Fresh",
+        "CheckedAt": "2024-01-01T00:00:00+00:00",
+        "PublishedAt": null,
+        "MetadataUri": null,
+        "OfficialPage": "https://learn.microsoft.com/en-us/windows/terminal/install",
+        "Evidence": "Unique exact product code/package family match in predefined WinGet source."
+      },
+      "OfficialPageActions": [
+        {
+          "Binding": {
+            "ProviderId": "winget",
+            "SourceId": "Microsoft.Winget.Source_8wekyb3d8bbwe",
+            "PackageId": "Microsoft.WindowsTerminal",
+            "Channel": "",
+            "InstalledIdentity": "family:microsoft.windowsterminal_8wekyb3d8bbwe:",
+            "Scope": "user",
+            "Architecture": "x64",
+            "ProductCode": null,
+            "PackageFamilyName": "microsoft.windowsterminal_8wekyb3d8bbwe",
+            "ReleaseChannel": null,
+            "IndependentIdentity": false,
+            "BindIdentityEvidence": true,
+            "InstanceCorrelation": null,
+            "ComparisonSupported": false,
+            "InstalledName": "Windows Terminal",
+            "InstalledPublisher": "",
+            "ObservedChannels": [
+              ""
+            ],
+            "IdentityEvidence": [
+              {
+                "Kind": "winget-msix",
+                "Key": "MSIX\\Microsoft.WindowsTerminal_1.0.0.0_x64__8wekyb3d8bbwe",
+                "Name": "Windows Terminal",
+                "Publisher": "",
+                "Version": "1.0.0.0",
+                "Scope": "unknown",
+                "View": null,
+                "UpgradeCode": null,
+                "ProductState": null,
+                "PublisherIdentity": null,
+                "FullName": "Microsoft.WindowsTerminal_1.0.0.0_x64__8wekyb3d8bbwe",
+                "Architecture": null,
+                "PayloadRoot": null,
+                "EntryPoint": null,
+                "EntryPointOwner": null,
+                "IsBounded": true
+              },
+              {
+                "Kind": "msix",
+                "Key": "Microsoft.WindowsTerminal_8wekyb3d8bbwe",
+                "Name": "Microsoft.WindowsTerminal",
+                "Publisher": "Microsoft Corporation",
+                "Version": "1.0.0.0",
+                "Scope": "user",
+                "View": null,
+                "UpgradeCode": null,
+                "ProductState": null,
+                "PublisherIdentity": "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
+                "FullName": "Microsoft.WindowsTerminal_1.0.0.0_x64__8wekyb3d8bbwe",
+                "Architecture": "x64",
+                "PayloadRoot": null,
+                "EntryPoint": null,
+                "EntryPointOwner": null,
+                "IsBounded": true
+              }
+            ],
+            "InstalledVersion": "1.0.0.0"
+          },
+          "Page": "https://learn.microsoft.com/en-us/windows/terminal/install",
+          "CheckedAt": "2024-01-01T00:00:00+00:00",
+          "Evidence": "Unique exact product code/package family match in predefined WinGet source."
+        }
+      ],
+      "ProductPage": "https://docs.microsoft.com/windows/terminal",
+      "Link": {
+        "Kind": "OfficialPage",
+        "Uri": "https://learn.microsoft.com/en-us/windows/terminal/install",
+        "Reason": "Official vendor acquisition page from exact product metadata; choose the installer on the vendor site."
+      }
+    },
+    "Status": "UpdateAvailable",
+    "IsStale": false,
+    "NoCompatibleInstaller": false
+  }
+}

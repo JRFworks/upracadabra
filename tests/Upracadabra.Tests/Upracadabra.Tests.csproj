@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><IsTestProject>true</IsTestProject><IsPackable>false</IsPackable><UseWPF>true</UseWPF></PropertyGroup>
+  <ItemGroup>
+    <None Update="Fixtures/store-cli-*.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Fixtures/legacy-native-0313-hashes.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Fixtures/legacy-firefox-*" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Fixtures/legacy-appinstaller-completed.jsonl" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Fixtures/legacy-appinstaller-sanitized.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Fixtures/windows-terminal-prepared.json" CopyToOutputDirectory="PreserveNewest" />
+    <Using Include="System.IO" />
+    <Using Include="System.Net.Http" />
+    <Compile Include="../../src/Upracadabra.App/ModalContent.cs" Link="ModalContent.cs" />
+    <Compile Include="../../src/Upracadabra.App/ModalContent.Results.cs" Link="ModalContent.Results.cs" />
+    <Page Include="../../src/Upracadabra.App/UpdateProgressContent.xaml" Link="UpdateProgressContent.xaml" />
+    <Compile Include="../../src/Upracadabra.App/UpdateProgressContent.cs" Link="UpdateProgressContent.cs" />
+    <Compile Include="../../src/Upracadabra.App/AppBadge.cs" Link="AppBadge.cs" />
+    <Page Include="../../src/Upracadabra.App/UpdateAppCard.xaml" Link="UpdateAppCard.xaml" />
+    <Compile Include="../../src/Upracadabra.App/UpdateAppCard.xaml.cs" Link="UpdateAppCard.xaml.cs" />
+    <Compile Include="../Diagnostics/InspectionCommandDispatcher.cs" Link="InspectionCommandDispatcher.cs" />
+    <Compile Include="../Diagnostics/OwnerOutcomeFixtures.cs" Link="OwnerOutcomeFixtures.cs" />
+    <Compile Include="../Diagnostics/BatchElevationDiagnostic.cs" Link="BatchElevationDiagnostic.cs" />
+    <Compile Include="../../src/Upracadabra.App/MainWindowViewModel.cs" Link="MainWindowViewModel.cs" />
+    <Compile Include="../../src/Upracadabra.App/CompletedInstallation.cs" Link="CompletedInstallation.cs" />
+    <Compile Include="../../src/Upracadabra.App/HeaderLights.cs" Link="HeaderLights.cs" />
+    <Compile Include="../../src/Upracadabra.App/RefreshContent.cs" Link="RefreshContent.cs" />
+    <Compile Include="../../src/Upracadabra.App/RowDetailsFormatter.cs" Link="RowDetailsFormatter.cs" />
+    <Compile Include="../../src/Upracadabra.App/RowPresentation.cs" Link="RowPresentation.cs" />
+    <Compile Include="../../src/Upracadabra.App/RowConverter.cs" Link="RowConverter.cs" />
+    <Compile Include="../Diagnostics/IndependentProviderUiFixtures.cs" Link="IndependentProviderUiFixtures.cs" />
+    <Compile Include="../../src/Upracadabra.App/Updates/OwnUpdateController.cs" Link="OwnUpdateController.cs" />
+    <Compile Include="../../src/Upracadabra.App/Updates/WindowsInstallerLauncher.cs" Link="WindowsInstallerLauncher.cs" />
+    <Compile Include="../../src/Upracadabra.App/Updates/GitHubInstallerUpdateBackend.cs" Link="GitHubInstallerUpdateBackend.cs" />
+    <Compile Include="../../src/Upracadabra.App/Updates/OwnPackageValidation.cs" Link="OwnPackageValidation.cs" />
+    <Compile Include="../../src/Upracadabra.App/Updates/OwnInstanceLease.cs" Link="OwnInstanceLease.cs" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.10.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.1"><PrivateAssets>all</PrivateAssets></PackageReference>
+    <ProjectReference Include="../../src/Upracadabra.Core/Upracadabra.Core.csproj" />
+    <ProjectReference Include="../../src/Upracadabra.Platform.Windows/Upracadabra.Platform.Windows.csproj" />
+  </ItemGroup>
+</Project>

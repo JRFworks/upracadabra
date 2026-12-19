@@ -1,0 +1,7 @@
+Checking updates…
+Checking updates for Microsoft Store…
+
+🔄 Update available for 'Microsoft Store'
+
+Would you like to apply the update? [y/n] (y): 
+Failed to read input in non-interactive mode.

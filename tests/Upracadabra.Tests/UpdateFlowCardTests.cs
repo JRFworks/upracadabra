@@ -1,0 +1,143 @@
+using System.Windows;
+using System.Windows.Controls;
+using Upracadabra.App;
+using Upracadabra.Core.AppUpdates;
+using Upracadabra.Core.Inventory;
+using Xunit;
+
+namespace Upracadabra.Tests;
+
+// WPF shares the compiled card resource across STA threads. Load it in one test at a time.
+[Xunit.Collection("WPF update cards")]
+public class UpdateFlowCardTests
+{
+    [Fact]
+    public void SingleReviewHasOneExactTargetAndAConservativeDefault() => Sta(() =>
+    {
+        var review = BatchElevationTests.Review("Git.Git");
+        var modal = ModalContent.Update(review);
+        Assert.Equal("Review update", modal.Heading);
+        Assert.True(modal.CancelButton.IsDefault);
+        Assert.False(modal.ConfirmButton.IsDefault);
+        Assert.Equal("Update", modal.ConfirmButton.Content);
+        var card = Assert.Single(modal.Body.Children.OfType<UpdateAppCard>());
+        Assert.Same(review, card.Review);
+        Assert.Equal("1.0", card.Installed.Text);
+        Assert.Equal("2.0", card.Target.Text);
+        Assert.False(card.Disclosure.IsChecked);
+        Assert.Empty(card.Diagnostics.Text);
+        card.Disclosure.IsChecked = true;
+        Assert.Empty(card.Diagnostics.Text);
+        card.Technical.IsExpanded = true;
+        Assert.Contains("Git.Git", card.Diagnostics.Text);
+    });
+
+    [Fact]
+    public void ProgressSeparatesPhaseFromQueuePositionAndHideFromCancel() => Sta(() =>
+    {
+        var row = BatchElevationTests.Review("Fixture.A").Row;
+        int cancel = 0, hide = 0;
+        var panel = new UpdateProgressContent(() => cancel++, () => hide++);
+        try
+        {
+            panel.Update(row, 2, 3, new(AppUpdatePhase.Downloading,64), false, true, true);
+            Assert.Equal("2 of 3", panel.Item.Text);
+            Assert.Equal("64%", panel.Percent.Text);
+            Assert.Equal(64, panel.Progress.Value);
+            Assert.False(panel.Progress.IsIndeterminate);
+            Assert.Equal("Cancel", panel.Stop.Content);
+            panel.HideButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal((1,0), (hide,cancel));
+            panel.Update(row, 2, 3, new(AppUpdatePhase.Installing), false, true, true);
+            Assert.Equal("Stop after this app", panel.Stop.Content);
+            Assert.Empty(panel.Percent.Text);
+            Assert.True(panel.Progress.IsIndeterminate);
+            Assert.Equal(Visibility.Visible, panel.Beam.Visibility);
+            panel.SetMotion(false);
+            Assert.Equal(Visibility.Collapsed, panel.Beam.Visibility);
+            panel.Stop.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal((1,1), (hide,cancel));
+            panel.Update(row, 2, 3, new(AppUpdatePhase.Installing), true, true, false);
+            Assert.False(panel.Stop.IsEnabled);
+        }
+        finally { panel.Finish(); }
+    });
+
+    [Fact]
+    public void SingleInstallCannotBeInterruptedAndLateReportsCannotOverwriteVerification() => Sta(() =>
+    {
+        var row = BatchElevationTests.Review("Fixture.A").Row;
+        var panel = new UpdateProgressContent(() => { }, () => { });
+        try
+        {
+            panel.Update(row, 1, 1, new(AppUpdatePhase.Installing,double.NaN), false, false, false);
+            Assert.Empty(panel.Item.Text);
+            Assert.Empty(panel.Percent.Text);
+            Assert.Equal(Visibility.Collapsed, panel.Stop.Visibility);
+            panel.CheckInstallations(false);
+            panel.Update(row, 1, 1, new(AppUpdatePhase.Downloading,80), false, true, true);
+            Assert.True(panel.Checking);
+            Assert.Equal("Stop checking", panel.Stop.Content);
+            Assert.True(panel.Stop.IsEnabled);
+            Assert.Empty(panel.Percent.Text);
+            Assert.IsType<UpdateAppCard>(panel.Card.Content);
+        }
+        finally { panel.Finish(); }
+    });
+
+    [Fact]
+    public void ResultsKeepFailuresFirstAndExcludedAppsOutOfTheCount() => Sta(() =>
+    {
+        var a = BatchElevationTests.Review("Fixture.A").Row;
+        var b = BatchElevationTests.Review("Fixture.B").Row;
+        var c = BatchElevationTests.Review("Fixture.C").Row;
+        var result = new BatchUpdateResult([
+            new(a, BatchItemDisposition.Updated, "Verified", new(true, "OK", "Ok", RestartReported:true)),
+            new(b, BatchItemDisposition.Blocked, "Before approval"),
+            new(c, BatchItemDisposition.Failed, "Per-app diagnostic", new(false, "Failed", "InstallError", InstallerCode:41))
+        ], 2, false);
+        var modal = ModalContent.Results(result, null, approvedKeys:new HashSet<string>
+            { InstalledInstanceKey.For(a.Installed), InstalledInstanceKey.For(c.Installed) });
+        Assert.Equal("1 of 2 apps updated", modal.Heading);
+        Assert.Equal("Done", modal.CancelButton.Content);
+        var cards = modal.Body.Children.OfType<UpdateAppCard>().ToArray();
+        Assert.Equal(new[]{"Failed","Updated","Skipped"}, cards.Select(c => c.Outcome.Text));
+        Assert.Contains("restart", cards[1].Advice.Text);
+        Assert.All(cards, card => Assert.Empty(card.Diagnostics.Text));
+        cards[0].Disclosure.IsChecked = true;
+        cards[0].Technical.IsExpanded = true;
+        Assert.Contains("Installer code: 41", cards[0].Diagnostics.Text);
+        Assert.DoesNotContain("Before approval", cards[0].Diagnostics.Text);
+        Assert.Empty(cards[1].Diagnostics.Text);
+    });
+
+    [Fact]
+    public void ResultsRespectPendingVerificationAndCancellationEvidence() => Sta(() =>
+    {
+        var row = BatchElevationTests.Review("Fixture.A").Row;
+        string Status(BatchItemDisposition disposition, AppUpdateResult? native = null, bool pending = false)
+        {
+            var modal = ModalContent.Results(new([new(row, disposition, "Message", native)],1,false), null, pending:_ => pending);
+            return Assert.Single(modal.Body.Children.OfType<UpdateAppCard>()).Outcome.Text;
+        }
+        Assert.Equal("Updated", Status(BatchItemDisposition.Updated));
+        Assert.Equal("Check needed", Status(BatchItemDisposition.Updated, pending:true));
+        Assert.Equal("Check needed", Status(BatchItemDisposition.Updated, new(true,"","Ok"){ReconciliationRequired=true}));
+        Assert.Equal("Waiting for Windows", Status(BatchItemDisposition.PendingRegistration));
+        Assert.Equal("Unverified", Status(BatchItemDisposition.FinishedUnverified));
+        Assert.Equal("May still be running", Status(BatchItemDisposition.Uncertain));
+        Assert.Equal("Check needed", Status(BatchItemDisposition.Cancelled));
+        Assert.Equal("Canceled", Status(BatchItemDisposition.Cancelled,
+            new(false,"","Cancelled"){CompletionEvidence=UpdateCompletionEvidence.NoMutation}));
+    });
+
+    private static void Sta(Action test)
+    {
+        Exception? failure = null;
+        var thread = new Thread(() => { try { test(); } catch (Exception e) { failure = e; } });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+    }
+}

@@ -1,0 +1,135 @@
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Media;
+using Upracadabra.Core.Catalog;
+using Upracadabra.Core.Inventory;
+using Upracadabra.Platform.Windows;
+using Upracadabra.Core.Refresh;
+using Upracadabra.App.Updates;
+using Upracadabra.Core.Updates;
+using Upracadabra.Core.Providers;
+using Upracadabra.Core.AppUpdates;
+using Upracadabra.Platform.Windows.AppUpdates;
+
+namespace Upracadabra.App;
+public partial class App : Application
+{
+
+    public const string PackageId = "JRF.Upracadabra";
+    public const string Channel = "win-x64-stable";
+    private Mutex? instance;
+    public bool HasExclusiveInstance { get; private set; }
+    public bool HasThirdPartyUpdateInProgress { get; internal set; }
+#if !UI_DIAGNOSTICS
+    [STAThread] public static void Main(string[] args) => RunStartup(args);
+#endif
+    private static void RunStartup(string[] args)
+    {
+        if(args.Length>0&&args[0] is "--native-elevated-batch" or "--native-dependency-worker")
+        {Environment.ExitCode=global::Upracadabra.Platform.Windows.AppUpdates.Elevation.WindowsElevatedBatchHost.RunAsync(args).GetAwaiter().GetResult();return;}
+        if(global::Upracadabra.Platform.Windows.AppUpdates.Elevation.WindowsProcessIdentity.IsElevated())
+        {MessageBox.Show("Open Upracadabra normally. Windows approval is requested only for confirmed updates.","Upracadabra!");return;}
+
+#if UI_DIAGNOSTICS
+        var (app, smoke) = CreateHarness(args);
+        if (app is null) return;
+        var data = smoke ? Path.Combine(Path.GetFullPath(args[1]), "smoke-cache") : LocalDataDirectory();
+#else
+        // Unsupported arguments must never start a scan or any diagnostic/export action.
+        if (args.Length != 0) { Environment.ExitCode = 2; return; }
+        NativeWindowIdentity.SetProcess(false);
+        var app = new App();
+        app.InitializeComponent();
+        var data = LocalDataDirectory();
+#endif
+        OwnInstanceLease lease;
+        try { lease = new(data); } catch (IOException) { return; }
+        using var instanceLease = lease;
+        var mutexName = @"Local\JRF.Upracadabra.Instance";
+#if UI_DIAGNOSTICS
+        if (smoke) mutexName = @"Local\JRF.Upracadabra.NativeUiValidation";
+#endif
+        app.instance = new Mutex(false, mutexName);
+        bool acquired;
+        try { acquired = app.instance.WaitOne(0); } catch (AbandonedMutexException) { acquired = true; }
+        app.HasExclusiveInstance = acquired;
+#if UI_DIAGNOSTICS
+        if (smoke) app.HasExclusiveInstance = false;
+#endif
+        if (!acquired) { MessageBox.Show("Upracadabra is already open or finishing an update. Wait for the update to finish before reopening it.", "Upracadabra!"); return; }
+        app.ApplyAccessibilityColors(); SystemParameters.StaticPropertyChanged += (_, _) => app.Dispatcher.Invoke(app.ApplyAccessibilityColors);
+#if UI_DIAGNOSTICS
+        InstalledUpdateAcceptance? acceptance = null;
+        IAppUpdateBackend? backend = smoke ? null : CreateProductionUpdateBackend(enableRecovery:true);
+        var window = new MainWindow(app.ProviderUiProbe ? global::Upracadabra.App.MainWindow.CreateProviderValidationViewModel() : smoke ? global::Upracadabra.App.MainWindow.CreateMockupValidationViewModel() : CreateProductionViewModel(data), smoke ? Path.GetFullPath(args[1]) : null, acceptance,smoke?(app.OwnHandoffProbe?global::Upracadabra.App.MainWindow.CreateHandoffFixtureController():global::Upracadabra.App.MainWindow.CreateRefinementController()):null,appUpdateBackend:backend);
+        if (smoke) window.Title = "Upracadabra! - native UI validation";
+        if(app.OwnerUiProfile=="minimum")window.SourceInitialized+=(_,_)=>{window.Width=window.MinWidth;window.Height=window.MinHeight;};
+#else
+        var backend = CreateProductionUpdateBackend(enableRecovery:true);
+        var window = new MainWindow(CreateProductionViewModel(data), appUpdateBackend:backend);
+#endif
+        app.Run(window); app.instance.ReleaseMutex(); app.instance.Dispose();
+    }
+    private static MainWindowViewModel CreateProductionViewModel(string data)
+    {
+        var catalog = new WinGetClient();
+        var reader = CreateInventoryReader();
+        var store = new Upracadabra.Platform.Windows.Store.StoreUpdateProvider(new Upracadabra.Platform.Windows.Store.WindowsStoreCliRunner(maxConcurrent: 3),
+            new Upracadabra.Platform.Windows.Store.WindowsStoreIdentityReader(new Upracadabra.Platform.Windows.Store.WindowsStoreRegistrationSource()));
+        var desktop = new Upracadabra.Platform.Windows.Store.DesktopStoreChecks(data);
+        var coordinator = new RefreshCoordinator(reader, new Upracadabra.Core.Store.StoreSupplementingResolver(DefaultMetadataProviders.CreateResolver(catalog), store),
+            refreshCatalog: catalog.RefreshAsync, desktopStore: desktop, preferences: new ScanPreferences(data),
+            groupInventory: new WindowsInventoryGroups().Find);
+        return new(coordinator, new SnapshotCache(data), dependency: productionDependency,
+            desktopStore: desktop);
+    }
+    internal static IInventoryReader CreateInventoryReader()
+        => new FirefoxEnrichedInventory(new DesktopInventory(
+            new InventoryReader([new WinGetInventorySource(), new RegistryInventorySource(), new CurrentUserPackageSource(), new MsiFamilyInventorySource()]),
+            new WinGetInstalledCopyCatalog()));
+    internal static WinGetDownloadCancellationRecovery CreateAttemptRecovery(FileUpdateAttemptJournal journal)
+        =>new(journal,Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Packages","Microsoft.DesktopAppInstaller_8wekyb3d8bbwe","LocalState","DiagOutputDir"),new NativeDownloadCancellationEnvironment());
+    private static DependencyRegistrationRecovery? productionDependency;
+    internal static IAppUpdateBackend CreateProductionUpdateBackend(Action<AppUpdatePreparationStep>? diagnostic=null,bool enableRecovery=false)
+    {
+        var journal=new FileUpdateAttemptJournal(Path.Combine(LocalDataDirectory(),"update-attempts"));
+        var os=new WindowsDependencyRegistration();
+        var dependency=new DependencyRegistrationRecovery(journal,NativeReadLifetime.Shared,os.ReadAsync,os.UserSid);
+        if(enableRecovery)productionDependency=dependency;
+        var flow=new DependencyUpdateFlow(NativeReadLifetime.Shared,()=>global::Upracadabra.Platform.Windows.AppUpdates.Elevation.OwnedWorkerLifetime.Shared.DrainAsync(TimeSpan.FromSeconds(30)),new WindowsDependencyWorker().RunAsync,os.ReadAsync,os.UserSid);
+        var recovery=enableRecovery?new DependencyFirstRecovery(dependency,CreateAttemptRecovery(journal)):null;
+        return new AppUpdateBackendRouter([
+            new(FirefoxVendorPolicy.Adapter,FirefoxVendorPolicy.Source,new FirefoxVendorBackend(new WindowsFirefoxVendorEnvironment(),new FirefoxVendorMetadata(),new UpdateAttemptCoordinator(journal),reviews=>new ElevationBatchSession(new ConfirmedUpdateBatch(reviews),new global::Upracadabra.Platform.Windows.AppUpdates.Elevation.WindowsElevationLauncher().LaunchAsync))),
+            new("winget",ManifestResolver.PublicSourceId,new WinGetAppUpdateBackend(diagnostic:diagnostic,attempts:new UpdateAttemptCoordinator(journal,recovery),createElevationBatch:reviews=>new ElevationBatchSession(new ConfirmedUpdateBatch(reviews),new global::Upracadabra.Platform.Windows.AppUpdates.Elevation.WindowsElevationLauncher().LaunchAsync),dependencyFlow:flow))]);
+    }
+    private sealed class DependencyFirstRecovery(DependencyRegistrationRecovery dependency,WinGetDownloadCancellationRecovery native):IUpdateAttemptRecovery
+    {
+        public async Task<bool> TryRecoverAsync(UpdateJournalReadResult read,CancellationToken ct)
+        {
+            if(await dependency.TryRecoverAsync(read,ct))return true;
+            return !NativeReadLifetime.Shared.Paused&&await native.TryRecoverAsync(read,ct);
+        }
+    }
+    public static string LocalDataDirectory()
+    {
+        var id = new Guid("F1B32785-6FBA-4FCF-9D55-7B8E7F157091");
+        Marshal.ThrowExceptionForHR(SHGetKnownFolderPath(ref id, 0, IntPtr.Zero, out var pointer));
+        try { return Path.Combine(Marshal.PtrToStringUni(pointer)!, "Upracadabra", "data"); } finally { Marshal.FreeCoTaskMem(pointer); }
+    }
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern int SHGetKnownFolderPath(ref Guid id, uint flags, IntPtr token, out IntPtr path);
+#if !UI_DIAGNOSTICS
+    internal bool IsHighContrast => SystemParameters.HighContrast;
+    internal bool ReducedMotionPreview => false;
+#endif
+    internal void ApplyAccessibilityColors()
+    {
+        Resources["HighContrast"] = IsHighContrast;
+        var defaults = new Dictionary<string, string> { ["Ink"]="#F5F5FF",["Muted"]="#ADB6D2",["Gold"]="#B7ADFF",["Surface"]="#0E1020",["Raised"]="#1B1F35",["Line"]="#373C57",["Good"]="#7CE3CA",["Concern"]="#FFD084",["SearchGlass"]="#191D31",["RowSelectionOutline"]="#837DD0",["OnAccent"]="#161337",["Passive"]="#181C30",["HighlightRow"]="#252A46",["SubtleLine"]="#282D48" };
+        foreach (var item in defaults)
+        {
+            var color = IsHighContrast ? item.Key is "Surface" or "Raised" or "SearchGlass" or "Passive" or "HighlightRow" ? SystemColors.WindowColor : item.Key == "OnAccent" ? SystemColors.HighlightTextColor : item.Key is "Gold" or "Line" or "RowSelectionOutline" or "SubtleLine" ? SystemColors.HighlightColor : SystemColors.WindowTextColor : (Color)ColorConverter.ConvertFromString(item.Value);
+            if (Resources[item.Key] is SolidColorBrush existing && !existing.IsFrozen) existing.Color = color; else Resources[item.Key] = new SolidColorBrush(color);
+        }
+    }
+}

@@ -1,0 +1,51 @@
+<UserControl x:Class="Upracadabra.App.UpdateProgressContent" x:ClassModifier="internal"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ AutomationProperties.Name="Update progress" FontSize="14">
+ <Grid>
+  <Grid.RowDefinitions>
+   <RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
+  </Grid.RowDefinitions>
+  <DockPanel Margin="0,0,0,14">
+   <TextBlock x:Name="Item" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="{DynamicResource Gold}" FontWeight="SemiBold"/>
+   <TextBlock x:Name="Heading" FontSize="22" FontWeight="SemiBold" Text="Updating app"/>
+  </DockPanel>
+  <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+   <StackPanel>
+    <ContentControl x:Name="Card" Focusable="False"/>
+    <DockPanel Margin="0,12,0,9">
+     <TextBlock x:Name="Percent" DockPanel.Dock="Right" FontWeight="SemiBold" Foreground="{DynamicResource Good}"/>
+     <TextBlock x:Name="Status" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+    </DockPanel>
+    <Grid Height="6" ClipToBounds="True">
+     <ProgressBar x:Name="Progress" Minimum="0" Maximum="100" Foreground="{DynamicResource Gold}"
+                  Background="{DynamicResource Line}" AutomationProperties.Name="Current step">
+      <ProgressBar.Template>
+       <ControlTemplate TargetType="ProgressBar">
+        <Grid>
+         <Border x:Name="PART_Track" CornerRadius="3" Background="{TemplateBinding Background}"/>
+         <Border x:Name="PART_Indicator" CornerRadius="3" HorizontalAlignment="Left" Background="{TemplateBinding Foreground}"/>
+         <Border x:Name="PART_GlowRect" Visibility="Collapsed"/>
+        </Grid>
+        <ControlTemplate.Triggers>
+         <Trigger Property="IsIndeterminate" Value="True"><Setter TargetName="PART_Indicator" Property="Opacity" Value="0"/></Trigger>
+        </ControlTemplate.Triggers>
+       </ControlTemplate>
+      </ProgressBar.Template>
+     </ProgressBar>
+     <Border x:Name="Beam" Background="{DynamicResource Gold}" CornerRadius="3" HorizontalAlignment="Left" Width="120" Visibility="Collapsed">
+      <Border.RenderTransform><TranslateTransform x:Name="Sweep" X="-120"/></Border.RenderTransform>
+     </Border>
+    </Grid>
+    <TextBlock x:Name="Guidance" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,10,0,0" TextWrapping="Wrap"/>
+   </StackPanel>
+  </ScrollViewer>
+  <DockPanel Grid.Row="2" Margin="0,20,0,0">
+   <Button x:Name="HideButton" DockPanel.Dock="Right" Content="Hide" MinWidth="88" FontWeight="SemiBold"
+           Background="{DynamicResource Gold}" BorderBrush="{DynamicResource Gold}" Foreground="{DynamicResource OnAccent}"
+           ToolTip="Keep updating in the background"/>
+   <Button x:Name="Stop" DockPanel.Dock="Right" Content="Cancel" Margin="0,0,10,0" MinWidth="80"/>
+   <TextBlock x:Name="Elapsed" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource Muted}"/>
+  </DockPanel>
+ </Grid>
+</UserControl>

@@ -1,0 +1,302 @@
+using Upracadabra.Core.Inventory;
+using Upracadabra.Core.Catalog;
+using Upracadabra.Core.Providers;
+using Upracadabra.Core.Store;
+
+namespace Upracadabra.Core.Refresh;
+
+public sealed record RefreshOptions(int Concurrency = 4, TimeSpan? OperationBudget = null, TimeSpan? TotalBudget = null);
+public enum RefreshPhase { Inventory, CatalogSource, CatalogComparison, DesktopStore }
+public sealed record ScanTally(int Completed, int Total, string? CurrentApp = null);
+
+// Each comparison phase owns its tracker. Out-of-order completions remove
+// only their own work, including when two registrations have the same name.
+public sealed class ScanActivity(int total, IReadOnlyList<InventoryLink>? links = null)
+{
+    private readonly LinkedList<string> active = new();
+    private readonly Dictionary<string,string> owners = (links ?? []).ToDictionary(x => x.MemberKey, x => x.OwnerKey);
+    private readonly Dictionary<string,int> remaining = (links ?? []).GroupBy(x => x.OwnerKey)
+        .ToDictionary(g => g.Key, g => g.Count() + 1);
+    private int completed, registrations;
+    public ScanTally Read(bool separately = false)
+    {
+        lock (active) return separately ? new(registrations, total, active.Last?.Value)
+            : new(completed, total - owners.Count, active.Last?.Value);
+    }
+    public IDisposable Start(InstalledApp app, CancellationToken token)
+    {
+        var name = InstalledComponent.Identify(app)?.Title ?? app.Name;
+        var key = owners.Count == 0 ? "" : InstalledInstanceKey.For(app);
+        lock (active) return new Check(this, active.AddLast(name), owners.GetValueOrDefault(key, key), token);
+    }
+    private sealed class Check(ScanActivity owner, LinkedListNode<string> item, string key, CancellationToken token) : IDisposable
+    {
+        public void Dispose()
+        {
+            lock (owner.active)
+            {
+                if (item.List is null) return;
+                owner.active.Remove(item);
+                if (token.IsCancellationRequested) return;
+                owner.registrations++;
+                if (!owner.remaining.ContainsKey(key) || --owner.remaining[key] == 0) owner.completed++;
+            }
+        }
+    }
+}
+public sealed record ScanTimings(DateTimeOffset StartedAt, TimeSpan Inventory, TimeSpan Source, TimeSpan Comparison, TimeSpan Desktop)
+{
+    public int SourceRecords { get; init; }
+    public int Installations { get; init; }
+}
+public sealed class RefreshCoordinator(IInventoryReader inventory, ICatalogResolver resolver, RefreshOptions? options = null,
+    TimeProvider? timeProvider = null, Func<CancellationToken, Task>? refreshCatalog = null, IDesktopStoreChecks? desktopStore = null,
+    ScanPreferences? preferences = null,
+    Func<IReadOnlyDictionary<string,InstalledApp>, CancellationToken, IReadOnlyList<InventoryLink>>? groupInventory = null)
+{
+    public ScanPreferences Preferences { get; } = preferences ?? new();
+    private volatile ScanActivity? tally;
+    public ScanTally? Tally => tally?.Read();
+    public ScanTally? RegistrationTally => tally?.Read(separately:true);
+    public ScanTimings? LastTimings { get; private set; }
+    private readonly object gate = new();
+    private CancellationTokenSource? active;
+    private long generation;
+    private (AppSnapshot Snapshot,long Generation,CancellationToken Cancellation)? preparedPublication;
+    private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
+    private readonly RefreshOptions settings = options ?? new();
+    private readonly ProviderWorkLimiter providerWork = inventory is InventoryReader composite ? composite.WorkLimiter : new(options?.Concurrency ?? 4);
+    public AppSnapshot? CommittedSnapshot { get; private set; }
+
+    public void RestoreSnapshot(AppSnapshot snapshot)
+    {
+        lock (gate)
+        {
+            if (active is not null || CommittedSnapshot is not null) throw new InvalidOperationException("Restore before the first refresh.");
+            CommittedSnapshot = snapshot;
+        }
+    }
+
+    private Task<T> InvokeProviderAsync<T>(Func<CancellationToken, Task<T>> provider, CancellationToken cancellationToken)
+        => providerWork.InvokeAsync(provider, cancellationToken, settings.OperationBudget ?? TimeSpan.FromSeconds(30), clock);
+
+    public Task<AppSnapshot> RefreshAsync(CancellationToken cancellationToken, IProgress<RefreshPhase>? progress = null)
+        => RefreshAsync(cancellationToken,progress,deferPublication:false);
+
+    // UI callers retain coordinator state until their noncancellable publication phase starts.
+    // Standalone refresh keeps its existing immediate-commit contract.
+    public Task<AppSnapshot> PrepareRefreshAsync(CancellationToken cancellationToken, IProgress<RefreshPhase>? progress = null)
+        => RefreshAsync(cancellationToken,progress,deferPublication:true);
+    public void PublishPreparedSnapshot(AppSnapshot snapshot)
+    {
+        lock(gate)
+        {
+            if(preparedPublication is not {} prepared || !ReferenceEquals(prepared.Snapshot,snapshot) || prepared.Generation!=generation)
+                throw new OperationCanceledException("Superseded prepared refresh.");
+            preparedPublication=null;
+            prepared.Cancellation.ThrowIfCancellationRequested();
+            CommittedSnapshot=snapshot;
+        }
+    }
+    private Task<AppSnapshot> RefreshAsync(CancellationToken cancellationToken, IProgress<RefreshPhase>? progress, bool deferPublication)
+    {
+        CancellationTokenSource run; long id; AppSnapshot? previous;
+        lock (gate)
+        {
+            active?.Cancel(); preparedPublication=null; tally=null; run = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            active = run; id = ++generation; previous = CommittedSnapshot;
+        }
+        return Task.Run(async () => { try { return await RunAsync(id, run, previous, progress, deferPublication, cancellationToken); } finally { lock (gate) { if (ReferenceEquals(active, run)) active = null; } run.Dispose(); } }, CancellationToken.None);
+    }
+
+    private async Task<AppSnapshot> RunAsync(long id, CancellationTokenSource run, AppSnapshot? previous, IProgress<RefreshPhase>? progress, bool deferPublication, CancellationToken callerCancellation)
+    {
+        using var total = new CancellationTokenSource(settings.TotalBudget ?? TimeSpan.FromSeconds(120), clock);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(run.Token, total.Token);
+        var token = linked.Token; var started = clock.GetUtcNow();
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        TimeSpan? inventoryEnd = null, sourceEnd = null;
+        var rows = new System.Collections.Concurrent.ConcurrentDictionary<string, AppRow>();
+        var warnings = new List<string>();
+        IReadOnlyDictionary<string, InstalledApp> apps = new Dictionary<string, InstalledApp>();
+        int? sourceRecords = null;
+        IReadOnlyList<InventoryLink> links = [];
+        StoreListSummary? storeList = null;
+        try
+        {
+            InventorySnapshot found;
+            progress?.Report(RefreshPhase.Inventory);
+            // Composite inventory already bounds each independent source through the shared work limiter.
+            try { found = inventory is InventoryReader ? await inventory.ReadAsync(token) : await InvokeProviderAsync(inventory.ReadAsync, token); }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested) { found = new([], ["Inventory operation budget exceeded."], clock.GetUtcNow()); }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception error) { found = new([], [$"Inventory unavailable (0x{error.HResult:X8})."], clock.GetUtcNow()); }
+            // Consolidate before counting. Each comparison owns a single registration
+            // throughout partial results, final publication and Store cross-checks.
+            apps = InventoryReader.ForComparison(found.Apps);
+            warnings.AddRange(found.CoverageWarnings);
+            sourceRecords = found.SourceRecordCount ?? found.Apps.Count;
+            if (found.Complete && groupInventory is not null)
+            {
+                // Optional Windows metadata must never block the actual scan.
+                try
+                {
+                    var proposed = await providerWork.InvokeAsync(ct => Task.FromResult(groupInventory(apps, ct)),
+                        token, TimeSpan.FromSeconds(2), clock);
+                    var parents = proposed.Select(x => x.OwnerKey).ToHashSet();
+                    links = proposed.GroupBy(x => x.MemberKey).Where(g => g.Count() == 1).Select(g => g.Single())
+                        .Where(x => apps.ContainsKey(x.MemberKey) && apps.ContainsKey(x.OwnerKey)
+                            && !parents.Contains(x.MemberKey)).ToArray();
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+                catch (Exception) { links = []; }
+            }
+            inventoryEnd = watch.Elapsed;
+            if (!found.Complete && previous is not null)
+                foreach (var old in previous.Rows)
+                {
+                    var key = InstalledInstanceKey.For(old.Installed);
+                    if (!apps.ContainsKey(key))
+                        rows[key] = Failed(old.Installed, "Previous installation retained because inventory coverage is incomplete.");
+                }
+            var activeResolver = resolver switch
+            {
+                StoreSupplementingResolver combined => combined.ForScan(Preferences.Current),
+                ProviderCatalogResolver providers when !Preferences.Current.CheckPublishers => providers.WithoutPublishers,
+                _ => resolver
+            };
+            if (activeResolver is ICatalogRefreshLifecycle lifecycle) lifecycle.BeginRefresh(token);
+            var catalogFailed = false;
+            if (refreshCatalog is not null)
+            {
+                progress?.Report(RefreshPhase.CatalogSource);
+                try { await InvokeProviderAsync(async ct => { await refreshCatalog(ct); return true; }, token); }
+                catch (OperationCanceledException) when (!token.IsCancellationRequested) { catalogFailed = true; warnings.Add("Public catalog operation budget exceeded."); }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception error) { catalogFailed = true; warnings.Add($"Public catalog refresh failed (0x{error.HResult:X8})."); }
+            }
+            sourceEnd = watch.Elapsed;
+            var comparisons = new ScanActivity(apps.Count, links);
+            lock (gate) if (id == generation) tally = comparisons;
+            progress?.Report(RefreshPhase.CatalogComparison);
+            await Parallel.ForEachAsync(apps, new ParallelOptions { MaxDegreeOfParallelism = settings.Concurrency, CancellationToken = token }, async (entry, iterationToken) =>
+            {
+                var (key, app) = entry;
+                using var checking = comparisons.Start(app, iterationToken);
+                AppRow row;
+                if (catalogFailed && activeResolver is not ICatalogResolverWithSourceIsolation) row = Failed(app, "Public source check failed.");
+                else
+                {
+                    CatalogResult? partial = null;
+                    try { row = AppStatusEvaluator.Evaluate(app, await InvokeProviderAsync(ct => {
+                        if (activeResolver is IProgressCatalogResolver incremental)
+                            return incremental.ResolveWithProgressAsync(app, !catalogFailed, new InlineProgress<CatalogResult>(value => {
+                                // Each callback closes over this exact row, operation and run.
+                                // Expired/superseded actual work cannot mutate committed or later results.
+                                if (ct.IsCancellationRequested || iterationToken.IsCancellationRequested) return;
+                                Volatile.Write(ref partial, value);
+                                rows[key] = AppStatusEvaluator.Evaluate(app, value, clock.GetUtcNow());
+                            }), ct);
+                        return catalogFailed ? ((ICatalogResolverWithSourceIsolation)activeResolver).ResolveAfterSourceFailureAsync(app, ct)
+                            : activeResolver.ResolveAsync(app, ct);
+                    }, iterationToken), clock.GetUtcNow()); }
+                    catch (OperationCanceledException) when (!iterationToken.IsCancellationRequested)
+                    {
+                        row = Volatile.Read(ref partial) is { } retained
+                            ? AppStatusEvaluator.Evaluate(app, retained with { Evidence = retained.Evidence + " Operation budget expired; completed independent observations retained." }, clock.GetUtcNow())
+                            : Failed(app, "Metadata operation budget exceeded.");
+                    }
+                    catch (OperationCanceledException) { throw; }
+                    catch (Exception error) { row = Failed(app, $"Catalog check failed (0x{error.HResult:X8})."); }
+                }
+                iterationToken.ThrowIfCancellationRequested(); rows[key] = row;
+            });
+            if (activeResolver is StoreSupplementingResolver { Pending: { } pending })
+            {
+                try
+                {
+                    var review = await InvokeProviderAsync(ct => pending.CompareAsync(rows.Values.ToArray(), ct), token);
+                    if (review is not null)
+                    {
+                        storeList = review.Summary;
+                        foreach (var offer in review.Offers)
+                        {
+                            var key = InstalledInstanceKey.For(offer.Installed);
+                            if (apps.TryGetValue(key, out var app) && ReferenceEquals(app, offer.Installed))
+                                rows[key] = offer;
+                        }
+                    }
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+                catch (Exception) { storeList = new(null, 0); }
+            }
+            AddStoreWarnings(rows.Values, warnings);
+            warnings.AddRange(rows.Values.SelectMany(row => row.Catalog.Observations)
+                .Where(observation => observation.State is ObservationState.Failed or ObservationState.RateLimited or ObservationState.Stale)
+                .Select(observation => observation.Binding.ProviderId).Distinct(StringComparer.Ordinal)
+                .Select(provider => $"{provider}: some metadata checks are unavailable or stale; independent observations retained."));
+        }
+        catch (OperationCanceledException) when (total.IsCancellationRequested && !run.IsCancellationRequested)
+        {
+            warnings.Add("Refresh budget exceeded; results are partial.");
+            AddStoreWarnings(rows.Values, warnings);
+            if (sourceRecords is null && previous is not null)
+                foreach (var old in previous.Rows) rows[InstalledInstanceKey.For(old.Installed)] = Failed(old.Installed, "Inventory did not finish before the refresh budget expired.");
+            foreach (var (key, app) in apps)
+                rows.TryAdd(key, AppStatusEvaluator.Evaluate(app, new(MatchConfidence.None, CheckOutcome.NotChecked, null, VersionRelation.Unknown, clock.GetUtcNow(), "Refresh budget expired."), clock.GetUtcNow()));
+        }
+        run.Token.ThrowIfCancellationRequested();
+        var snapshot = new AppSnapshot(rows.OrderBy(x => x.Value.Installed.Name, StringComparer.CurrentCultureIgnoreCase)
+            .ThenBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Value).ToList(), warnings,
+            started, clock.GetUtcNow(), warnings.Count == 0) { StoreList = storeList, InventoryLinks = links };
+        var comparisonEnd = watch.Elapsed;
+        if (desktopStore is not null && Preferences.Current.CheckStore)
+        {
+            progress?.Report(RefreshPhase.DesktopStore);
+            snapshot = await desktopStore.CheckAsync(snapshot, run.Token);
+            snapshot = snapshot with { CompletedAt = clock.GetUtcNow() };
+        }
+        lock (gate)
+        {
+            if (id != generation) throw new OperationCanceledException("Superseded refresh.");
+            run.Token.ThrowIfCancellationRequested();
+            inventoryEnd ??= comparisonEnd;
+            sourceEnd ??= comparisonEnd;
+            LastTimings = new(started, inventoryEnd.Value, sourceEnd.Value - inventoryEnd.Value,
+                comparisonEnd - sourceEnd.Value, watch.Elapsed - comparisonEnd)
+                { SourceRecords = sourceRecords ?? 0, Installations = apps.Count };
+            if(deferPublication)preparedPublication=(snapshot,id,callerCancellation);else CommittedSnapshot = snapshot;
+        }
+        return snapshot;
+    }
+
+    private static void AddStoreWarnings(IEnumerable<AppRow> rows, List<string> warnings)
+    {
+        if (StoreWarning(rows) is { } warning) warnings.Add(warning);
+    }
+
+    public static string? StoreWarning(IEnumerable<AppRow> rows)
+    {
+        var missing = rows.Select(row => row.Catalog.Store)
+            .OfType<StoreAssessment>()
+            .Where(x => !x.IsCached && x.Outcome is StoreCheckOutcome.Unsupported or StoreCheckOutcome.Failed)
+            .ToArray();
+        if (missing.Length == 0) return null;
+        var desktop = missing.Where(x => x.DesktopIssue.HasValue).ToArray();
+        if (desktop.Length == 0)
+            return "Some Microsoft Store checks are unavailable. Other sources were checked separately.";
+        var count = desktop.Length == 1 ? "1 desktop app" : $"{desktop.Length} desktop apps";
+        var reason = desktop.All(x => x.DesktopIssue == DesktopCatalogIssue.TermsRequired)
+            ? $"Desktop Store checks are off for {count}. Review Microsoft’s terms to enable them."
+            : desktop.All(x => x.DesktopIssue == DesktopCatalogIssue.AccessDenied)
+                ? $"Windows denied Store catalog access for {count}."
+                : $"The Store catalog was unavailable for {count}.";
+        var other = missing.Length - desktop.Length;
+        var additional = other == 0 ? "" : other == 1 ? " One other Store check was unavailable." : $" {other} other Store checks were unavailable.";
+        return reason + additional;
+    }
+
+    private AppRow Failed(InstalledApp app, string reason) => AppStatusEvaluator.Evaluate(app,
+        new(MatchConfidence.None, CheckOutcome.Failed, null, VersionRelation.Unknown, clock.GetUtcNow(), reason), clock.GetUtcNow());
+    private sealed class InlineProgress<T>(Action<T> report) : IProgress<T> { public void Report(T value) => report(value); }
+}

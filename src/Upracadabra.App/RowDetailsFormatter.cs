@@ -1,0 +1,136 @@
+using Upracadabra.Core.AppUpdates;
+using System.Text;
+using Upracadabra.Core.Catalog;
+using Upracadabra.Core.Providers;
+
+namespace Upracadabra.App;
+public static class RowDetailsFormatter
+{
+    public static string RelatedHeading(AppRow row) => row.Related.Any(x => x.OtherVersion)
+        ? "Earlier version reported by WinGet" : row.Related.Count == 1 ? "1 component" : $"{row.Related.Count} components";
+    public static string RelatedText(AppRow row) => string.Join("\n", row.Related.Select(x => x.OtherVersion
+        ? $"{x.Row.Installed.InstalledVersion}  ·  Windows didn’t report this version for your account."
+        : $"{ComponentName(x.Row)}  ·  {RowPresentation.InstalledVersion(x.Row)}"));
+
+    private static string ComponentName(AppRow row) =>
+        row.Installed.IdentityEvidence.FirstOrDefault(w => w.Kind == "msix")?.Name switch
+        {
+            "Microsoft.PowerToys.FileLocksmithContextMenu" => "File Locksmith menu",
+            "Microsoft.PowerToys.ImageResizerContextMenu" => "Image Resizer menu",
+            "Microsoft.PowerToys.PowerRenameContextMenu" => "PowerRename menu",
+            "Microsoft.MicrosoftOfficeHub" => "Copilot integration",
+            "Microsoft.OneDriveSync" => "OneDrive sharing",
+            "Microsoft.OneDrive.Photos" => "OneDrive Photos",
+            "NotepadPlusPlus" or "BDContextualMenu" or "Microsoft.VisualStudioCodeInsiders" => "File Explorer menu",
+            _ => RowPresentation.Title(row, DateTimeOffset.UtcNow)
+        };
+    public static string Summary(AppRow row, DateTimeOffset now)
+    {
+        var title = RowPresentation.Title(row, now);
+        var version = RowPresentation.InstalledVersion(row);
+        return $"{title}   ·   {version}\n{NextStep(row, now)}";
+    }
+    internal static string NextStep(AppRow row, DateTimeOffset now)
+    {
+        var store = Core.Store.StorePreferencePolicy.GetOpinion(row, now);
+        return row.IsStale ? "Refresh to check this app again."
+            : row.SharedRuntimeReason is { } reason ? reason
+            : store == Core.Store.StoreCheckOutcome.UpdateAvailable
+                ? (RowPresentation.HasVisibleAvailableVersion(row, now) ? $"Version {RowPresentation.AvailableVersion(row, now)} is available."
+                    : "The Store found an update but didn’t list its version.") + " Open Microsoft Store and choose this app in Updates."
+            : store == Core.Store.StoreCheckOutcome.Current ? "Microsoft Store reports this app is up to date."
+            : AppUpdateEligibility.CanReview(row, now) ? $"Select Update to review version {RowPresentation.AvailableVersion(row, now)} before installation."
+            : RowPresentation.PublisherAction(row, now) is not null && RowPresentation.IsIndependentReference(row, now)
+                ? "The publisher lists a different release line. Check your installed edition before switching."
+            : RowPresentation.PublisherAction(row, now) is not null
+                ? row.Catalog.DisplayLatest!.Binding.PackageId switch
+                {
+                    "Microsoft.Edge" => "In Edge, open Settings → About Microsoft Edge to check for updates.",
+                    "Microsoft.PowerToys" => "In PowerToys, open General and check for updates.",
+                    "Microsoft.PowerShell" => "Use Microsoft’s guide for your installed PowerShell release line.",
+                    "Oracle.VirtualBox" => "Shut down your virtual machines before updating VirtualBox from Oracle.",
+                    "Bitwarden.Bitwarden" => "Choose the Windows desktop app on Bitwarden’s site.",
+                    _ => "Open the publisher’s site for the Windows release."
+                }
+            : row.Status == AppStatus.NoNewerCatalogVersion && row.Catalog.DisplayLatest is
+                { Binding.ProviderId: DesktopReleases.Id, Relation: VersionRelation.Equal } published &&
+                published.IsFresh(now) && published.Binding.Binds(row.Installed)
+                ? "Your installed version matches the publisher’s release for this version line."
+            : RowPresentation.UsesCreativeCloud(row, now)
+                ? "In Creative Cloud, choose Apps → Manage updates → Check for updates."
+            : row.Status == AppStatus.Unmatched && Core.Inventory.InstalledComponent.Identify(row.Installed) is { } part ? part.Detail
+            : row.Catalog.DisplayLatest is { Binding.ProviderId: AdobeReleases.Id } adobe && adobe.IsFresh(now) && adobe.Binding.Binds(row.Installed)
+                ? $"Adobe lists {adobe.Version} for this major version. Check Creative Cloud for availability."
+            : row.Status == AppStatus.NoNewerDownload
+                ? $"Microsoft offers {row.Catalog.RuntimeDownload?.Version}. You already have this runtime or a newer version."
+            : row.Catalog.RuntimeDownload is not null && row.Status == AppStatus.UnknownVersion
+                ? "We couldn’t verify the Microsoft download. Refresh to try again."
+            : RowPresentation.HasPageAction(row, now) && RowPresentation.RuntimeArchitecture(row) is { } arch
+                ? row.Catalog.RuntimeDownload is { Version: { } verified }
+                    ? $"Microsoft offers {verified}. Choose {arch} on the Microsoft download page."
+                    : $"Check the {arch} version on Microsoft’s page. The catalog and download can differ."
+            : RowPresentation.IsIndependentReference(row, now) ? "The publisher lists a release, but we couldn’t confirm it applies to this copy."
+            : RowPresentation.HasPageAction(row, now) ? "Use the publisher’s page to check the release and install it manually."
+            : row.Status == AppStatus.Unmatched && row.Catalog.Store is { IsCached: false, DesktopIssue: Core.Store.DesktopCatalogIssue.TermsRequired }
+                ? "Accept Microsoft’s terms to check this app in the Store."
+            : row.Status == AppStatus.Unmatched && row.Catalog.Store is { IsCached: false, DesktopIssue: not null }
+                ? "The Store desktop catalog was unavailable. Check for updates inside the app."
+            : row.Status == AppStatus.Unmatched ? "No verified update source was found. Check for updates inside the app."
+            : row.Status == AppStatus.Ambiguous ? "Several matches were found. Check for updates inside the app."
+            : row.Status == AppStatus.UnknownVersion ? "We couldn’t compare the versions reliably."
+            : RowPresentation.CanSayUpToDate(row, now) ? "This version matches the latest release we could verify."
+            : RowPresentation.AutomaticUpdateReason(row, now);
+    }
+
+    private static string RawObservation(string? value) => value is null ? "Unknown (missing)" : value.Length == 0 ? "Unknown (empty)"
+        : string.IsNullOrWhiteSpace(value) ? "Unknown (whitespace: " + System.Text.Json.JsonSerializer.Serialize(value) + ")"
+        : value.Any(char.IsControl) || value != value.Trim() ? System.Text.Json.JsonSerializer.Serialize(value) : value;
+    public static string Format(AppRow row)
+    {
+        static string Known(string? value, string unknown) => string.IsNullOrWhiteSpace(value) ? unknown : value;
+        static string Channel(string? value) => value is null ? "unknown" : value.Length == 0 ? "default" : value;
+        var latest = row.Catalog.Latest;
+        var page = OfficialPagePolicy.Sanitize(row);
+        var providerPage = ProviderPagePolicy.GetAction(row, DateTimeOffset.UtcNow);
+        var productPage = providerPage?.Page ?? ProductPagePolicy.Sanitize(row, DateTimeOffset.UtcNow);
+        var observations = row.Installed.ConflictingVersions ? $"\nConflicting installed observations: {string.Join(", ", row.Installed.ObservedVersions.Select(RawObservation))}" : "";
+        var identityObservations = "";
+        if (row.Catalog.IdentityConflict || row.Catalog.Observations.Count == 0)
+        {
+            identityObservations = row.Catalog.IdentityConflict
+                ? "\nIdentity conflict: installed identity observations disagree or are incomplete; product identity remains unresolved."
+                : "\nProvider observations: unavailable; retained installed identity observations are unresolved.";
+            identityObservations += "\nCurrent installed identity observations (unresolved):"
+                + $"\nName: {RawObservation(row.Installed.Name)} | Publisher: {RawObservation(row.Installed.Publisher)}"
+                + $"\nInstalled channel observation: {Channel(row.Installed.Channel)} | Retained channel observations: {(row.Installed.ObservedChannels.Count == 0 ? "none" : string.Join(", ", row.Installed.ObservedChannels.Select(x => x.Length == 0 ? "default" : RawObservation(x))))}"
+                + (row.Installed.IdentityEvidenceIncomplete ? "\nIdentity observations are incomplete; retained witnesses do not establish product identity." : "")
+                + (row.Installed.IdentityEvidence.Count == 0 ? "\nNo retained identity witnesses." : "\n" + string.Join("\n", row.Installed.IdentityEvidence.Select(x =>
+                    $"{x.Kind}: {RawObservation(x.Key)} | {RawObservation(x.Name)} | {RawObservation(x.Publisher)} | {x.Scope} | view {x.View ?? "unknown"} | raw version {RawObservation(x.Version)}"
+                    + (x.Kind == "msi" ? $" | MSI family {x.UpgradeCode ?? "unknown"} | product state {x.ProductState?.ToString() ?? "unknown"}" : "")
+                    + (x.Kind == "msix" ? $" | Publisher identity {RawObservation(x.PublisherIdentity)}" : ""))));
+        }
+        var text = new StringBuilder($"{RowPresentation.AutomaticUpdateReason(row,DateTimeOffset.UtcNow)}\n\n{row.Installed.Name}\nInstalled: {RowPresentation.InstalledVersion(row)} | {row.Installed.Architecture ?? "architecture unknown"} | {row.Installed.Scope ?? "scope unknown"} | {row.Installed.InstallerType ?? "installer type unknown"}{observations}{identityObservations}\nProductCode: {row.Installed.ProductCode ?? "unknown"} | Package family: {row.Installed.PackageFamilyName ?? "unknown"}\nInstance: {row.Installed.Identity}\nLatest observed: {row.Catalog.DisplayLatest?.Version ?? latest?.Version ?? "unknown"}\nNative update target: {(row.Catalog.VendorTarget is null && AppUpdateEligibility.CanReview(row,DateTimeOffset.UtcNow) ? SelectedExecutionTarget.For(row)?.Version ?? "unavailable" : "unavailable")} | Relation: {row.Catalog.Relation} | Check: {row.Catalog.Outcome}\nLatest in catalog: {latest?.Version ?? "unknown"}\nCatalog ID: {latest?.PackageId ?? "unresolved"} | Source: {latest?.SourceId ?? "unresolved"} | Channel: {Channel(latest?.Channel)} | Confidence: {row.Catalog.Confidence}\nCatalog installer compatibility: {Known(latest?.Architecture, "architecture unknown")} | {Known(latest?.Scope, "scope unknown")} | {Known(latest?.InstallerType, "type unknown")}\n{row.Catalog.Evidence}\nWinGet acquisition-page check: {page.Reason}\nOfficial acquisition page: {providerPage?.Page.AbsoluteUri ?? page.Uri?.AbsoluteUri ?? "not verified"}\nOfficial product page: {productPage?.AbsoluteUri ?? "not verified"}\nWinGet catalog metadata can lag the vendor. A newer observed version does not change the native update target.\nSources: {string.Join(", ", row.Installed.Origins)}\nCatalog metadata: {latest?.SourceUpdatedAt?.ToLocalTime().ToString("g") ?? "unknown age"} | Checked: {row.Catalog.CheckedAt.ToLocalTime():g}");
+        if (row.Catalog.Store is {} store)
+            text.Append($"\n\nMicrosoft Store check: {store.Outcome} | Effective opinion: {Upracadabra.Core.Store.StorePreferencePolicy.GetOpinion(row, DateTimeOffset.UtcNow)}\nQuery identity: {store.IdentityKind} | {store.QueryIdentity}\nInstalled registration: {store.RegistrationIdentity} | raw version {store.InstalledVersion} | {store.Scope} | {store.Architecture}\nObserved: {store.CheckedAt:O} | CLI {store.CliVersion} | cached {store.IsCached}\n{store.Reason}");
+        if (row.Catalog.Servicing is {} servicing)
+        {
+            text.Append($"\nRuntime servicing rule: {servicing.RuleId} | Observed: {servicing.ObservedAt:O}\nBundle owner: {servicing.OwnerProductCode} | Provider: {servicing.OwnerProvider} | Raw bundle: {servicing.OwnerVersion}\nOwned component comparison floor: {VCRuntimeServicingPolicy.ComparisonVersion(row.Installed, latest, servicing, DateTimeOffset.UtcNow) ?? "unverified"} | Architecture: {servicing.Architecture}");
+            foreach (var component in servicing.Components.Where(x => x is not null))
+                text.Append($"\nComponent provider: {component.Provider} | ProductCode: {component.ProductCode} | MSI version: {component.InstalledVersion} | Provider version: {component.ProviderVersion} | Scope: {component.Scope} | Product state: {component.ProductState} | Owner registered: {component.OwnerRegistered}\n{component.Name} | {component.Publisher}");
+        }
+        if (row.Catalog.VendorTarget is {} vendor) text.Append($"\nSelected execution: Mozilla {vendor.Version}; independently proven Release / x64 / en-US at {row.Installed.FirefoxInstallation!.Root}. The original native channel and catalog reference remain above.");
+        if (AppUpdateEligibility.ReviewBlockReason(row) is {} reason) text.Append("\n" + reason);
+        if (RowPresentation.IsIndependentReference(row)) text.Append("\n" + RowPresentation.ComparisonLimit(row));
+        if (latest?.IsApplicable == false) text.Append("\n" + RowPresentation.GenericPreviewAdvisory);
+        foreach (var observation in row.Catalog.Observations)
+        {
+            var binding = observation.Binding;
+            if (binding.IndependentIdentity) text.Append("\n" + (row.Catalog.IdentityConflict ? "Retained independent binding observations (unresolved): " : "Independent installed-product proof: ") + string.Join("; ", binding.IdentityEvidence.Select(x => $"{x.Kind}: {x.Key} | {x.Name} | {x.Publisher} | {x.Scope} | view {x.View ?? "unknown"} | raw version {RawObservation(x.Version)}")));
+            text.Append($"\n\nProvider: {binding.ProviderId} | Source: {binding.SourceId} | Package: {binding.PackageId} | Installed channel: {Channel(binding.Channel)} | Release channel: {Channel(binding.ReleaseChannel ?? binding.Channel)}\nObserved: {observation.Version ?? "unknown"} | Relation: {observation.Relation} | State: {observation.State} | {(!binding.Binds(row.Installed) ? "binding changed; refresh required" : observation.IsFresh(DateTimeOffset.UtcNow) ? "current check" : "refresh required")}\nChecked: {observation.CheckedAt.ToLocalTime():g} | Published: {observation.PublishedAt?.ToLocalTime().ToString("g") ?? "not supplied"}\nMetadata: {observation.MetadataUri?.AbsoluteUri ?? "not supplied"}\nOfficial page evidence: {observation.OfficialPage?.AbsoluteUri ?? "not verified"}\nInstance: {binding.InstalledIdentity} | Scope: {binding.Scope ?? "unknown"} | Architecture: {binding.Architecture ?? "unknown"}\n{observation.Evidence}");
+        }
+        foreach (var related in row.Related)
+            text.Append($"\n\n{(related.OtherVersion ? "Other WinGet record" : "Windows component")}\n")
+                .Append(Format(related.Row with { Related = [] }));
+        return text.ToString();
+    }
+}

@@ -1,0 +1,3 @@
+Checking updates…
+
+Error: Could not find installed product metadata.

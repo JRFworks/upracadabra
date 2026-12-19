@@ -1,0 +1,21 @@
+
+# Preserve inspected upstream legal-file bytes and hashes.
+LICENSES/third-party/*.txt -text
+THIRD-PARTY-NOTICES.txt -text
+LICENSE.txt -text
+LICENSES/third-party/*.rtf -text -diff
+
+# Preserve the static pre-correction fake Firefox journal bytes.
+tests/Upracadabra.Tests/Fixtures/legacy-firefox-completed.jsonl -text
+
+*.png -text
+*.ico -text
+*.cs text eol=lf
+*.ps1 text eol=lf
+*.csproj text eol=lf
+*.xaml text eol=lf
+*.iss text eol=lf
+*.sha256 text eol=lf
+tests/Upracadabra.Tests/Fixtures/* -text
+src/Upracadabra.App/Assets/* -text
+src/Upracadabra.Core/Catalog/Data/* -text

@@ -19,6 +19,8 @@ For supported Visual C++ runtimes, Upracadabra may read up to 512 KB of a Micros
 
 You can turn off **Check the Microsoft Store** and **Check publishers for updates** in **Settings**. Turning off **Check for updates at startup** lets you start scans manually.
 
+Network requests disclose your IP address to the receiving service. See the privacy statements for [Microsoft](https://privacy.microsoft.com/privacystatement) and [GitHub](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement). Other publishers apply their own policies when you check their feeds, open their websites or run their installers.
+
 ## Reporting a problem
 
 Anyone can read a public GitHub issue. Describe what you selected, what you expected and what happened. Use an example app name if the real one is sensitive.

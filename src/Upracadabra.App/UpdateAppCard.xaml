@@ -1,0 +1,112 @@
+<UserControl x:Class="Upracadabra.App.UpdateAppCard" x:ClassModifier="internal"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ xmlns:local="clr-namespace:Upracadabra.App" Focusable="False" Margin="0,0,0,6">
+ <Border x:Name="Tile" Background="{DynamicResource Passive}" BorderBrush="{DynamicResource SubtleLine}"
+         BorderThickness="1" CornerRadius="12">
+  <StackPanel>
+   <ToggleButton x:Name="Disclosure" Cursor="Hand" HorizontalContentAlignment="Stretch"
+                 Background="Transparent" Foreground="{DynamicResource Ink}" FocusVisualStyle="{x:Null}">
+    <ToggleButton.Template>
+     <ControlTemplate TargetType="ToggleButton">
+      <Border x:Name="Chrome" Background="{TemplateBinding Background}" BorderBrush="Transparent"
+              BorderThickness="1.5" CornerRadius="11" Padding="11,8">
+       <ContentPresenter/>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True">
+        <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource HighlightRow}"/>
+       </Trigger>
+       <Trigger Property="IsKeyboardFocused" Value="True">
+        <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource Gold}"/>
+       </Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </ToggleButton.Template>
+    <Grid>
+     <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="Auto"/>
+      <ColumnDefinition Width="*"/>
+      <ColumnDefinition Width="Auto"/>
+     </Grid.ColumnDefinitions>
+     <Viewbox Width="36" Height="36" Margin="0,0,12,0" VerticalAlignment="Center">
+      <local:AppBadge x:Name="Badge" Width="48" Height="48"/>
+     </Viewbox>
+     <StackPanel Grid.Column="1" VerticalAlignment="Center">
+      <Grid>
+       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+       <TextBlock x:Name="AppTitle" FontSize="16" FontWeight="SemiBold" Margin="0,0,6,0"
+                  VerticalAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource Ink}"/>
+       <TextBlock x:Name="Versions" Grid.Column="1" TextWrapping="Wrap" MaxWidth="214" HorizontalAlignment="Right" VerticalAlignment="Center"
+                  TextAlignment="Right" FontSize="14" Foreground="{DynamicResource Muted}"><Run x:Name="Installed"/><Run Text="  →  "/><Run x:Name="Target" FontWeight="SemiBold" Foreground="{DynamicResource Good}"/></TextBlock>
+       <TextBlock x:Name="Outcome" Grid.Column="1" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center" Visibility="Collapsed"/>
+      </Grid>
+      <TextBlock x:Name="Advice" Margin="0,3,0,0" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" FontSize="13"/>
+     </StackPanel>
+     <Path x:Name="Arrow" Grid.Column="2" Data="M1,2 L6,7 11,2" Margin="14,0,2,0" VerticalAlignment="Center" StrokeThickness="1.6"
+           Stroke="{DynamicResource Muted}" StrokeLineJoin="Round" RenderTransformOrigin="0.5,0.5">
+      <Path.Style>
+       <Style TargetType="Path">
+        <Style.Triggers>
+         <DataTrigger Binding="{Binding IsChecked,ElementName=Disclosure}" Value="True">
+          <Setter Property="RenderTransform"><Setter.Value><RotateTransform Angle="180"/></Setter.Value></Setter>
+         </DataTrigger>
+        </Style.Triggers>
+       </Style>
+      </Path.Style>
+     </Path>
+    </Grid>
+   </ToggleButton>
+   <StackPanel Margin="61,0,20,12">
+    <StackPanel.Style>
+     <Style TargetType="StackPanel">
+      <Setter Property="Visibility" Value="Collapsed"/>
+      <Style.Triggers>
+       <DataTrigger Binding="{Binding IsChecked,ElementName=Disclosure}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
+      </Style.Triggers>
+     </Style>
+    </StackPanel.Style>
+    <Border Height="1" Background="{DynamicResource Line}" Margin="0,0,0,8"/>
+    <Grid>
+     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+     <TextBlock Text="Publisher" Foreground="{DynamicResource Muted}" Margin="0,0,18,4" FontSize="13"/>
+     <TextBlock x:Name="Publisher" Grid.Column="1" TextWrapping="Wrap" FontSize="13"/>
+     <TextBlock Text="Updates via" Grid.Row="1" Foreground="{DynamicResource Muted}" Margin="0,0,18,4" FontSize="13"/>
+     <TextBlock x:Name="Source" Grid.Row="1" Grid.Column="1" TextWrapping="Wrap" FontSize="13"/>
+    </Grid>
+    <StackPanel x:Name="Options"/>
+    <Expander x:Name="Technical" Header="Technical details" FontSize="13" Margin="0,4,0,0">
+     <Expander.Template>
+      <ControlTemplate TargetType="Expander">
+       <StackPanel>
+        <ToggleButton HorizontalAlignment="Left" Cursor="Hand" AutomationProperties.Name="{TemplateBinding AutomationProperties.Name}"
+                      IsChecked="{Binding IsExpanded,RelativeSource={RelativeSource TemplatedParent},Mode=TwoWay}">
+         <ToggleButton.Template>
+          <ControlTemplate TargetType="ToggleButton">
+           <Border x:Name="Outline" Background="Transparent" Padding="2" BorderThickness="1" CornerRadius="4">
+            <TextBlock x:Name="Label" Foreground="{DynamicResource Gold}" Text="Show technical details"/>
+           </Border>
+           <ControlTemplate.Triggers>
+            <Trigger Property="IsChecked" Value="True"><Setter TargetName="Label" Property="Text" Value="Hide technical details"/></Trigger>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Label" Property="TextDecorations" Value="Underline"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Outline" Property="BorderBrush" Value="{DynamicResource Gold}"/></Trigger>
+           </ControlTemplate.Triggers>
+          </ControlTemplate>
+         </ToggleButton.Template>
+        </ToggleButton>
+        <ContentPresenter x:Name="Details" Visibility="Collapsed"/>
+       </StackPanel>
+       <ControlTemplate.Triggers>
+        <Trigger Property="IsExpanded" Value="True"><Setter TargetName="Details" Property="Visibility" Value="Visible"/></Trigger>
+       </ControlTemplate.Triggers>
+      </ControlTemplate>
+     </Expander.Template>
+     <StackPanel x:Name="TechnicalBody">
+      <TextBlock x:Name="Diagnostics" Foreground="{DynamicResource Muted}" Margin="0,8,0,0" TextWrapping="Wrap" FontSize="12"/>
+     </StackPanel>
+    </Expander>
+   </StackPanel>
+  </StackPanel>
+ </Border>
+</UserControl>

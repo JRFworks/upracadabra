@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <ApplicationIcon>Assets/upracadabra.ico</ApplicationIcon><OutputType>WinExe</OutputType><UseWPF>true</UseWPF><StartupObject>Upracadabra.App.App</StartupObject>
+    <Version>0.3.43</Version><ApplicationManifest>app.manifest</ApplicationManifest><AssemblyName>Upracadabra</AssemblyName><Product>Upracadabra!</Product><Authors>JRFworks</Authors><Company>JRFworks</Company><Copyright>Copyright © 2026 JRFworks</Copyright>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsPackageManager.ComInterop" Version="1.29.380" />
+    <ProjectReference Include="../Upracadabra.Core/Upracadabra.Core.csproj" />
+    <ProjectReference Include="../Upracadabra.Platform.Windows/Upracadabra.Platform.Windows.csproj" />
+    <ApplicationDefinition Remove="App.xaml" /><Page Include="App.xaml" />
+  </ItemGroup>
+  <!-- Only this non-publishable configuration builds the test harness. -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Diagnostics'">
+    <DefineConstants>$(DefineConstants);UI_DIAGNOSTICS</DefineConstants>
+    <IsPublishable>false</IsPublishable>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(Configuration)' == 'Diagnostics'">
+    <Compile Include="../../tests/Diagnostics/*.cs" Link="Diagnostics/%(Filename)%(Extension)" />
+    <Page Include="../../tests/Diagnostics/AboutWindow.xaml" Link="AboutWindow.xaml" />
+  </ItemGroup>
+  <Target Name="RestrictPublish" BeforeTargets="PrepareForPublish">
+    <Error Condition="'$(Configuration)' != 'Release' or $(DefineConstants.Contains('UI_DIAGNOSTICS'))" Text="Publish the Release application without the diagnostic harness." />
+  </Target>
+  <ItemGroup><Resource Include="Assets/approved-midnight-stage.png" /><Resource Include="Assets/logo-transparent-0.1.10.png" /><Resource Include="Assets/upracadabra.ico" /></ItemGroup>
+  <ItemGroup>
+    <Content Include="../../LICENSE.txt" Link="LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
+    <Content Include="../../THIRD-PARTY-NOTICES.txt" Link="THIRD-PARTY-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
+    <Content Include="../../LICENSES/third-party/*" Link="LICENSES/third-party/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
+  </ItemGroup>
+</Project>

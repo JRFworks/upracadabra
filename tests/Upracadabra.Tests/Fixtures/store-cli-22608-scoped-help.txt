@@ -1,0 +1,18 @@
+
+Description: Check updates for a specific app
+
+Usage: store update <update-id> [--apply <value>]
+
+Required:
+  <update-id>               The update id of the product to check for updates.
+
+Options:
+  --apply                   If true, the update is applied immediately if 
+available.
+  --help                    Show this help message
+
+Examples:
+  store update 9NCBCSZSJRSB
+  store update "Visual Studio Code" --apply
+  store update Spotify
+

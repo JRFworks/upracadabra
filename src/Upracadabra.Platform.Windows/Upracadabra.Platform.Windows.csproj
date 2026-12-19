@@ -1,0 +1,1 @@
+<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><PackageReference Include="Microsoft.WindowsPackageManager.ComInterop" Version="1.29.380"/><ProjectReference Include="../Upracadabra.Core/Upracadabra.Core.csproj"/></ItemGroup></Project>

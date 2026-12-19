@@ -1,0 +1,3 @@
+Checking updates…
+
+✅ 'Microsoft PowerToys' is already up to date

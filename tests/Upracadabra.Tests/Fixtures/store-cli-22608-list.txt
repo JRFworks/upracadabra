@@ -1,0 +1,15 @@
+Checking for updates…
+
+── Updates available (2 found) ─────────────────────────────────────────────────
+
+Store-managed updates available for bulk installation
+These Store app updates can be installed together in a single operation.
+┌─────────────────┬───────────────────────┬────────────────┬────────────┐
+│ Name            │ Publisher             │ Version        │ Date       │
+├─────────────────┼───────────────────────┼────────────────┼────────────┤
+│ Microsoft Store │ Microsoft Corporation │ 2.0.0.0        │ 2024-01-01 │
+│ XBOX            │ Microsoft Corporation │ 3.0.0.0        │ 2024-01-01 │
+└─────────────────┴───────────────────────┴────────────────┴────────────┘
+
+Would you like to install the 2 Store update(s) now? [y/n] (y): 
+Failed to read input in non-interactive mode.

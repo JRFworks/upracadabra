@@ -1,0 +1,81 @@
+using Upracadabra.Core.Catalog;
+using System.Text.Json;
+using Upracadabra.Core.Providers;
+
+namespace Upracadabra.Core.Refresh;
+
+public sealed class SnapshotCache(string directory)
+{
+    private readonly string root = Path.GetFullPath(directory);
+    private readonly SemaphoreSlim writes = new(1, 1);
+    public string? LastLoadIssue { get; private set; }
+    private sealed record Envelope(int Schema, AppSnapshot Snapshot);
+
+    public async Task<AppSnapshot?> LoadAsync(CancellationToken cancellationToken)
+    {
+        LastLoadIssue = null; cancellationToken.ThrowIfCancellationRequested();
+        var path = Path.Combine(root, "snapshot.json");
+        if (!File.Exists(path)) return null;
+        try
+        {
+            if (new FileInfo(path).Length > 8_000_000) throw new JsonException("Cache exceeds size limit.");
+            await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 8192, true);
+            var envelope = await JsonSerializer.DeserializeAsync<Envelope>(stream, cancellationToken: cancellationToken);
+            if (envelope is null || envelope.Schema != 1 || envelope.Snapshot is null || envelope.Snapshot.Rows is null ||
+                envelope.Snapshot.CoverageWarnings is null || envelope.Snapshot.Rows.Count > 10000 ||
+                envelope.Snapshot.Rows.Any(x => x?.Installed is null || x.Catalog is null || string.IsNullOrWhiteSpace(x.Installed.Identity) ||
+                    x.Installed.Name is null || x.Installed.Publisher is null || x.Installed.Origins is null || x.Installed.ObservedVersions is null ||
+                    x.Installed.IdentityEvidence.Distinct().Count() != x.Installed.IdentityEvidence.Count ||
+                    x.Installed.InstanceCorrelation is { IsBounded: false } ||
+                    x.Catalog.Store is { IsBounded: false } ||
+                    x.Catalog.Link is null || x.Catalog.Observations is null || x.Catalog.OfficialPageActions is null || x.Catalog.Observations.Count > 17 || x.Catalog.OfficialPageActions.Count > 17
+                    || x.Catalog.Observations.Any(observation => observation?.Binding is null || !ValidBinding(observation.Binding) || !Enum.IsDefined(observation.State) || !Enum.IsDefined(observation.Relation))
+                    || x.Catalog.DisplayLatest is { } display && (!ValidBinding(display.Binding) || !Enum.IsDefined(display.State) || !Enum.IsDefined(display.Relation))
+                    || x.Catalog.NativeBinding is { } native && !ValidBinding(native)
+                    || x.Catalog.OfficialPageActions.Any(action => action?.Binding is null || !ValidBinding(action.Binding) || action.Page is null)
+                    || !Enum.IsDefined(x.Status) || !Enum.IsDefined(x.Catalog.Confidence) || !Enum.IsDefined(x.Catalog.Outcome) || !Enum.IsDefined(x.Catalog.Relation)))
+                throw new JsonException("Invalid cache schema.");
+            // Cached claims retain provenance, but opening links requires a new foreground check.
+            var oldStoreNotice = RefreshCoordinator.StoreWarning(envelope.Snapshot.Rows);
+            return envelope.Snapshot with {
+                StoreList = null,
+                CoverageWarnings = envelope.Snapshot.CoverageWarnings.Where(w => w != oldStoreNotice).ToArray(),
+                Rows = envelope.Snapshot.Rows.Select(x => x with { IsStale = true,
+                Status = x.Status is AppStatus.NoNewerCatalogVersion or AppStatus.InstalledNewer ? AppStatus.NotChecked : x.Status,
+                Catalog = x.Catalog with { Store = x.Catalog.Store is { } store ? store with { IsCached = true } : null, Latest = x.Catalog.Latest is { } latest ? latest with { InstallerUri = null } : null,
+                    Link = new(DownloadKind.Unavailable, null, "Cached observation; refresh before downloading."),
+                    Observations = x.Catalog.Observations.Select(observation => observation with { State = ObservationState.Stale }).ToArray(),
+                    DisplayLatest = x.Catalog.DisplayLatest is { } display ? display with { State = ObservationState.Stale } : null,
+                    OfficialPageActions = [] } }).ToList() };
+        }
+        catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException or ArgumentException)
+        { LastLoadIssue = "Saved inventory could not be loaded. Refresh to rebuild it."; return null; }
+    }
+
+    private static bool ValidBinding(ProviderBinding? binding) => binding is not null && binding.IdentityEvidence.Distinct().Count() == binding.IdentityEvidence.Count
+        && binding.InstanceCorrelation is not { IsBounded: false }
+        && (!binding.BindIdentityEvidence || binding.InstalledName is not null && binding.InstalledPublisher is not null)
+        && (!binding.IndependentIdentity || binding.IdentityEvidence.Count > 0 && binding.InstalledName is not null && binding.InstalledPublisher is not null
+            && binding.ReleaseChannel is "stable" or "esr");
+
+    public async Task SaveAsync(AppSnapshot snapshot, CancellationToken cancellationToken)
+    {
+        await writes.WaitAsync(cancellationToken);
+        var temporary = Path.Combine(root, "snapshot-" + Guid.NewGuid().ToString("N") + ".tmp");
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested(); Directory.CreateDirectory(root);
+            await using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 8192, true))
+            {
+                // Manual download evidence is live-only. Older readers also understand NotChecked.
+                if (snapshot.Rows.Any(row => row.Status == AppStatus.NoNewerDownload))
+                    snapshot = snapshot with { Rows = snapshot.Rows.Select(row => row.Status == AppStatus.NoNewerDownload
+                        ? row with { Status = AppStatus.NotChecked } : row).ToArray() };
+                await JsonSerializer.SerializeAsync(stream, new Envelope(1, snapshot), cancellationToken: cancellationToken);
+                await stream.FlushAsync(cancellationToken); stream.Flush(flushToDisk: true);
+            }
+            cancellationToken.ThrowIfCancellationRequested(); File.Move(temporary, Path.Combine(root, "snapshot.json"), overwrite: true);
+        }
+        finally { if (File.Exists(temporary)) File.Delete(temporary); writes.Release(); }
+    }
+}

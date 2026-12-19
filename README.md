@@ -4,9 +4,9 @@
 
 Check for Windows app updates in one place. Upracadabra compares installed versions with WinGet, Microsoft Store and supported publishers. You choose what to install.
 
-**Windows x64 · Documentation only**
+**Windows x64 · [MIT license](LICENSE.txt) · [Code signing policy](#code-signing-policy)**
 
-There’s no public installer yet. This repository contains the user guide, privacy information and a place to [report a problem](https://github.com/JRFworks/upracadabra/issues/new?template=bug_report.md).
+The source is available now. There’s no official installer yet. You can [build the app](#build-from-source) or [report a problem](https://github.com/JRFworks/upracadabra/issues/new?template=bug_report.md).
 
 ## Check for updates
 
@@ -32,4 +32,40 @@ In **Settings**, choose whether to check at startup, check the Microsoft Store, 
 
 Read [how update checks use your data](PRIVACY.md) before sharing a report. GitHub issues are public.
 
-© 2026 JRF Works, LLC · [Personal-use license](LICENSE.txt)
+## Build from source
+
+Use Windows x64, Git and the .NET 10 SDK. For live desktop checks, install Microsoft App Installer (WinGet). Windows policy and service availability can limit coverage.
+
+```powershell
+git clone https://github.com/JRFworks/upracadabra.git
+cd upracadabra
+dotnet build src/Upracadabra.App -c Release -r win-x64
+dotnet test tests/Upracadabra.Tests -c Release -r win-x64
+dotnet run --project src/Upracadabra.App -c Release -r win-x64 --no-build
+```
+
+Launching the app starts a real scan by default. Run tests separately from the app. To remove a local build, close it and remove the build folder. If you used Setup, uninstall through **Settings → Apps → Installed apps**. Local preferences and recovery data are kept separately.
+
+### Check a release candidate
+
+The [Windows build](.github/workflows/windows.yml) checks the public history, runs tests and builds the app on GitHub Actions. It has read-only repository access and publishes no binaries.
+
+Run these checks from a clean checkout with the full public history, PowerShell 7.2 or newer and Python 3.12 or newer.
+
+```powershell
+python -I -B tests/privacy_tests.py
+python -I -B scripts/privacy.py source
+./tests/Upracadabra.Tests/PackScriptContractTests.ps1
+```
+
+For maintainers, `./scripts/Pack.ps1 -Candidate` prepares a local, unsigned installer with Inno Setup 7 and the pinned .NET 10.0.16 runtime. Add `-Dev` for a preview. The script expects reviewed inputs and project attribution throughout the release history. It refuses to overwrite prior builds. Keep generated files, diagnostics and machine data out of commits. Use synthetic fixtures for contributions.
+
+## Code signing policy
+
+Official Windows installers require trusted code signing and manual approval. We’re exploring [SignPath Foundation](https://signpath.org/terms) for signing. No signing provider has approved this project yet.
+
+[JRFworks](https://github.com/JRFworks) maintains the source, reviews contributions and approves releases. Signing requests must come from a reviewed build of this repository. Third-party binaries retain their own signatures. See the [privacy policy](PRIVACY.md) for network services and local data.
+
+## License
+
+© 2026 JRFworks. Upracadabra is available under the [MIT license](LICENSE.txt). Third-party components retain their own [licenses](LICENSES/third-party) and [notices](THIRD-PARTY-NOTICES.txt).

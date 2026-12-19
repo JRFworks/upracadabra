@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <UseWPF>true</UseWPF>
+    <IsPublishable>false</IsPublishable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Upracadabra" HintPath="$(Payload)/Upracadabra.dll" />
+    <Reference Include="Upracadabra.Core" HintPath="$(Payload)/Upracadabra.Core.dll" />
+    <Reference Include="Upracadabra.Platform.Windows" HintPath="$(Payload)/Upracadabra.Platform.Windows.dll" />
+    <Reference Include="Microsoft.Management.Deployment.CsWinRTProjection" HintPath="$(Payload)/Microsoft.Management.Deployment.CsWinRTProjection.dll" />
+    <Compile Include="../Diagnostics/IndependentProviderUiFixtures.cs" Link="IndependentProviderUiFixtures.cs" />
+    <Resource Include="../../src/Upracadabra.App/Assets/upracadabra.ico" Link="Assets/upracadabra.ico" />
+  </ItemGroup>
+  <Target Name="RequirePublishedApp" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('$(Payload)/Upracadabra.dll')" Text="Pass -p:Payload with the full path of the staged app."/>
+  </Target>
+</Project>
