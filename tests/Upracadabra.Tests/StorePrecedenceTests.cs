@@ -122,6 +122,8 @@ public sealed class StorePrecedenceTests
             Assert.True(vm.CanOpenStoreOffer(displayed));
             Assert.Empty(vm.AutomaticUpdateQueue);
             Assert.Contains("1 of 1", vm.CoverageSummary);
+            Assert.DoesNotContain("1 of 1 packaged apps", vm.CoverageSummary);
+            Assert.DoesNotContain("1 of 1 desktop apps", vm.CoverageSummary);
             vm.SetSnapshot(new([WithStore(NativeRow())], [], now, now, true));
             Assert.False(vm.CanOpenStoreOffer(displayed));
         }

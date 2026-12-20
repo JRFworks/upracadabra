@@ -6,6 +6,10 @@ public sealed record InstalledIdentityEvidence(string Kind, string Key, string N
     string? PublisherIdentity = null, string? FullName = null, string? Architecture = null,
     string? PayloadRoot = null, string? EntryPoint = null, string? EntryPointOwner = null)
 {
+    // Local display context only. A saved scan cannot assert a system signature.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool WindowsSystemApp { get; init; }
+
     public bool IsBounded => Kind is not null && Key is not null && Name is not null && Publisher is not null && Scope is not null
         && new[] { Kind, Key, Name, Publisher, Version, Scope, View, UpgradeCode, PublisherIdentity,
             FullName, Architecture, PayloadRoot, EntryPoint, EntryPointOwner }

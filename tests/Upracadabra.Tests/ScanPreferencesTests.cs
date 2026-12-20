@@ -40,6 +40,12 @@ public sealed class ScanPreferencesTests : IInventoryReader, ICatalogResolver
             Assert.Empty(saved.DetectedUpdates);
             Assert.Equal("–", saved.UpdatesBadge);
             Assert.Contains("Saved", saved.AllAppsCaption);
+            Assert.Equal("Saved apps 1", saved.AppsTabName);
+            Assert.Equal("Updates, scan needed", saved.UpdatesTabName);
+            var row = Assert.Single(saved.VisibleApps);
+            saved.ReevaluateFreshness();
+            Assert.Same(row, Assert.Single(saved.VisibleApps));
+            Assert.True(saved.CanUseDetailsAction(row, AppDetailsAction.For(row, DateTimeOffset.UtcNow)));
             Assert.Empty(saved.AutomaticUpdateQueue);
             Assert.Contains("Saved", saved.InventorySummary);
             saved.UpdatesOnly = true;
@@ -47,10 +53,17 @@ public sealed class ScanPreferencesTests : IInventoryReader, ICatalogResolver
             await saved.SaveOptionsAsync(saved.Options with { AtStartup = true });
             Assert.Equal(0, reads);
             var automatic = Start();
+            var changed = new HashSet<string?>();
+            automatic.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
             await automatic.InitializeAsync();
             Assert.Equal(1, reads);
             Assert.NotNull(automatic.LastTimings);
             Assert.Equal("0", automatic.UpdatesBadge);
+            Assert.Equal("Updates 0", automatic.UpdatesTabName);
+            Assert.Equal("All apps 0", automatic.AppsTabName);
+            Assert.Contains(nameof(automatic.AppsTabName), changed);
+            Assert.Contains(nameof(automatic.UpdatesTabName), changed);
+            Assert.Contains(nameof(automatic.ShowingSavedList), changed);
             Assert.DoesNotContain("Saved", automatic.AllAppsCaption);
             Assert.DoesNotContain("Saved", automatic.InventorySummary);
         }

@@ -127,9 +127,20 @@ public class BatchReviewRowTests
         Assert.DoesNotContain(modal.Actions.Children.OfType<Button>(), b => b.Content?.ToString()?.Contains("Copy") == true);
         technical.IsExpanded = true;
         Layout(modal);
-        var copy = Assert.Single(Assert.IsType<StackPanel>(technical.Content).Children.OfType<Button>());
+        var content = Assert.IsType<StackPanel>(technical.Content);
+        var grid = Assert.Single(content.Children.OfType<Grid>());
+        Assert.Equal(2, grid.ColumnDefinitions.Count);
+        Assert.NotEmpty(grid.RowDefinitions);
+        var copy = Assert.Single(Assert.IsType<WrapPanel>(content.Children[1]).Children.OfType<Button>());
         Assert.Contains("Copy", copy.Content?.ToString());
         var text = RowDetailsFormatter.Facts(row, now);
+        foreach (var pair in grid.Children.OfType<TextBlock>().GroupBy(Grid.GetRow))
+        {
+            var name = pair.Single(line => Grid.GetColumn(line) == 0);
+            var value = pair.Single(line => Grid.GetColumn(line) == 1);
+            Assert.Contains(name.Text + "    " + value.Text, text);
+            Assert.Equal(TextWrapping.Wrap, value.TextWrapping);
+        }
         Assert.Contains(row.Installed.Name, text);
         Assert.Contains(row.Installed.InstalledVersion!, text);
         Assert.DoesNotContain("refresh", text, StringComparison.OrdinalIgnoreCase);

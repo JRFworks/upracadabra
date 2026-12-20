@@ -46,6 +46,9 @@ public sealed record InstalledComponent(string Title, string Owner, string Detai
         if (publisher == "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US"
             && package.Key == package.Name + "_8wekyb3d8bbwe")
         {
+            if (package.WindowsSystemApp)
+                return new(app.Name, "Windows component", "Part of Windows. Check Windows Update for system updates.")
+                    { UsesWindowsUpdate = true };
             return package.Name switch
             {
                 "Microsoft.PowerToys.FileLocksmithContextMenu" or "Microsoft.PowerToys.ImageResizerContextMenu"

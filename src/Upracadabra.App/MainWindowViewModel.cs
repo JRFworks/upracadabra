@@ -144,6 +144,7 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
         {
             { Status: AppStatus.CheckFailed } => "Check failed",
             { IsStale: true } or { Status: AppStatus.NotChecked } => "Needs a new check",
+            _ when RowPresentation.IsDesktopPreview(row) => "Local preview",
             { Status: AppStatus.Unmatched } when Core.Inventory.InstalledComponent.Identify(row.Installed) is not null
                 => "Windows or app components",
             { Status: AppStatus.Ambiguous or AppStatus.UnknownVersion } => "Unclear version or edition",
@@ -153,6 +154,8 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
         }).OrderByDescending(group => group.Count()).ToDictionary(group => group.Key, group => group.Count());
     public string UpdatesBadge => ShowingSavedList || snapshot is null ? "–" : UpdateCount.ToString();
     public string AllAppsCaption => ShowingSavedList ? "Saved a_pps" : "All a_pps";
+    public string AppsTabName => (ShowingSavedList ? "Saved apps " : "All apps ") + TotalCount;
+    public string UpdatesTabName => ShowingSavedList || snapshot is null ? "Updates, scan needed" : $"Updates {UpdateCount}";
     public int UpdateCount => snapshot?.Rows.Count(IsListedUpdate) ?? 0;
     private bool IsListedUpdate(AppRow row) => !ShowingSavedList && !row.SharedOfficeUpdate && !row.SharedRuntimeListedSeparately && row.Status == AppStatus.UpdateAvailable
         && (row.Catalog.Observations.Count == 0 && row.Catalog.NativeBinding is null && row.Catalog.Store is null
@@ -257,17 +260,16 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
         var packages = snapshot.Rows.Where(r => r.Installed.InstallerType == "msix" && r.Installed.PackageFamilyName is not null).ToArray();
         var checkedCount = packages.Count(r => Upracadabra.Core.Store.StorePreferencePolicy.GetOpinion(r, now)
             is Upracadabra.Core.Store.StoreCheckOutcome.Current or Upracadabra.Core.Store.StoreCheckOutcome.UpdateAvailable);
-        var packaged = packages.Length == 0 ? "" : checkedCount == 0 ? "No packaged apps verified by Microsoft Store."
-            : $"Store verified {checkedCount} of {packages.Length} packaged apps";
+        var packaged = packages.Length == 0 ? "" : $"Packaged {checkedCount} of {packages.Length}";
         if (!DesktopStoreEnabled) return packaged;
         var desktop = DesktopStorePolicy.Candidates(snapshot, now);
         var verified = desktop.Count(r => StorePreferencePolicy.GetOpinion(r, now)
             is StoreCheckOutcome.Current or StoreCheckOutcome.UpdateAvailable);
-        var status = desktop.Length == 0 ? "No eligible desktop apps in this scan"
-            : desktop.Any(r => r.Catalog.Store?.DesktopIssue == DesktopCatalogIssue.TermsRequired)
-                ? "Review Microsoft’s terms to check desktop apps"
-            : $"{verified} of {desktop.Length} desktop apps verified";
-        return packages.Length == 0 ? status : $"{status}  •  {checkedCount} of {packages.Length} packaged apps verified";
+        if (desktop.Length == 0) return packaged;
+        var status = desktop.Any(r => r.Catalog.Store?.DesktopIssue == DesktopCatalogIssue.TermsRequired)
+            ? "Desktop checks need Microsoft’s terms"
+            : $"Desktop {verified} of {desktop.Length}";
+        return packages.Length == 0 ? status : $"{status}  ·  {packaged}";
     }
 
     public async Task ConfigureDesktopStoreAsync(Func<DesktopStoreTerms?, int, Task<bool>> review, CancellationToken cancellationToken)
@@ -428,6 +430,9 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
         CoverageSummary = DescribeCoverage();
         Changed(nameof(UpdatesBadge));
         Changed(nameof(AllAppsCaption));
+        Changed(nameof(ShowingSavedList));
+        Changed(nameof(AppsTabName));
+        Changed(nameof(UpdatesTabName));
         visibleProjection=null;rowsByKey=snapshot.Rows.GroupBy(RowKey,StringComparer.Ordinal).ToDictionary(g=>g.Key,g=>g.First(),StringComparer.Ordinal);
         if (SelectedKey is not null && !overview.Any(x => RowKey(x) == SelectedKey)) SelectedKey = null;
         foreach (var property in new[] { nameof(VisibleApps), nameof(SelectedRow), nameof(HasVisibleSelection), nameof(DetectedUpdates), nameof(AutomaticUpdateQueue), nameof(AutomaticUpdateCount), nameof(CanStartBatch), nameof(UnresolvedCount), nameof(UpdateCount), nameof(TotalCount), nameof(InventorySummary), nameof(CoverageWarnings), nameof(LastCheckedAt), nameof(EmptyMessage) }) Changed(property);
@@ -518,7 +523,9 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
     // Local ageing only: no timer or activation path calls an inventory, catalog or updater.
     public void ReevaluateFreshness()
     {
-        if (snapshot is null) return;
+        // Saved entries were all marked stale on load. Re-evaluating stripped
+        // observations can only replace the visible rows, never verify them.
+        if (snapshot is null || ShowingSavedList) return;
         var now = clock.GetUtcNow();
         if (IsRefreshing) return;
         var rows = snapshot.Rows.Select(row =>
@@ -572,6 +579,12 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
     }
     internal bool CanUseDetailsAction(AppRow displayed, AppDetailsAction action)
     {
+        // A manual scan consumes no destination or install authority from the
+        // old result. Repeat the current, visible request without ageing it first.
+        if (action.Route == DetailRoute.Scan)
+            return AreUpdateActionsEnabled && !RefreshOperationActive &&
+                VisibleApps.Any(row => ReferenceEquals(displayed, row)) &&
+                AppDetailsAction.For(displayed, clock.GetUtcNow()) == action;
         ReevaluateFreshness();
         if (!AreUpdateActionsEnabled || action.Route == DetailRoute.None || snapshot is null ||
             !rowsByKey.TryGetValue(RowKey(displayed), out var row) || !ReferenceEquals(displayed, row) ||
@@ -584,7 +597,7 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
             DetailRoute.CreativeCloud => CanOpenCreativeCloud(row),
             DetailRoute.Page => action.Page is not null && TryGetDownloadUri(RowKey(row), out var page)
                 && page == action.Page && OfficialPagePolicy.IsPageUri(page),
-            DetailRoute.Scan or DetailRoute.Settings or DetailRoute.WindowsUpdate => true,
+            DetailRoute.Settings or DetailRoute.WindowsUpdate => true,
             _ => false
         };
     }

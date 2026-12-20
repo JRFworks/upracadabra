@@ -105,6 +105,7 @@ public partial class MainWindow:Window
   UpdateAllButton.ToolTip=$"Review all {ready} automatic updates, including apps outside this view.";
   DesktopStoreButton.IsEnabled=viewModel.AreUpdateActionsEnabled;
   if(viewModel.RefreshOperationActive)return;
+  StatusColumn.Visibility=viewModel.ShowingSavedList?Visibility.Collapsed:Visibility.Visible;
   var warnings=viewModel.MainWarnings.ToList();
   if(viewModel.RefreshMessage.StartsWith("Refresh could not",StringComparison.Ordinal))warnings.Add(viewModel.RefreshMessage);
   WarningText.Text=string.Join("  ",warnings);WarningText.Visibility=warnings.Count==0?Visibility.Collapsed:Visibility.Visible;
@@ -125,9 +126,15 @@ public partial class MainWindow:Window
  }
  private void OnSortOpened(object sender, RoutedEventArgs e)
  {
-  foreach (var item in ((ContextMenu)sender).Items.OfType<MenuItem>())
+  var menu=(ContextMenu)sender;
+  foreach (var separator in menu.Items.OfType<Separator>())
+   separator.Visibility=viewModel.ShowingSavedList?Visibility.Collapsed:Visibility.Visible;
+  foreach (var item in menu.Items.OfType<MenuItem>())
+  {
+   item.Visibility=viewModel.ShowingSavedList && (item.IsCheckable || item.Tag is "Status") ? Visibility.Collapsed : Visibility.Visible;
    item.IsChecked = item.Tag is string key && Enum.TryParse<AppSortColumn>(key, out var sort)
     ? viewModel.IsSortedBy(sort, item.CommandParameter is "Descending") : viewModel.ShowSeparateRecords;
+  }
  }
  private void OnSortList(object sender,RoutedEventArgs e)
  {
@@ -236,7 +243,7 @@ public partial class MainWindow:Window
    }
    if (viewModel.StoreLimits.Length > 0) details.Add(viewModel.StoreLimits, 14, false, 6);
    if (viewModel.CoverageSummary.Length > 0)
-    details.Add(viewModel.Options.CheckStore ? "Store only  ·  " + viewModel.CoverageSummary : viewModel.CoverageSummary, 13, true);
+    details.Add(viewModel.Options.CheckStore ? "Store matches  ·  " + viewModel.CoverageSummary : viewModel.CoverageSummary, 13, true);
    if (viewModel.LastTimings is { } times)
    {
     var stages = new StackPanel();

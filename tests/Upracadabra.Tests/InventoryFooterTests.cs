@@ -129,6 +129,74 @@ public sealed class InventoryFooterTests
     }
 
     [Fact]
+    public void SystemSignatureAndLocationExplainAWindowsAppWithoutClaimingItIsCurrent()
+    {
+        const string id = "Microsoft.TestComponent";
+        const string family = id + "_8wekyb3d8bbwe";
+        var root = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        var path = Path.Combine(root, "SystemApps", family);
+        Assert.True(Platform.Windows.CurrentUserPackageSource.IsSystemAppPath(path));
+        Assert.False(Platform.Windows.CurrentUserPackageSource.IsSystemAppPath(Path.Combine(root, "SystemAppsOther", family)));
+        Assert.False(Platform.Windows.CurrentUserPackageSource.IsSystemAppPath(Path.Combine(root, "SystemApps", "..", family)));
+        var package = new InstalledIdentityEvidence("msix", family, id, "Microsoft", "1.0.0.0", "user",
+            PublisherIdentity: "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
+            FullName: id + "_1.0.0.0_x64__8wekyb3d8bbwe") { WindowsSystemApp = true };
+        var app = new InstalledApp("fixture", "Demo", "", "1.0.0.0", "x64", "user", null, ["fixture"])
+            { InstallerType = "msix", PackageFamilyName = family, IdentityEvidence = [package] };
+        var now = DateTimeOffset.UtcNow;
+        var row = new AppRow(app, new(MatchConfidence.None, CheckOutcome.Unmatched, null,
+            VersionRelation.Unknown, now, "fixture"), AppStatus.Unmatched, false);
+        Assert.Equal("Windows component", RowPresentation.Status(row, now));
+        Assert.Equal(DetailRoute.WindowsUpdate, AppDetailsAction.For(row, now).Route);
+        Assert.False(RowPresentation.CanSayUpToDate(row, now));
+        Assert.Equal(1, Model(row).UnresolvedReasons["Windows or app components"]);
+        Assert.DoesNotContain("WindowsSystemApp", System.Text.Json.JsonSerializer.Serialize(package));
+        foreach (var witness in new[] { package with { WindowsSystemApp = false },
+            package with { PublisherIdentity = "unknown" }, package with { Version = "2.0" } })
+            Assert.Null(InstalledComponent.Identify(app with { IdentityEvidence = [witness] }));
+    }
+
+    [Fact]
+    public void OnlyThePreviewSetupRegistrationExplainsHowToGetANewerDesktopPreview()
+    {
+        const string key = "{D7A67FE3-EC90-4F6C-9E39-27EA940C0197}_is1";
+        const string name = "Upracadabra! 1.2.3 preview";
+        var now = DateTimeOffset.UtcNow;
+        var app = new InstalledApp("fixture", name, "JRFworks", "1.2.3", null, "machine", null, ["fixture"])
+        {
+            InstallerType = "exe", ProductCode = key.ToLowerInvariant(),
+            IdentityEvidence = [new("registry", key, name, "JRFworks", "1.2.3", "machine", "64")]
+        };
+        var row = new AppRow(app, new(MatchConfidence.None, CheckOutcome.Unmatched, null,
+            VersionRelation.Unknown, now, "fixture"), AppStatus.Unmatched, false);
+        Assert.Equal("Local preview", RowPresentation.Status(row, now));
+        Assert.Contains("preview installer", RowDetailsFormatter.NextStep(row, now));
+        Assert.Equal(DetailRoute.None, AppDetailsAction.For(row, now).Route);
+        Assert.False(RowPresentation.CanSayUpToDate(row, now));
+        foreach (var other in new[] { app with { ProductCode = "other" }, app with { Publisher = "other" },
+            app with { IdentityEvidence = [] }, app with { InstalledVersion = "1.0" }, app with { ConflictingVersions = true } })
+            Assert.NotEqual("Local preview", RowPresentation.Status(row with { Installed = other }, now));
+    }
+
+    [Fact]
+    public void SavedAppCanRequestAScanWhenAnOldComparisonExpires()
+    {
+        var saved = ManualRow();
+        var expired = saved.Catalog.DisplayLatest! with { State = ObservationState.Stale };
+        saved = saved with { IsStale = true, Catalog = saved.Catalog with {
+            DisplayLatest = expired, Observations = [expired], OfficialPageActions = [] } };
+        var vm = Model(saved);
+        vm.AllApps = true;
+        var current = Assert.Single(vm.VisibleApps);
+        var action = AppDetailsAction.For(current, DateTimeOffset.UtcNow);
+        Assert.Equal(DetailRoute.Scan, action.Route);
+        Assert.True(vm.CanUseDetailsAction(current, action));
+        using (vm.TryBeginUpdateCommand()) Assert.False(vm.CanUseDetailsAction(current, action));
+        Assert.False(vm.CanUseDetailsAction(current, action with { Route = DetailRoute.Page }));
+        Assert.False(vm.CanUseDetailsAction(current, action with { Page = new("https://example.test/download") }));
+    }
+
+    [Fact]
     public void DetailsActionCannotSwitchDestinationOrSurviveRefreshOrAChangeOfInstallation()
     {
         var vm = Model(ManualRow());

@@ -23,6 +23,7 @@ internal sealed record AppDetailsAction(DetailRoute Route, string Label, Uri? Pa
         if (RowPresentation.UsesCreativeCloud(row, now)) return new(DetailRoute.CreativeCloud, "Open Creative Cloud");
         if (RowPresentation.GetPageUri(row, now) is { } page)
             return new(DetailRoute.Page, RowPresentation.PageActionLabel(row, now) + "  ↗", page);
+        if (RowPresentation.IsDesktopPreview(row)) return new(DetailRoute.None, "");
         if (row.Status == AppStatus.Unmatched && !row.Catalog.IdentityConflict &&
             Core.Inventory.InstalledComponent.Identify(row.Installed) is { UsesWindowsUpdate: true })
             return new(DetailRoute.WindowsUpdate, "Windows Update");
@@ -90,24 +91,43 @@ internal sealed partial class ModalContent
             panel.Body.Children.Add(Disclosure(RowDetailsFormatter.RelatedHeading(row),
                 Label(RowDetailsFormatter.RelatedText(row), 13, "Muted")));
 
-        var facts = RowDetailsFormatter.Facts(row, now);
+        var fields = RowDetailsFormatter.Fields(row, now);
         var technical = new StackPanel();
+        var table = new Grid { Margin = new(0, 4, 0, 3) };
+        table.ColumnDefinitions.Add(new() { Width = GridLength.Auto, MaxWidth = 150 });
+        table.ColumnDefinitions.Add(new());
+        foreach (var field in fields)
+        {
+            var index = table.RowDefinitions.Count;
+            table.RowDefinitions.Add(new() { Height = GridLength.Auto });
+            var key = Label(field.Label, 13, "Muted");
+            key.Margin = new(0, 2, 18, 2);
+            var value = Label(field.Value, 13, "Ink");
+            value.Margin = new(0, 2, 0, 2);
+            Grid.SetRow(key, index);
+            Grid.SetRow(value, index);
+            Grid.SetColumn(value, 1);
+            table.Children.Add(key);
+            table.Children.Add(value);
+        }
+        technical.Children.Add(table);
+        var tools = new WrapPanel { Margin = new(0, 6, 0, 0) };
         var copy = new Button { Content = "Copy details", HorizontalAlignment = HorizontalAlignment.Left,
-            MinHeight = 30, Padding = new(10, 4, 10, 4), Margin = new(0, 3, 0, 9), FontSize = 13 };
+            MinHeight = 30, Padding = new(10, 4, 10, 4), Margin = new(0, 0, 8, 0), FontSize = 13 };
         AutomationProperties.SetName(copy, "Copy technical details for " + title);
         copy.SetResourceReference(ForegroundProperty, "Gold");
-        copy.Click += (_, e) => { e.Handled = true; TryCopy(copy, () => facts); };
-        technical.Children.Add(copy);
-        technical.Children.Add(Label(facts, 13, "Muted"));
+        copy.Click += (_, e) => { e.Handled = true; TryCopy(copy, () => RowDetailsFormatter.Facts(row, now)); };
+        tools.Children.Add(copy);
         if (openProduct is not null && AppDetailsAction.ProductPage(row, now) is { } product && product != action.Page)
         {
             var link = new Button { Content = "Publisher website  ↗", ToolTip = product.AbsoluteUri,
-                FontSize = 13, Padding = new(6), HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 8, 0, 0) };
+                FontSize = 13, Padding = new(6), HorizontalAlignment = HorizontalAlignment.Left };
             link.SetResourceReference(ForegroundProperty, "Gold");
             AutomationProperties.SetName(link, "Open publisher website at " + product.IdnHost);
             link.Click += (_, e) => { e.Handled = true; openProduct(product); };
-            technical.Children.Add(link);
+            tools.Children.Add(link);
         }
+        technical.Children.Add(tools);
         panel.Body.Children.Add(Disclosure("Technical details", technical));
         return panel;
 

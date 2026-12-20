@@ -268,9 +268,9 @@
    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
    <StackPanel x:Name="ViewTabs" Orientation="Horizontal">
     <RadioButton x:Name="UpdatesToggle" Style="{StaticResource ViewTab}" GroupName="InventoryView" Content="_Updates" Tag="{Binding UpdatesBadge}"
-       IsChecked="{Binding UpdatesOnly}" AutomationProperties.Name="{Binding UpdatesBadge,StringFormat='Updates {0}'}" KeyboardNavigation.TabIndex="0"/>
+       IsChecked="{Binding UpdatesOnly}" AutomationProperties.Name="{Binding UpdatesTabName}" KeyboardNavigation.TabIndex="0"/>
     <RadioButton x:Name="AllAppsToggle" Style="{StaticResource ViewTab}" GroupName="InventoryView" Content="{Binding AllAppsCaption}" Tag="{Binding TotalCount}" Margin="20,0,0,0"
-       IsChecked="{Binding AllApps}" AutomationProperties.Name="{Binding TotalCount,StringFormat='All apps {0}'}" KeyboardNavigation.TabIndex="1"/>
+       IsChecked="{Binding AllApps}" AutomationProperties.Name="{Binding AppsTabName}" KeyboardNavigation.TabIndex="1"/>
    </StackPanel>
    <Grid x:Name="SearchArea" Grid.Column="1" Margin="18,0,10,0" Height="36" VerticalAlignment="Center">
     <Grid x:Name="SearchField" HorizontalAlignment="Right" Width="{Binding ActualWidth,ElementName=SearchArea}" MaxWidth="340">
@@ -390,10 +390,16 @@
         <TextBlock Text="Application" Style="{StaticResource ListHeading}"/>
         <Grid Grid.Column="1">
          <Grid.ColumnDefinitions><ColumnDefinition Width="9*" MaxWidth="190"/><ColumnDefinition Width="12*"/></Grid.ColumnDefinitions>
-         <TextBlock Text="Installed" Style="{StaticResource ListHeading}"/>
-         <TextBlock Grid.Column="1" Margin="32,0,0,0" Text="Available" Style="{StaticResource ListHeading}"/>
+         <TextBlock x:Name="InstalledHeading" Text="Installed" Style="{StaticResource ListHeading}"/>
+         <TextBlock x:Name="AvailableHeading" Grid.Column="1" Margin="32,0,0,0" Text="Available" Style="{StaticResource ListHeading}"/>
         </Grid>
        </Grid>
+       <DataTemplate.Triggers>
+        <DataTrigger Binding="{Binding DataContext.ShowingSavedList,RelativeSource={RelativeSource AncestorType=DataGrid}}" Value="True">
+         <Setter TargetName="InstalledHeading" Property="Text" Value="Last seen version"/>
+         <Setter TargetName="AvailableHeading" Property="Visibility" Value="Collapsed"/>
+        </DataTrigger>
+       </DataTemplate.Triggers>
       </DataTemplate></DataGridTemplateColumn.HeaderTemplate>
       <DataGridTemplateColumn.CellTemplate><DataTemplate>
        <Grid>
@@ -450,6 +456,9 @@
         <DataTrigger Binding="{Binding DataContext.AllApps,RelativeSource={RelativeSource AncestorType=DataGrid}}" Value="True">
          <Setter TargetName="Publisher" Property="Visibility" Value="Visible"/>
         </DataTrigger>
+        <DataTrigger Binding="{Binding DataContext.ShowingSavedList,RelativeSource={RelativeSource AncestorType=DataGrid}}" Value="True">
+         <Setter TargetName="InstalledCaption" Property="Text" Value="Last seen"/>
+        </DataTrigger>
         <DataTrigger Binding="{Binding HeadersVisibility,RelativeSource={RelativeSource AncestorType=DataGrid}}" Value="None">
          <Setter TargetName="AppIdentity" Property="Grid.ColumnSpan" Value="2"/>
          <Setter TargetName="AppName" Property="DockPanel.Dock" Value="Left"/>
@@ -470,7 +479,7 @@
        </DataTemplate.Triggers>
       </DataTemplate></DataGridTemplateColumn.CellTemplate>
      </DataGridTemplateColumn>
-     <DataGridTemplateColumn Header="Status" Width="170" SortMemberPath="Status">
+     <DataGridTemplateColumn x:Name="StatusColumn" Header="Status" Width="170" SortMemberPath="Status">
       <DataGridTemplateColumn.HeaderTemplate><DataTemplate>
        <TextBlock Text="Status" Margin="24,0,18,0" TextAlignment="Center" Style="{StaticResource ListHeading}"/>
       </DataTemplate></DataGridTemplateColumn.HeaderTemplate>

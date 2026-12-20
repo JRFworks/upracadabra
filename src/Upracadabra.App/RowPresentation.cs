@@ -237,18 +237,37 @@ public static class RowPresentation
     public static bool CanSayUpToDate(AppRow row, DateTimeOffset now) => StorePreferencePolicy.GetOpinion(row, now) == StoreCheckOutcome.Current
         || CatalogStatusPresentation.CanSayUpToDate(row, now)
         && row.Catalog.Observations.All(x => x.Binding.Binds(row.Installed) && x.IsFresh(now) && x.Relation == VersionRelation.Equal);
+    // Label only a matching Inno preview registration. This grants no update
+    // authority and never supplies a download destination.
+    internal static bool IsDesktopPreview(AppRow row)
+    {
+        const string key = "{D7A67FE3-EC90-4F6C-9E39-27EA940C0197}_is1";
+        var app = row.Installed;
+        return row is { Status: AppStatus.Unmatched, IsStale: false, Catalog.IdentityConflict: false }
+            && app is { Scope: "machine", InstallerType: "exe", Publisher: "JRFworks", ConflictingVersions: false,
+                HasConflictingKnownChannels: false, IdentityEvidenceIncomplete: false, PackageFamilyName: null }
+            && string.Equals(app.ProductCode, key, StringComparison.OrdinalIgnoreCase)
+            && Version.TryParse(app.InstalledVersion, out var version) && version is { Build: >= 0, Revision: -1 }
+            && app.Name == $"Upracadabra! {version} preview"
+            && app.IdentityEvidence.Count(w => w.Kind == "registry") == 1
+            && app.IdentityEvidence.Any(w => w is { Kind: "registry", View: "64" }
+                && string.Equals(w.Key, key, StringComparison.OrdinalIgnoreCase) && w.Name == app.Name
+                && w.Publisher == app.Publisher && w.Version == app.InstalledVersion && w.Scope == app.Scope);
+    }
+
     public static string Status(AppRow row, DateTimeOffset now)
     {
         if(row.IsStale)return "";
         if(row.SharedRuntimeListedSeparately)return "Shared runtime";
+        if (row.FollowUp == PreviousUpdate.Restart) return "Restart required";
         var store = StorePreferencePolicy.GetOpinion(row, now);
         if (store == StoreCheckOutcome.Current) return "Up to date";
         if (store == StoreCheckOutcome.UpdateAvailable) return "Update in Store";
-        if (row.FollowUp == PreviousUpdate.Restart) return "Restart required";
         if (row.SharedOfficeUpdate) return "Included in Office update";
         if (row.Status == AppStatus.NoNewerDownload) return "No newer download";
         if (!RowPresentation.CanReviewHere(row, now) && (row.Catalog.Observations.Count > 0 || row.Catalog.NativeBinding is not null))
             row = AppStatusEvaluator.Evaluate(row.Installed, row.Catalog, now);
+        if (IsDesktopPreview(row)) return "Local preview";
         if (row.Status == AppStatus.Unmatched && AdobeReleases.ProductCode(row.Installed) is not null) return "Creative Cloud";
         if (row.Status == AppStatus.Unmatched && InstalledComponent.Identify(row.Installed) is { } part) return part.Owner;
         if (row.Status == AppStatus.NoNewerCatalogVersion &&

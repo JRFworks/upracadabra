@@ -94,6 +94,29 @@ public sealed class WinGetInventorySource : IInventorySource
 
 public sealed class CurrentUserPackageSource : IInventorySource
 {
+    private static bool IsSystemApp(global::Windows.ApplicationModel.Package package)
+    {
+        try
+        {
+            return package.SignatureKind == global::Windows.ApplicationModel.PackageSignatureKind.System &&
+                IsSystemAppPath(package.InstalledPath);
+        }
+        catch (Exception error) when (error is System.Runtime.InteropServices.COMException or UnauthorizedAccessException
+            or IOException or ArgumentException or NotSupportedException or InvalidOperationException)
+        {
+            // Missing optional metadata must never drop the installation.
+            return false;
+        }
+    }
+
+    internal static bool IsSystemAppPath(string path)
+    {
+        var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        return !string.IsNullOrWhiteSpace(windows) && Path.IsPathFullyQualified(path) &&
+            string.Equals(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(path))),
+                Path.Combine(windows, "SystemApps"), StringComparison.OrdinalIgnoreCase);
+    }
+
     public Task<InventorySnapshot> ReadAsync(CancellationToken cancellationToken) => Task.Run(() =>
     {
         var apps = new List<InstalledApp>(); var warnings = new List<string>();
@@ -115,7 +138,8 @@ public sealed class CurrentUserPackageSource : IInventorySource
                     $"{value.Major}.{value.Minor}.{value.Build}.{value.Revision}", "user", PublisherIdentity: id.Publisher,
                     FullName: id.FullName, Architecture: architecture, PayloadRoot: root,
                     EntryPoint: proof is null ? null : Path.Combine(proof.OwnerRoot, "copilotapp_proxy.exe"),
-                    EntryPointOwner: proof is null ? null : "Microsoft.MicrosoftOfficeHub_8wekyb3d8bbwe!Microsoft.MicrosoftOfficeHub");
+                    EntryPointOwner: proof is null ? null : "Microsoft.MicrosoftOfficeHub_8wekyb3d8bbwe!Microsoft.MicrosoftOfficeHub")
+                    { WindowsSystemApp = IsSystemApp(package) };
                 apps.Add(new($"family:{id.FamilyName}:user", string.IsNullOrWhiteSpace(package.DisplayName) ? id.Name : package.DisplayName,
                     package.PublisherDisplayName, $"{value.Major}.{value.Minor}.{value.Build}.{value.Revision}", architecture, "user", null, ["Current-user packages"])
                 { PackageFamilyName = id.FamilyName, InstallerType = "msix",

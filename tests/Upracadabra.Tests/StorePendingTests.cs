@@ -410,6 +410,7 @@ public sealed class StorePendingTests
         var restart = offer with { FollowUp = PreviousUpdate.Restart };
         var now = DateTimeOffset.UtcNow;
         Assert.Equal(DetailRoute.None, AppDetailsAction.For(restart, now).Route);
+        Assert.Equal("Restart required", RowPresentation.Status(restart, now));
         Assert.False(RowPresentation.HasPageAction(restart, now));
         Assert.False(RowPresentation.OpensStore(restart, now));
         Assert.Null(RowPresentation.GetPageUri(restart, now));

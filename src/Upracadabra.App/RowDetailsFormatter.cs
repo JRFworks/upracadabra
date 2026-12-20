@@ -8,14 +8,18 @@ public static class RowDetailsFormatter
 {
     // The user can copy exactly these fields. Paths, registry keys, command
     // lines and raw provider diagnostics are not part of the clipboard text.
-    internal static string Facts(AppRow row, DateTimeOffset now)
+    internal static string Facts(AppRow row, DateTimeOffset now) =>
+        string.Join("\n", Fields(row, now).Select(field => field.Label + "    " + field.Value));
+
+    internal static IReadOnlyList<(string Label, string Value)> Fields(AppRow row, DateTimeOffset now)
     {
         var app = row.Installed;
-        var facts = new List<string>();
+        var facts = new List<(string, string)>();
         void Add(string key, string? value)
         {
             if (string.IsNullOrWhiteSpace(value) || value.Equals("unknown", StringComparison.OrdinalIgnoreCase)) return;
-            facts.Add(key + "    " + string.Concat(value.Where(c => !char.IsControl(c))).Trim());
+            var clean = string.Concat(value.Where(c => !char.IsControl(c))).Trim();
+            if (clean.Length > 0) facts.Add((key, clean));
         }
         Add("App", app.Name);
         Add("Publisher", app.Publisher);
@@ -29,7 +33,7 @@ public static class RowDetailsFormatter
         if (row.IsStale)
         {
             Add("Status", "Check needed");
-            return string.Join("\n", facts);
+            return facts;
         }
         Add("Checked", row.Catalog.CheckedAt == default ? null : row.Catalog.CheckedAt.ToLocalTime().ToString("g"));
         if (row.Catalog is { Confidence: MatchConfidence.High, IdentityConflict: false, Latest: { } release }
@@ -60,7 +64,7 @@ public static class RowDetailsFormatter
             });
         }
         if (row.Catalog.RuntimeDownload is { } download) Add("Microsoft download", download.Version);
-        return string.Join("\n", facts.Distinct());
+        return facts.Distinct().ToArray();
     }
     public static string RelatedHeading(AppRow row) => row.Related.Any(x => x.OtherVersion)
         ? "Earlier version reported by WinGet" : row.Related.Count == 1 ? "1 component" : $"{row.Related.Count} components";
@@ -153,6 +157,8 @@ public static class RowDetailsFormatter
                 _ => "WinGet couldn’t confirm an installer for this copy. The publisher lists a newer release."
             };
         }
+        if (RowPresentation.IsDesktopPreview(row))
+            return "To update this test build, close Upracadabra and run the newer preview installer.";
         if (row.Status == AppStatus.Unmatched && Core.Inventory.InstalledComponent.Identify(row.Installed) is { } part)
             return part.Detail;
         if (row.Status == AppStatus.Unmatched && row.Catalog.Store is { IsCached: false, DesktopIssue: Core.Store.DesktopCatalogIssue.TermsRequired })
