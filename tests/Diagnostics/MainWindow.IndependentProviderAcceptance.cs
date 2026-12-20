@@ -44,7 +44,7 @@ public partial class MainWindow
                 var statusTexts = VisibleStatusTexts(cell);
                 Require(statusTexts.Length==0, name + ": actual native action has no redundant reference caption");
                 var buttons = Descendants(cell).OfType<Button>().Where(x => x.IsVisible).ToArray();
-                Require((buttons.Single().Content as TextBlock)?.Text == "Update to 130.0", name + ": actual native target remains visible");
+                Require((buttons.Single().Content as TextBlock)?.Text == "Update" && RowPresentation.AvailableVersion(row) == "130.0", name + ": actual native target remains visible");
                 referenceViews.Add(new { View = name, VisibleStatusTexts = statusTexts, NativeAction = (buttons.Single().Content as TextBlock)?.Text });
                 await Capture(name); Snapshot(cases.Take(4).Select(x => x.Row).ToArray()); await Idle();
             }
@@ -71,44 +71,42 @@ public partial class MainWindow
                     Require(canReview ? texts.Contains("→") : !texts.Contains("→"), item.Name + ": arrow follows comparable native target; unknown vendor-only comparison has no arrow");
                     if (canReview) Require(texts.Contains(RowPresentation.SecondaryVersion(row)), item.Name + ": actual qualified vendor reference remains visible");
                     var container = (DataGridRow)ApplicationsGrid.ItemContainerGenerator.ContainerFromItem(row);
-                    Require(AutomationProperties.GetHelpText(container).Contains(RowPresentation.ComparisonLimit(row)), item.Name + ": generated row accessible help explains comparison limit");
+                    Require(AutomationProperties.GetHelpText(container).Contains(RowDetailsFormatter.NextStep(row, DateTimeOffset.UtcNow)), item.Name + ": generated row accessible help explains comparison limit");
                 }
                 if (RowPresentation.HasPageAction(row, DateTimeOffset.UtcNow))
                 {
                     var action = buttons.Single();
-                    Require((action.Content as TextBlock)?.Text == RowPresentation.PageActionLabel(row), item.Name + ": actual official-page label is accurate");
+                    Require((action.Content as TextBlock)?.Text == AppDetailsAction.For(row, DateTimeOffset.UtcNow).Label, item.Name + ": actual official-page label is accurate");
                     Require(AutomationProperties.GetName(action) == RowPresentation.PageActionName(row), item.Name + ": actual page accessible name matches its authority");
                     if (reference)
                     {
-                        Require(action.ToolTip?.ToString()?.Contains(RowPresentation.ComparisonLimit(row)) == true, item.Name + ": generated page tooltip explains comparison limit");
-                        Require(AutomationProperties.GetHelpText(action).Contains(RowPresentation.ComparisonLimit(row)), item.Name + ": generated page accessible help explains comparison limit");
+                        Require(action.ToolTip?.ToString()?.Contains(RowDetailsFormatter.NextStep(row, DateTimeOffset.UtcNow)) == true, item.Name + ": generated page tooltip explains comparison limit");
+                        Require(AutomationProperties.GetHelpText(action).Contains(RowDetailsFormatter.NextStep(row, DateTimeOffset.UtcNow)), item.Name + ": generated page accessible help explains comparison limit");
                     }
                 }
                 else if (canReview)
                 {
-                    Require((buttons.Single().Content as TextBlock)?.Text == "Update to 130.0", item.Name + ": actual native button retains native target");
-                    Require(AutomationProperties.GetHelpText(buttons.Single()).Contains("Installed channel unknown; comparison unavailable"), item.Name + ": native button discloses unresolved vendor comparison");
+                    Require((buttons.Single().Content as TextBlock)?.Text == "Update" && RowPresentation.AvailableVersion(row) == "130.0", item.Name + ": actual native button retains native target");
+                    Require(AutomationProperties.GetHelpText(buttons.Single()).Contains("unconfirmed edition"), item.Name + ": native button discloses unresolved vendor comparison");
                 }
                 else Require(buttons.Length == 0, item.Name + ": unresolved or stale evidence has no action button");
                 controls.Add(new { item.Name, Installed = row.Installed.InstalledVersion, Available = RowPresentation.AvailableVersion(row),
                     Status = RowPresentation.Status(row, DateTimeOffset.UtcNow), NativeTarget = row.Catalog.Latest?.Version,
                     VisibleVersionTexts = texts, VisibleStatusTexts = statusTexts, Buttons = buttons.Select(x => new { Label = (x.Content as TextBlock)?.Text, Tooltip = x.ToolTip?.ToString(), AccessibleName = AutomationProperties.GetName(x), AccessibleHelp = AutomationProperties.GetHelpText(x) }).ToArray() });
-                viewModel.SelectedKey = MainWindowViewModel.RowKey(row); await Idle(); DetailsExpander.IsExpanded = true;
+                viewModel.SelectedKey = MainWindowViewModel.RowKey(row); await Idle(); AppDetailsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 await Idle();
                 if (item.Name == "conflicting-identity")
                 {
-                    for (var wait = 0; wait < 50 && !CopyApplicationDetailsButton.IsEnabled; wait++) { await Task.Delay(20); await Idle(); }
-                    Require(DetailsPanel.IsVisible && CopyApplicationDetailsButton.IsEnabled, item.Name + ": current asynchronous details control finished rendering");
-                    var details = MainDetailsText.Text;
-                    Require(details.Contains("Identity conflict: installed identity observations disagree or are incomplete; product identity remains unresolved.")
-                        && details.Contains("Current installed identity observations (unresolved)")
-                        && details.Contains("Notepad++ | Notepad++ (64-bit x64) | Notepad++ Team | machine | view 64 | raw version 8.7.9")
-                        && details.Contains("Notepad++ | Notepad++ (64-bit x64) | Contradictory fixture publisher | machine | view 64 | raw version 8.7.9")
-                        && details.Contains("Installed channel observation: unknown | Retained channel observations: none")
-                        && !details.Contains("Independent installed-product proof"), item.Name + ": actual details explain unresolved current identity witnesses without provider observations");
+                    Require(currentModal is { IsVisible: true } && currentModal.ConfirmButton.Visibility == Visibility.Collapsed,
+                        item.Name + ": conflicting identity offers no update");
+                    var technical = currentModal!.Body.Children.OfType<Expander>().Single(e => Equals(e.Header, "Technical details"));
+                    technical.IsExpanded = true;
+                    await Idle();
+                    Require(Descendants(technical).OfType<Button>().Any(b => Equals(b.Content, "Copy details") && b.IsVisible),
+                        item.Name + ": only expanded facts expose the copy button");
                 }
                 File.WriteAllText(Path.Combine(directory, "independent-" + item.Name + "-details.txt"), RowDetailsFormatter.Format(row));
-                await Capture("independent-" + item.Name); DetailsExpander.IsExpanded = false;
+                await Capture("independent-" + item.Name); CompleteModal(false); await Idle();
             }
             Snapshot(cases.Take(4).Select(x => x.Row).ToArray()); await Idle();
             var previousWidth = Width; Width = MinWidth; await Capture("independent-narrow"); await CaptureNativeReferenceView("independent-native-reference-narrow"); Width = previousWidth;

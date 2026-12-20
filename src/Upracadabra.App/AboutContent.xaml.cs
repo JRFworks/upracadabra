@@ -17,8 +17,7 @@ public partial class AboutContent:UserControl
   this.controller=controller;this.open=open;InitializeComponent();
   if(Core.AppUpdates.UpdateDistribution.IsStore)StoreMessage.Text="Updated by Microsoft Store  ·  ";
   var version=typeof(App).Assembly.GetName().Version!.ToString(3);
-  var info=System.Reflection.CustomAttributeExtensions.GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(typeof(App).Assembly);
-  VersionText.Text="Version "+version+(info?.InformationalVersion.StartsWith(version+"-preview",StringComparison.Ordinal)==true ? " preview" : "");
+  VersionText.Text="Version "+version+(App.IsPreview ? " preview" : "");
   if(((App)Application.Current).IsHighContrast){AboutLogo.Visibility=Visibility.Collapsed;AccessibleLogo.Visibility=Visibility.Visible;}
   controller.PropertyChanged+=OnChanged;UpdateControls();
  }

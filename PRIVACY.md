@@ -6,6 +6,8 @@
 
 Upracadabra stores your settings, consent choices, last scan and update recovery records in your Windows account’s local application data folder. These records can contain app names, versions, identifiers and installation paths. Recovery records help Upracadabra determine whether an interrupted update needs attention.
 
+Selecting an app name opens its details inside Upracadabra. **Copy details** puts the displayed technical facts on your Windows clipboard. Check the text for personal information before sharing it.
+
 ## Which services are contacted
 
 | Service | How Upracadabra uses it |
@@ -19,7 +21,7 @@ For supported Office and Python installations, Upracadabra reads public release 
 
 For supported Visual C++ runtimes, Upracadabra may read up to 512 KB of a Microsoft installer in memory to check the version. That check doesn’t save or run the installer.
 
-You can turn off **Check the Microsoft Store** and **Check publishers for updates** in **Settings**. Turning off **Check for updates at startup** lets you start scans manually.
+You can turn off **Check the Microsoft Store** and **Check publishers for updates** in **Settings**. Turn off **Scan when Upracadabra opens** to skip the automatic scan and the standalone app’s automatic release check on the next launch. Select **Check now** to scan installed apps. A publisher link opens your browser. **Windows Update** opens Windows Settings.
 
 Network requests disclose your IP address to the receiving service. See the privacy statements for [Microsoft](https://privacy.microsoft.com/privacystatement) and [GitHub](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement). Other publishers apply their own policies when you check their feeds, open their websites or run their installers.
 

@@ -63,21 +63,22 @@ public partial class MainWindow
             await Idle(); await Capture("provider-rows"); NativeFrameCapture.Save(this, Path.Combine(directory, "provider-window-including-caption.png"));
             var metadata = rows[1]; Require(!viewModel.CanApplyUpdate(metadata) && viewModel.TryGetDownloadUri(MainWindowViewModel.RowKey(metadata), out _), "Metadata-only row offers verified page without native execution");
             var native = rows[0]; Require(native.Catalog.Latest!.Version == "141.0" && RowPresentation.AvailableVersion(native) == "141.0" && RowPresentation.SecondaryVersion(native).Contains("142.0"), "Primary native target and labelled vendor observation stay separate");
-            Require(viewModel.CanApplyUpdate(native) && RowPresentation.Status(native, DateTimeOffset.UtcNow).Contains("Native applicability needs review"), "Generic preview false still permits installed-aware native review");
+            Require(viewModel.CanApplyUpdate(native) && RowPresentation.Status(native, DateTimeOffset.UtcNow).Contains("WinGet must verify"), "Generic preview false still permits installed-aware native review");
             var actualNative = viewModel.VisibleApps.Single(x => MainWindowViewModel.RowKey(x) == MainWindowViewModel.RowKey(native));
             ApplicationsGrid.ScrollIntoView(actualNative); await Idle(); ApplicationsGrid.UpdateLayout();
             var actionCell = ApplicationsGrid.Columns[2].GetCellContent(actualNative);
             var nativeAction = actionCell is null ? null : FindVisibleProviderNativeAction(actionCell);
             Require(nativeAction is not null && nativeAction.IsVisible, "Native action is an actual visible generated button");
-            Require(nativeAction!.ToolTip?.ToString()?.Contains("Generic catalog preview is not installed-aware proof. Native applicability needs review.") == true,
+            Require(nativeAction!.ToolTip?.ToString()?.Contains("WinGet must verify") == true,
                 "Visible native action tooltip discloses generic preview uncertainty");
-            Require(System.Windows.Automation.AutomationProperties.GetHelpText(nativeAction).Contains("Native applicability needs review"),
+            Require(System.Windows.Automation.AutomationProperties.GetHelpText(nativeAction).Contains("WinGet must verify"),
                 "Visible native action accessible help discloses generic preview uncertainty");
             File.WriteAllText(Path.Combine(directory, "provider-native-action-advisory.json"), JsonSerializer.Serialize(new {
                 Visible = nativeAction.IsVisible, Tooltip = nativeAction.ToolTip?.ToString(),
                 AccessibleHelp = System.Windows.Automation.AutomationProperties.GetHelpText(nativeAction) }, new JsonSerializerOptions { WriteIndented = true }));
-            viewModel.SelectedKey = MainWindowViewModel.RowKey(native); await Idle(); DetailsExpander.IsExpanded = true; await Capture("provider-details");
+            viewModel.SelectedKey = MainWindowViewModel.RowKey(native); await Idle(); AppDetailsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Capture("provider-details");
             await Capture("provider-render-150-percent", 1.5); await Capture("provider-render-200-percent", 2);
+            CompleteModal(false); await Idle();
             SearchBox.Focus(); Require(SearchBox.IsKeyboardFocusWithin, "Keyboard search receives focus"); SearchBox.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next)); Require(!SearchBox.IsKeyboardFocusWithin, "Tab leaves search");
             app.HighContrastPreview = true; app.ApplyAccessibilityColors(); UpdateSummary(); await Capture("provider-high-contrast"); Require(!AllowsMotion, "High contrast stops ambient motion");
             app.HighContrastPreview = false; app.ReducedMotionPreview = true; app.ApplyAccessibilityColors(); UpdateSummary(); await Capture("provider-reduced-motion"); Require(!AllowsMotion, "Reduced motion stops ambient motion");

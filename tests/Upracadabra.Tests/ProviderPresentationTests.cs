@@ -32,6 +32,7 @@ public sealed class ProviderPresentationTests
         var row = Row(nativeVersion: "140.0"); var vm = Vm(row);
         Assert.Equal(1, vm.UpdateCount); Assert.False(vm.CanApplyUpdate(row));
         Assert.True(vm.TryGetDownloadUri(MainWindowViewModel.RowKey(row), out var page));
+        Assert.Contains("WinGet", RowDetailsFormatter.NextStep(row, clock.GetUtcNow()));
         Assert.Equal(row.Catalog.DisplayLatest!.OfficialPage, page);
     }
     [Fact] public void FreshProviderPageSurvivesNativeCheckFailure()
@@ -154,12 +155,14 @@ public sealed class ProviderPresentationTests
         var label=new RowConverter().Convert(row,typeof(string),"SecondaryVersion",System.Globalization.CultureInfo.InvariantCulture).ToString();
         Assert.Contains("158.0",label);Assert.Contains(relation==VersionRelation.Unknown?"Reference":"Latest observed",label);
     }
-    [Fact] public void ProductTooltipIncludesFullNameAndVerifiedOfficialUrl()
+    [Fact] public void ClickingTheNameAdvertisesAppDetailsAndDoesNotImplyAnExternalLink()
     {
         var row=Row();row=row with{Installed=row.Installed with{Name="Firefox - full untruncated fixture name"}};
         var tip=new RowConverter().Convert(row,typeof(string),"ProductTip",System.Globalization.CultureInfo.InvariantCulture).ToString();
-        Assert.StartsWith(row.Installed.Name,tip);
-        Assert.Contains(row.Catalog.DisplayLatest!.OfficialPage!.AbsoluteUri,tip);
+        Assert.Contains(row.Installed.Name,tip);
+        Assert.Contains("details",tip);
+        Assert.DoesNotContain("https:",tip);
+        Assert.Contains("Check now",RowDetailsFormatter.NextStep(row with { IsStale = true },clock.GetUtcNow()));
     }
 
 

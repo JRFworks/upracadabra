@@ -183,32 +183,21 @@ public class HeaderMotionTests
     });
 
     [Fact]
-    public void SlowStoreWaitShowsAtMostThreeReadOnlyOffersAndClearsOnCancellation() => Sta(() =>
+    public void SlowStoreWaitKeepsOnlyCurrentProgressAndCancellation() => Sta(() =>
     {
         var scan = new RefreshContent(() => { });
         try
         {
-            var items = Enumerable.Range(1, 5).Select(i => new DesktopPreviewItem($"Tool {i}", "2.0")).ToArray();
             const string phase = "Checking Microsoft Store updates...";
-            scan.Update(phase, true, false, items);
-            scan.ShowPreviewIfReady(TimeSpan.Zero);
-            scan.Measure(new Size(390, 260));
-            scan.Arrange(new Rect(0, 0, 390, 260));
             string[] Text() => Descendants(scan).OfType<TextBlock>().Select(b => b.Text).ToArray();
-            Assert.DoesNotContain("Tool 1", Text());
-            scan.ShowPreviewIfReady(TimeSpan.FromSeconds(3));
-            scan.Update(phase, true, false, items);
+            scan.Update(phase, true, false);
             scan.Measure(new Size(390, 260));
             scan.Arrange(new Rect(0, 0, 390, 260));
-            Assert.Contains("Desktop updates so far", Text());
-            Assert.Contains("+2 more", Text());
-            Assert.Contains("Tool 3", Text());
-            Assert.DoesNotContain("Tool 4", Text());
-            Assert.Equal(3, Text().Count(t => t == "→  2.0"));
+            Assert.DoesNotContain(Text(), text => text.Contains("so far") || text.StartsWith("Tool "));
+            Assert.Contains(Text(), text => text.Contains("Microsoft Store"));
             Assert.Same(scan.CancelButton, Assert.Single(Descendants(scan).OfType<Button>()));
             scan.Update("Cancelling refresh...", false, false);
-            scan.ShowPreviewIfReady(TimeSpan.FromSeconds(10));
-            Assert.DoesNotContain("Tool 1", Text());
+            Assert.False(scan.CancelButton.IsEnabled);
         }
         finally { scan.Stop(); }
     });

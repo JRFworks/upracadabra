@@ -13,6 +13,13 @@
 AppId={#ProductAppId}
 AppName=Upracadabra!
 AppVersion={#AppVersion}
+#ifdef DevPreview
+; Keep DisplayVersion numeric so normal Setup can compare and upgrade this copy.
+AppVerName=Upracadabra! {#AppVersion} preview
+UninstallDisplayName=Upracadabra! {#AppVersion} preview
+VersionInfoTextVersion={#AppVersion}-preview
+VersionInfoProductTextVersion={#AppVersion}-preview
+#endif
 AppPublisher=JRFworks
 AppPublisherURL=https://github.com/JRFworks/upracadabra
 AppSupportURL=https://github.com/JRFworks/upracadabra/issues
@@ -40,7 +47,11 @@ RestartIfNeededByRun=no
 Compression=lzma2
 SolidCompression=yes
 OutputDir={#CandidateDir}
+#ifdef DevPreview
+OutputBaseFilename=Upracadabra-Setup-{#AppVersion}-preview-win-x64
+#else
 OutputBaseFilename=Upracadabra-Setup-{#AppVersion}-win-x64-stable
+#endif
 Uninstallable=yes
 
 [Files]

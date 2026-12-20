@@ -133,6 +133,18 @@ public sealed class AdobeReleasesTests
         var app = new InstalledApp("msix:" + key,name,"","1.0.0.0",null,"user",null,["msix"])
         { InstallerType="msix", PackageFamilyName=key.ToLowerInvariant(), IdentityEvidence=[witness] };
         Assert.Equal(title, InstalledComponent.Identify(app)?.Title);
+        var now = DateTimeOffset.UtcNow;
+        var row = new AppRow(app, new(MatchConfidence.None, CheckOutcome.Unmatched, null,
+            VersionRelation.Unknown, now, "fixture"), AppStatus.Unmatched, false);
+        var action = AppDetailsAction.For(row, now);
+        if (title == "Windows File Picker")
+        {
+            Assert.Equal("Windows Update", action.Label);
+            Assert.Null(action.Page);
+        }
+        Assert.NotEqual("Windows Update", AppDetailsAction.For(row with { IsStale = true }, now).Label);
+        Assert.NotEqual("Windows Update", AppDetailsAction.For(row with
+            { Installed = app with { IdentityEvidenceIncomplete = true } }, now).Label);
         Assert.Null(InstalledComponent.Identify(app with { InstalledVersion = "2.0.0.0" }));
         Assert.Null(InstalledComponent.Identify(app with { PackageFamilyName = "different" }));
         Assert.Null(InstalledComponent.Identify(app with { IdentityEvidence = [witness with { PublisherIdentity = "unknown" }] }));

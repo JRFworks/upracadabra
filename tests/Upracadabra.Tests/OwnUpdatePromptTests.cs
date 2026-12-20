@@ -13,6 +13,21 @@ public sealed class OwnUpdatePromptTests
         await model.CheckAsync(automatic:true); Assert.True(model.OfferVisible); Assert.Equal("0.1.8",model.Offer!.Version);
         Assert.Equal(0,backend.Downloads); Assert.Equal(0,backend.Applies);
     }
+    [Fact]
+    public async Task DisablingStartupChecksAlsoSuppressesAutomaticReleaseRequests()
+    {
+        var backend = new Backend();
+        var enabled = false;
+        using var model = new OwnUpdateController(new(backend, Policy, () => true),
+            automaticChecksEnabled: () => enabled);
+        await model.CheckAsync(automatic:true);
+        Assert.Equal(0, backend.Checks);
+        Assert.False(model.OfferVisible);
+        enabled = true;
+        await model.CheckAsync(automatic:true);
+        Assert.Equal(1, backend.Checks);
+        Assert.True(model.OfferVisible);
+    }
     [Fact] public async Task LaterDoesNotDownloadOrAuthorizeAutomaticApply()
     {
         var backend=new Backend(); var model=new OwnUpdateController(new(backend,Policy,()=>true));

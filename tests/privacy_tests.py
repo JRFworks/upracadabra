@@ -10,6 +10,41 @@ import privacy
 
 
 class ReleaseChecks(unittest.TestCase):
+    def test_preview_setup_has_no_stable_channel_or_manifest(self):
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root)
+            setup = folder / "Upracadabra-Setup-1.2.3-preview-win-x64.exe"
+            setup.write_bytes(b"MZ" + bytes(128))
+            privacy.installer(folder, "1.2.3-preview")
+            with self.assertRaises(ValueError):
+                privacy.installer(folder, "1.2.3")
+            setup.write_bytes(b"invalid")
+            with self.assertRaises(ValueError):
+                privacy.installer(folder, "1.2.3-preview")
+            setup.write_bytes(b"MZ" + bytes(128))
+            (folder / "upracadabra-win-x64-stable.json").write_text("{}")
+            with self.assertRaises(ValueError):
+                privacy.installer(folder, "1.2.3-preview")
+
+    def test_stable_setup_still_requires_the_exact_release_manifest(self):
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root)
+            name = "Upracadabra-Setup-1.2.3-win-x64-stable.exe"
+            setup = folder / name
+            setup.write_bytes(b"MZ" + bytes(128))
+            with self.assertRaises(ValueError):
+                privacy.installer(folder, "1.2.3")
+            import hashlib
+            import json
+            manifest = dict(SchemaVersion=1, PackageId="JRF.Upracadabra", Version="1.2.3",
+                            Channel="win-x64-stable", Architecture="x64", FileName=name,
+                            Size=130, Sha256=hashlib.sha256(setup.read_bytes()).hexdigest().upper())
+            (folder / "upracadabra-win-x64-stable.json").write_text(json.dumps(manifest))
+            privacy.installer(folder, "1.2.3")
+            setup.write_bytes(b"MZ" + bytes(129))
+            with self.assertRaises(ValueError):
+                privacy.installer(folder, "1.2.3")
+
     def test_identity_exception_only_for_original_docs(self):
         docs = b"Upracadabra Documentation <docs@upracadabra.invalid>\n"
         owner = privacy.PROJECT_ID + b"\n"

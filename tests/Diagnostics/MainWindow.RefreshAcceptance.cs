@@ -51,7 +51,7 @@ public partial class MainWindow
   object Bounds(string state)
   {
    window.UpdateLayout();var at=window.ApplicationsGrid.TranslatePoint(new(0,0),window);
-   var record=new{State=state,WindowWidth=window.ActualWidth,WindowHeight=window.ActualHeight,window.Left,window.Top,TableX=at.X,TableY=at.Y,TableWidth=window.ApplicationsGrid.ActualWidth,TableHeight=window.ApplicationsGrid.ActualHeight,DetailsExpanded=window.DetailsExpander.IsExpanded,DetailsHeight=window.DetailsPanel.ActualHeight,Selected=vm.SelectedKey,Search=vm.SearchText,vm.UpdatesOnly,Items=window.ApplicationsGrid.Items.Count,Phase=vm.RefreshPhaseMessage,Modal=window.ModalPresenter.Content?.GetType().Name,CanCancel=vm.CanCancelRefresh};geometry.Add(record);return record;
+   var record=new{State=state,WindowWidth=window.ActualWidth,WindowHeight=window.ActualHeight,window.Left,window.Top,TableX=at.X,TableY=at.Y,TableWidth=window.ApplicationsGrid.ActualWidth,TableHeight=window.ApplicationsGrid.ActualHeight,DetailsAvailable=window.AppDetailsButton.IsVisible,DetailsHeight=window.DetailsStrip.ActualHeight,Selected=vm.SelectedKey,Search=vm.SearchText,vm.UpdatesOnly,Items=window.ApplicationsGrid.Items.Count,Phase=vm.RefreshPhaseMessage,Modal=window.ModalPresenter.Content?.GetType().Name,CanCancel=vm.CanCancelRefresh};geometry.Add(record);return record;
   }
   async Task Capture(string name){await Idle();Bounds(name);SaveWindowScreenshot(window,Path.Combine(directory,name+".png"));}
   void PressKey(Key key){var e=new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(window)!,Environment.TickCount,key){RoutedEvent=Keyboard.PreviewKeyDownEvent};window.OnKeyDown(window,e);Check(e.Handled,"consumes "+key);}
@@ -79,16 +79,16 @@ public partial class MainWindow
    // Keep search, sort, selection, expanded details and a scrolled table fixed while model facts change.
    var many=Enumerable.Range(0,35).Select(i=>OwnerOutcomeFixtures.NativeAvailable(row with{Installed=row.Installed with{Identity="fixture-refresh-"+i,ProductCode="fixture-refresh-"+i,Name="Fixture app "+i.ToString("00")}})).ToArray();
    vm.SetSnapshot(new(many,[longWarning],DateTimeOffset.UtcNow,DateTimeOffset.UtcNow,true));vm.SearchText="Fixture";vm.SetSort(AppSortColumn.Name,true);vm.SelectedKey=MainWindowViewModel.RowKey(many[12]);await Idle();
-   window.ApplicationsGrid.ScrollIntoView(many[12]);window.DetailsExpander.IsExpanded=true;await Idle();
-   // At a small work area details use the existing owned modal. Dismiss it and keep native geometry honest.
+   window.ApplicationsGrid.ScrollIntoView(many[12]);window.AppDetailsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Idle();
+   // Dismiss the owned modal before exercising scan and cancellation.
    if(window.ModalActive){window.CompleteModal(false);await Idle();}
    var tableScroll=Children(window.ApplicationsGrid).OfType<ScrollViewer>().First();tableScroll.ScrollToVerticalOffset(8);await Idle();
-   var before=window.ApplicationsGrid.TranslatePoint(new(0,0),window);var beforeHeight=window.ApplicationsGrid.ActualHeight;var beforeWindow=window.ActualHeight;var beforeExpanded=window.DetailsExpander.IsExpanded;var beforeOffset=tableScroll.VerticalOffset;var beforeItems=window.ApplicationsGrid.ItemsSource;Bounds("refresh-geometry-before");
+   var before=window.ApplicationsGrid.TranslatePoint(new(0,0),window);var beforeHeight=window.ApplicationsGrid.ActualHeight;var beforeWindow=window.ActualHeight;var beforeAvailable=window.AppDetailsButton.IsVisible;var beforeOffset=tableScroll.VerticalOffset;var beforeItems=window.ApplicationsGrid.ItemsSource;Bounds("refresh-geometry-before");
    // Cancel a real inventory wait, then retry with the same retained view and details.
    window.RefreshButton.Focus();var retainedAt=vm.LastCheckedAt;var retainedRows=vm.VisibleApps.ToArray();var selected=vm.SelectedKey;
    var cancelled=vm.RefreshAsync();await Wait(()=>inventory.Calls==1);window.refreshContent!.CancelButton.RaiseEvent(new(Button.ClickEvent));await cancelled;await Idle();
    Check(vm.RefreshMessage=="Refresh cancelled"&&vm.LastCheckedAt==retainedAt&&vm.VisibleApps.SequenceEqual(retainedRows)&&vm.SelectedKey==selected&&vm.SearchText=="Fixture"&&vm.UpdatesOnly,"inventory cancellation retains exact rows, observation time, filters, sort and selection");
-   Check(window.RefreshButton.IsKeyboardFocused&&window.DetailsExpander.IsExpanded==beforeExpanded&&Math.Abs(window.ActualHeight-beforeWindow)<.1&&window.ApplicationsGrid.TranslatePoint(new(0,0),window)==before&&Math.Abs(window.ApplicationsGrid.ActualHeight-beforeHeight)<.1&&tableScroll.VerticalOffset==beforeOffset,"cancel restores invoker focus and retains table/window/details/scroll geometry");
+   Check(window.RefreshButton.IsKeyboardFocused&&window.AppDetailsButton.IsVisible==beforeAvailable&&Math.Abs(window.ActualHeight-beforeWindow)<.1&&window.ApplicationsGrid.TranslatePoint(new(0,0),window)==before&&Math.Abs(window.ApplicationsGrid.ActualHeight-beforeHeight)<.1&&tableScroll.VerticalOffset==beforeOffset,"cancel restores invoker focus and retains table/window/details/scroll geometry");
    Check(vm.AutomaticUpdateCount==35&&vm.CanApplyUpdate(retainedRows[0]),"fresh retained actions resume only after cancellation");await Capture("refresh-retained-cancelled");
    inventory.Result.TrySetResult(new([],[],DateTimeOffset.UtcNow));inventory.Result=new(TaskCreationOptions.RunContinuationsAsynchronously);
    catalogHold=new(TaskCreationOptions.RunContinuationsAsynchronously);resolver.Hold=new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -98,7 +98,7 @@ public partial class MainWindow
    await Capture("refresh-inventory");Fit("inventory");
    refinementOwn!.Unavailable=false;await window.ownUpdates.CheckAsync();await window.RunOwnInstallAsync();
    Check(!window.ownUpdates.BlocksOtherUpdates&&!window.ownInlineOperation&&ReferenceEquals(owner,window.refreshContent),"programmatic own-update entry cannot displace active refresh");
-   Check(window.ApplicationsGrid.TranslatePoint(new(0,0),window)==before&&Math.Abs(window.ApplicationsGrid.ActualHeight-beforeHeight)<.1&&Math.Abs(window.ActualHeight-beforeWindow)<.1&&window.DetailsExpander.IsExpanded==beforeExpanded&&tableScroll.VerticalOffset==beforeOffset,"table/window/details/scroll unchanged under inventory owner");
+   Check(window.ApplicationsGrid.TranslatePoint(new(0,0),window)==before&&Math.Abs(window.ApplicationsGrid.ActualHeight-beforeHeight)<.1&&Math.Abs(window.ActualHeight-beforeWindow)<.1&&window.AppDetailsButton.IsVisible==beforeAvailable&&tableScroll.VerticalOffset==beforeOffset,"table/window/details/scroll unchanged under inventory owner");
    var priorReduced=app.ReducedMotionPreview;var priorContrast=app.HighContrastPreview;
    app.ReducedMotionPreview=true;window.UpdateSummary();Check(!owner!.MotionRunning,"mid-refresh reduced motion stops activity");app.ReducedMotionPreview=priorReduced;
    app.HighContrastPreview=true;app.ApplyAccessibilityColors();window.UpdateSummary();Check(!owner.MotionRunning,"mid-refresh high contrast stops activity");app.HighContrastPreview=priorContrast;app.ApplyAccessibilityColors();window.UpdateSummary();
@@ -110,9 +110,9 @@ public partial class MainWindow
    var cacheGate=(SemaphoreSlim)typeof(SnapshotCache).GetField("writes",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(cache)!;await cacheGate.WaitAsync();
    resolver.Hold.TrySetResult();await Wait(()=>vm.RefreshPhaseMessage=="Updating the application list...");
    Check(ReferenceEquals(owner,window.refreshContent)&&!owner.CancelButton.IsEnabled,"one owner holds noncancellable cache and projection commit");PressKey(Key.Escape);await Capture("refresh-publication");
-   Check(window.ApplicationsGrid.TranslatePoint(new(0,0),window)==before&&Math.Abs(window.ActualHeight-beforeWindow)<.1&&window.DetailsExpander.IsExpanded==beforeExpanded,"publication wait retains exact table/window/details bounds");
+   Check(window.ApplicationsGrid.TranslatePoint(new(0,0),window)==before&&Math.Abs(window.ActualHeight-beforeWindow)<.1&&window.AppDetailsButton.IsVisible==beforeAvailable,"publication wait retains exact table/window/details bounds");
    cacheGate.Release();await run;await Idle();Bounds("refresh-geometry-after");
-   Check(!vm.RefreshOperationActive&&window.refreshContent is null&&!window.DetailsExpander.IsExpanded&&window.ApplicationsGrid.Items.Count==0,"true disappearing selected row settles once at terminal publication");
+   Check(!vm.RefreshOperationActive&&window.refreshContent is null&&!window.AppDetailsButton.IsVisible&&window.ApplicationsGrid.Items.Count==0,"true disappearing selected row settles once at terminal publication");
 
    // Existing content keeps ownership; legitimate refresh waits for handoff, and queued error waits for refresh.
    foreach(var label in new[]{"About","Results","Decision"})

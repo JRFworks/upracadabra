@@ -63,7 +63,7 @@ public class SnapshotCacheTests : IDisposable
         if (omitted) correlation.Remove(hash); else correlation[hash] = null;
         await File.WriteAllTextAsync(path, json.ToJsonString());
         Assert.Null(await cache.LoadAsync(default));
-        Assert.Equal("Saved inventory could not be loaded. Refresh to rebuild it.", cache.LastLoadIssue);
+        Assert.Equal("Saved inventory could not be loaded. Select Check now to rebuild it.", cache.LastLoadIssue);
     }
     [Fact] public async Task StructurallyInvalidCacheReturnsNoSnapshot()
     {

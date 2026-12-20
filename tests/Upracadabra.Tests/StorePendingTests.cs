@@ -144,7 +144,7 @@ public sealed class StorePendingTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task EarlyDesktopResultsNeverPublishAnActionOrIncludeUnfinishedStoreChecks(bool cancel)
+    public async Task WaitingForStoreNeverPublishesPartialResultsOrActions(bool cancel)
     {
         var app = new InstalledApp("Example.Tool", "Example tool", "Publisher", "1.0", "x64", "user", "", ["fixture"])
             { ProductCode = "Example.Tool", InstallerType = "msi" };
@@ -155,13 +155,13 @@ public sealed class StorePendingTests
         var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         vm.PropertyChanged += (_, change) =>
         {
-            if (change.PropertyName == nameof(vm.DesktopPreview)) ready.TrySetResult();
+            if (change.PropertyName == nameof(vm.RefreshPhaseMessage) && vm.RefreshPhaseMessage == "Checking Microsoft Store updates...") ready.TrySetResult();
         };
         var scan = vm.RefreshAsync();
         try
         {
             await Task.WhenAll(ready.Task, control.Requested.Task).WaitAsync(TimeSpan.FromSeconds(6));
-            Assert.Equal(new DesktopPreviewItem("Example tool", "2.0"), Assert.Single(vm.DesktopPreview));
+            Assert.Empty(vm.DetectedUpdates);
             Assert.Null(coordinator.CommittedSnapshot);
             Assert.Empty(vm.VisibleApps);
             Assert.Empty(vm.AutomaticUpdateQueue);
@@ -170,7 +170,6 @@ public sealed class StorePendingTests
         }
         finally { control.Release.TrySetResult(); }
         await scan.WaitAsync(TimeSpan.FromSeconds(6));
-        Assert.Empty(vm.DesktopPreview);
         if (cancel)
         {
             Assert.Null(coordinator.CommittedSnapshot);
@@ -407,6 +406,13 @@ public sealed class StorePendingTests
         Assert.True(RowPresentation.OpensStore(offer, DateTimeOffset.UtcNow));
         Assert.False(RowPresentation.HasVisibleAvailableVersion(offer, DateTimeOffset.UtcNow));
         Assert.False(AppUpdateEligibility.CanReview(offer, DateTimeOffset.UtcNow));
+
+        var restart = offer with { FollowUp = PreviousUpdate.Restart };
+        var now = DateTimeOffset.UtcNow;
+        Assert.Equal(DetailRoute.None, AppDetailsAction.For(restart, now).Route);
+        Assert.False(RowPresentation.HasPageAction(restart, now));
+        Assert.False(RowPresentation.OpensStore(restart, now));
+        Assert.Null(RowPresentation.GetPageUri(restart, now));
     }
 
     [Fact]

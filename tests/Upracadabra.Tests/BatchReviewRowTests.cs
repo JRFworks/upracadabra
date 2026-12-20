@@ -109,6 +109,33 @@ public class BatchReviewRowTests
         Assert.Same(changed.Review, Assert.Single(modal.EffectsConsents).Value.DisplayedReview);
     });
 
+    [Fact]
+    public void DetailsOfferReviewBeforeInstallationAndKeepCopyInsideTheDisclosure() => Sta(() =>
+    {
+        var row = BatchElevationTests.Review("Fixture.Tools").Row;
+        var now = DateTimeOffset.UtcNow;
+        var action = AppDetailsAction.For(row, now);
+        Assert.Equal(DetailRoute.Review, action.Route);
+        Assert.Null(action.Page);
+        var modal = ModalContent.AppDetails(row, now);
+        Layout(modal);
+        Assert.True(modal.ConfirmButton.IsEnabled);
+        Assert.Equal(Visibility.Visible, modal.ConfirmButton.Visibility);
+        Assert.Equal("Update", modal.ConfirmButton.Content);
+        var technical = Assert.Single(modal.Body.Children.OfType<Expander>());
+        Assert.False(technical.IsExpanded);
+        Assert.DoesNotContain(modal.Actions.Children.OfType<Button>(), b => b.Content?.ToString()?.Contains("Copy") == true);
+        technical.IsExpanded = true;
+        Layout(modal);
+        var copy = Assert.Single(Assert.IsType<StackPanel>(technical.Content).Children.OfType<Button>());
+        Assert.Contains("Copy", copy.Content?.ToString());
+        var text = RowDetailsFormatter.Facts(row, now);
+        Assert.Contains(row.Installed.Name, text);
+        Assert.Contains(row.Installed.InstalledVersion!, text);
+        Assert.DoesNotContain("refresh", text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("ProductCode", text);
+    });
+
     private static void Layout(ModalContent modal)
     {
         modal.Measure(new Size(552, 480));

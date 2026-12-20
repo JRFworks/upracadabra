@@ -4,7 +4,8 @@ using System.Runtime.CompilerServices;
 
 namespace Upracadabra.App.Updates;
 
-public sealed class OwnUpdateController(SelfUpdateService service,TimeProvider? timeProvider=null) : INotifyPropertyChanged,IDisposable
+public sealed class OwnUpdateController(SelfUpdateService service,TimeProvider? timeProvider=null,
+    Func<bool>? automaticChecksEnabled=null) : INotifyPropertyChanged,IDisposable
 {
     private readonly TimeProvider clock=timeProvider??TimeProvider.System;
     private CancellationTokenSource? operation;
@@ -23,6 +24,7 @@ public sealed class OwnUpdateController(SelfUpdateService service,TimeProvider? 
 
     public async Task CheckAsync(bool automatic=false,CancellationToken cancellationToken=default)
     {
+        if (automatic && automaticChecksEnabled?.Invoke() == false) return;
         if(IsBusy || automatic && lastAutomaticCheck is { } last && clock.GetUtcNow()-last<TimeSpan.FromHours(24))return;
         lastAutomaticCheck=clock.GetUtcNow(); operation=CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         CheckFailed=false; InstallerHandoffStarted=false; Message="Checking for Upracadabra updates..."; Changed();

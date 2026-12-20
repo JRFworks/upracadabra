@@ -26,6 +26,33 @@ public sealed class DependencyActivationRefreshTests
     }
     private static async Task<bool> Wait(Func<bool> test){for(var i=0;i<100&&!test();i++)await Task.Delay(5);return test();}
     private static InventorySnapshot Snapshot(InstalledApp app)=>new([app],[],DateTimeOffset.UtcNow);
+    [Fact]
+    public async Task LateWindowsActivationOnSavedListDoesNotStartUnrequestedNetworkScan()
+    {
+        var fixture = Setup();
+        var data = Directory.CreateTempSubdirectory("upr-local-");
+        try
+        {
+            var cache = new SnapshotCache(data.FullName);
+            var now = DateTimeOffset.UtcNow;
+            await cache.SaveAsync(new([fixture.Row], [], now, now, true), default);
+            var preferences = new ScanPreferences();
+            preferences.Save(new(AtStartup: false));
+            var vm = new MainWindowViewModel(new RefreshCoordinator(fixture.Inventory,
+                new Resolver(fixture.Row.Catalog), preferences: preferences), cache, dependency: fixture.Recovery);
+            await vm.InitializeAsync();
+            fixture.Inventory.Result.SetResult(Snapshot(fixture.Active));
+            await vm.CheckDependencyAsync();
+            await vm.ActivationRefreshTask;
+            Assert.Equal(0, fixture.Inventory.Calls);
+            Assert.False(vm.RefreshOperationActive);
+            Assert.Empty(vm.AutomaticUpdateQueue);
+            await vm.RefreshAsync();
+            Assert.Equal(1, fixture.Inventory.Calls);
+            Assert.Equal("1.29.380.0", Assert.Single(vm.VisibleApps).Installed.InstalledVersion);
+        }
+        finally { data.Delete(true); }
+    }
     [Fact]public async Task Exact_activation_suppresses_old_action_before_event_then_refreshes_real_inventory_once()
     {
         var f=Setup();var safeAtEvent=false;f.Vm.DependencyActivated+=_=>safeAtEvent=!f.Vm.CanApplyUpdate(f.Row)&&f.Vm.UpdateCount==0;

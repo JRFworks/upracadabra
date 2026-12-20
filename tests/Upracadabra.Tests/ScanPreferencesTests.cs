@@ -18,6 +18,46 @@ public sealed class ScanPreferencesTests : IInventoryReader, ICatalogResolver
     public Task<CatalogResult> ResolveAsync(InstalledApp installed, CancellationToken token) => throw new NotImplementedException();
 
     [Fact]
+    public async Task NoStartupScanLabelsSavedAppsAndDoesNotCountYesterdayAsAnUpdate()
+    {
+        var directory = Directory.CreateTempSubdirectory("upr-settings-");
+        try
+        {
+            var cache = new SnapshotCache(directory.FullName);
+            var then = DateTimeOffset.UtcNow.AddDays(-1);
+            var app = new InstalledApp("demo", "Demo", "Publisher", "1", "x64", "user", "", ["fixture"]);
+            var result = new CatalogResult(MatchConfidence.None, CheckOutcome.Unmatched, null,
+                VersionRelation.Unknown, then, "fixture");
+            await cache.SaveAsync(new([new(app, result, AppStatus.UpdateAvailable, false)], [], then, then, true), default);
+            MainWindowViewModel Start() => new(new RefreshCoordinator(this, this,
+                preferences: new ScanPreferences(directory.FullName)), cache);
+            await Start().SaveOptionsAsync(new(AtStartup: false));
+            var saved = Start();
+            await saved.InitializeAsync();
+            Assert.Equal(0, reads);
+            Assert.True(saved.AllApps);
+            Assert.True(Assert.Single(saved.VisibleApps).IsStale);
+            Assert.Empty(saved.DetectedUpdates);
+            Assert.Equal("–", saved.UpdatesBadge);
+            Assert.Contains("Saved", saved.AllAppsCaption);
+            Assert.Empty(saved.AutomaticUpdateQueue);
+            Assert.Contains("Saved", saved.InventorySummary);
+            saved.UpdatesOnly = true;
+            Assert.Contains("Check now", saved.EmptyMessage);
+            await saved.SaveOptionsAsync(saved.Options with { AtStartup = true });
+            Assert.Equal(0, reads);
+            var automatic = Start();
+            await automatic.InitializeAsync();
+            Assert.Equal(1, reads);
+            Assert.NotNull(automatic.LastTimings);
+            Assert.Equal("0", automatic.UpdatesBadge);
+            Assert.DoesNotContain("Saved", automatic.AllAppsCaption);
+            Assert.DoesNotContain("Saved", automatic.InventorySummary);
+        }
+        finally { directory.Delete(true); }
+    }
+
+    [Fact]
     public async Task SettingsSurviveRestartAndStartupOffStillAllowsManualRefresh()
     {
         var directory = Directory.CreateTempSubdirectory("upr-settings-");

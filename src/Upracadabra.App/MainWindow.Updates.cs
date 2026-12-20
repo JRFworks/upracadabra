@@ -14,11 +14,13 @@ public partial class MainWindow
     private readonly System.Windows.Threading.DispatcherTimer ownCheckTimer=new(){Interval=TimeSpan.FromHours(24)};
     private bool firstFrameReady;
     private bool ownShutdownQueued,ownInlineOperation,ownCancelRequested;
-    private static OwnUpdateController CreateOwnUpdates()
+    private OwnUpdateController CreateOwnUpdates()
     {
         var version=typeof(App).Assembly.GetName().Version!.ToString(3);
         var policy=new SelfUpdatePolicy(App.PackageId,App.Channel,"x64",version,OwnReleaseSources.PublicRepository);
-        return new(new(OwnInstallerBackendFactory.Create(policy),policy,()=>((App)Application.Current).HasExclusiveInstance && !((App)Application.Current).HasThirdPartyUpdateInProgress));
+        return new(new(OwnInstallerBackendFactory.Create(policy),policy,()=>((App)Application.Current).HasExclusiveInstance && !((App)Application.Current).HasThirdPartyUpdateInProgress),
+            automaticChecksEnabled: () => !IsHarness && !presentationOnly && !Core.AppUpdates.UpdateDistribution.IsStore
+                && !App.IsPreview && viewModel.Options.AtStartup);
     }
     private void InitializeOwnUpdatePrompt()
     {

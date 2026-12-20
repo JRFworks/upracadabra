@@ -10,7 +10,7 @@ The source is available now. There’s no official installer yet. You can [build
 
 ## Check for updates
 
-Select **Check now**. The **Updates** tab lists available updates. Use **All apps** to find an installation even when its update status is unknown.
+Select **Check now**. The **Updates** tab lists available updates. Use **All apps** to find an installation even when its update status is unknown. Select an app name to see its versions, what was checked and the next step. Websites open only when you choose a link.
 
 | Action | What happens |
 | --- | --- |
@@ -20,9 +20,9 @@ Select **Check now**. The **Updates** tab lists available updates. Use **All app
 
 The batch button counts only updates that can run together. Store and publisher actions stay separate. If WinGet cannot confirm the installer during the scan, you can still review the update individually.
 
-Store checks run alongside other sources. If the Store takes longer, the scan can show up to three early desktop results. You can start updates once the scan finishes.
+Store checks run alongside other sources. The scan shows the current step and elapsed time. Results appear after Upracadabra has matched the records and checked for duplicates.
 
-**Scan details** shows how long each step took. **Store wait** measures the extra time spent waiting for Store results. Individual checks can find updates missing from the Store list. The total includes those extra matches.
+**Scan details** explains which apps have no version result. An unknown version does not mean the app is current. Expand the timing breakdown to see how much extra time the Store took. A Store match is only one way to check an app. WinGet or a publisher may have a result for the same installation.
 
 ## Confirm an update
 
@@ -37,7 +37,9 @@ Unresolved updates stay out of the batch. Use **Check now** after updating throu
 
 ## Settings and privacy
 
-In **Settings**, choose whether to check at startup, check the Microsoft Store, check publishers or play animations. WinGet stays on and requires Microsoft App Installer.
+In **Settings**, turn off **Scan when Upracadabra opens** and save to skip the scan the next time you open the app. If a previous scan was saved, **Saved apps** lists its registrations separately. Select **Check now** to check installed apps, group related registrations and enable updates. This can change the count.
+
+You can also choose whether to check the Microsoft Store, check publishers or play animations. WinGet stays on and requires Microsoft App Installer.
 
 Read [how update checks use your data](PRIVACY.md) before sharing a report. GitHub issues are public.
 
@@ -80,7 +82,7 @@ python -I -B scripts/privacy.py source
 
 For a local Store test, use `./scripts/Pack-Store.ps1 -Lab` with the Windows SDK 10.0.26100.0 installed. The script checks the complete payload and the MSIX contents. Only test this unsigned package in an isolated Windows 11 x64 environment with its own test signing certificate. A submission build requires `-PartnerIdentity` pointing to an external JSON file with the exact reserved Name, Publisher, PublisherDisplayName and DisplayName, plus an explicit four-part `-PackageVersion` ending in zero. Packaging does not publish or sign anything.
 
-For maintainers, `./scripts/Pack.ps1 -Candidate` prepares a local, unsigned installer with Inno Setup 7 and the pinned .NET 10.0.16 runtime. Add `-Dev` for a preview. The script expects reviewed inputs and project attribution throughout the release history. It refuses to overwrite prior builds. Keep generated files, diagnostics and machine data out of commits. Use synthetic fixtures for contributions.
+For maintainers, `./scripts/Pack.ps1 -Candidate` prepares a local, unsigned installer with Inno Setup 7 and the pinned .NET 10.0.16 runtime. Add `-Dev` for a preview. The desktop preview upgrades the same installation and keeps the same preferences. To go back to a lower version, uninstall the preview first. The script expects reviewed inputs and project attribution throughout the release history. It refuses to overwrite prior builds. Keep generated files, diagnostics and machine data out of commits. Use synthetic fixtures for contributions.
 
 ## Code signing policy
 

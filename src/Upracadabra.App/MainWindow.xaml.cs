@@ -43,7 +43,7 @@ public partial class MainWindow:Window
   freshnessTimer.Tick+=(_,_)=>vm.ReevaluateFreshness();Activated+=(_,_)=>vm.ReevaluateFreshness();freshnessTimer.Start();
   SystemParameters.StaticPropertyChanged+=OnSystemAccessibilityChanged;
   magicPaused=!viewModel.Options.Animations;InitializeOwnUpdatePrompt();InitializeHeaderMagic();NativeWindowIdentity.Attach(this,IsHarness||presentationOnly);
-  SourceInitialized+=(_,_)=>FitCurrentWorkArea();StateChanged+=(_,_)=>OnDetailsWindowStateChanged();
+  SourceInitialized+=(_,_)=>FitCurrentWorkArea();
   vm.PropertyChanged+=(_,e)=>{
    UpdateRefreshPresentation();
    if(e.PropertyName==nameof(MainWindowViewModel.RefreshOperationActive)&&!vm.RefreshOperationActive)
@@ -80,7 +80,7 @@ public partial class MainWindow:Window
   if(viewModel.IsUpdatingApp&&!allowMonitorClose){e.Cancel=true;if(closePromptPending)return;closePromptPending=true;
    try{if(ModalActive)return;var prompt=new ModalContent("Close the update monitor?");prompt.Add("A running installer may continue. Upracadabra will keep monitoring its outcome in the background.");if(await ShowModalAsync(prompt)){DetachUpdateMonitor();if(batchUpdateActive||appUpdates.Progress.CanCancel)appUpdateCancellation?.Cancel();Close();}}
    finally{closePromptPending=false;}return;}
-  StopDependencyReconciliation();CompleteModal(false);inlineMessageTimer.Stop();detailsCancellation?.Cancel();pendingSelectionProjection?.Abort();headerClosing=true;UpdateRefreshPresentation();SignalModalHost();SystemParameters.StaticPropertyChanged-=OnSystemAccessibilityChanged;freshnessTimer.Stop();viewModel.CancelRefresh();CloseOwnUpdates();StopHeaderMagic();StopRefreshRotation();
+  StopDependencyReconciliation();CompleteModal(false);inlineMessageTimer.Stop();pendingSelectionProjection?.Abort();headerClosing=true;UpdateRefreshPresentation();SignalModalHost();SystemParameters.StaticPropertyChanged-=OnSystemAccessibilityChanged;freshnessTimer.Stop();viewModel.CancelRefresh();CloseOwnUpdates();StopHeaderMagic();StopRefreshRotation();
  }
  private void OnSystemAccessibilityChanged(object? sender,PropertyChangedEventArgs e)=>Dispatcher.Invoke(UpdateSummary);
  private void UpdateSummary()
@@ -112,7 +112,7 @@ public partial class MainWindow:Window
   RetryScanButton.Visibility=viewModel.CanRetryScan?Visibility.Visible:Visibility.Collapsed;
   ClearSearchButton.Visibility=viewModel.CanClearSearch?Visibility.Visible:Visibility.Collapsed;
   FooterText.Text=checking?"Checking Microsoft Store…":viewModel.ShowRefreshCancelledNotice?MainWindowViewModel.RefreshCancelledMessage:
-   viewModel.LastCheckedAt is { } date?"Last checked "+date.ToLocalTime().ToString(date.LocalDateTime.Date==DateTime.Today?"t":"g"):"";
+   viewModel.LastCheckedAt is { } date?(viewModel.ShowingSavedList?"Saved list · ":"Last checked ")+date.ToLocalTime().ToString(date.LocalDateTime.Date==DateTime.Today?"t":"g"):"";
   FooterText.ToolTip=viewModel.InventorySummary;
   UpdateDetailsVisibility();
  }
@@ -123,16 +123,21 @@ public partial class MainWindow:Window
   menu.Placement=System.Windows.Controls.Primitives.PlacementMode.Top;
   menu.IsOpen=true;
  }
- private void OnSortList(object sender,RoutedEventArgs e)=>SortList(sender,false);
+ private void OnSortOpened(object sender, RoutedEventArgs e)
+ {
+  foreach (var item in ((ContextMenu)sender).Items.OfType<MenuItem>())
+   item.IsChecked = item.Tag is string key && Enum.TryParse<AppSortColumn>(key, out var sort)
+    ? viewModel.IsSortedBy(sort, item.CommandParameter is "Descending") : viewModel.ShowSeparateRecords;
+ }
+ private void OnSortList(object sender,RoutedEventArgs e)
+ {
+  if(sender is MenuItem { Tag: string key } item && Enum.TryParse<AppSortColumn>(key,out var sort))
+   viewModel.SetSort(sort, item.CommandParameter is "Descending");
+ }
  private void OnSeparateRecords(object sender,RoutedEventArgs e)
  {
   viewModel.ShowSeparateRecords=((MenuItem)sender).IsChecked;
   viewModel.AllApps=true;
- }
- private void OnSortListReverse(object sender,RoutedEventArgs e)=>SortList(sender,true);
- private void SortList(object sender,bool descending)
- {
-  if(sender is MenuItem {Tag:string key}&&Enum.TryParse<AppSortColumn>(key,out var sort))viewModel.SetSort(sort,descending);
  }
  private void OnRowPointerDown(object sender,MouseButtonEventArgs e)
  {
@@ -144,24 +149,28 @@ public partial class MainWindow:Window
  {if(projectingSelection||viewModel.RefreshOperationActive)return;if(!retainResults&&!viewModel.IsUpdatingApp&&!viewModel.IsRefreshing&&ReferenceEquals(projectedItemsSource,ApplicationsGrid.ItemsSource))AppUpdateBanner.Visibility=Visibility.Collapsed;if(ApplicationsGrid.SelectedItem is AppRow row)viewModel.SelectedKey=MainWindowViewModel.RowKey(row);else if(ReferenceEquals(projectedItemsSource,ApplicationsGrid.ItemsSource))viewModel.SelectedKey=null;UpdateDetailsVisibility();}
  private async void OnRetryScan(object sender,RoutedEventArgs e){if(viewModel.CanRetryScan)await viewModel.RefreshAsync();}
  private void OnClearSearch(object sender,RoutedEventArgs e){viewModel.SearchText="";SearchBox.Focus();}
- private void OnProductPage(object sender,RoutedEventArgs e)
- {if((sender as Button)?.DataContext is AppRow row&&viewModel.TryGetProductPageUri(MainWindowViewModel.RowKey(row),out var uri))OpenUri(uri!);}
  private void OnDownload(object sender,RoutedEventArgs e)
  {
-  if((sender as Button)?.DataContext is not AppRow row)return;
-  if((sender as Button)?.Tag is "creative-cloud")
+  if ((sender as Button)?.DataContext is not AppRow row || headerClosing || IsHarness || presentationOnly) return;
+  var action = AppDetailsAction.For(row, DateTimeOffset.UtcNow);
+  if (viewModel.CanUseDetailsAction(row, action)) OpenExternal(action);
+ }
+ private void OpenExternal(AppDetailsAction action)
+ {
+  if (IsHarness || presentationOnly || headerClosing) return;
+  switch (action.Route)
   {
-   if(IsHarness||presentationOnly||headerClosing)return;
-   if(viewModel.CanOpenCreativeCloud(row) && !Platform.Windows.AppUpdates.CreativeCloudLauncher.TryOpen())
-    OpenUri(Core.Providers.AdobeReleases.Instructions);
-   return;
+   case DetailRoute.CreativeCloud:
+    if (!Platform.Windows.AppUpdates.CreativeCloudLauncher.TryOpen()) OpenUri(Core.Providers.AdobeReleases.Instructions);
+    break;
+   case DetailRoute.Store: OpenStoreUpdates(); break;
+   case DetailRoute.WindowsUpdate:
+    // Open the settings page only. The action URI would start a system check.
+    try { Process.Start(new ProcessStartInfo("ms-settings:windowsupdate") { UseShellExecute = true }); }
+    catch (Exception) { _ = ShowErrorAsync("Open Windows Settings and choose Windows Update."); }
+    break;
+   case DetailRoute.Page when action.Page is { } page: OpenUri(page); break;
   }
-  if((sender as Button)?.Tag is "store")
-  {
-   if(viewModel.CanOpenStoreOffer(row))OpenStoreUpdates();
-   return;
-  }
-  if(viewModel.TryGetDownloadUri(MainWindowViewModel.RowKey(row),out var uri))OpenUri(uri!);
  }
  private CancellationTokenSource? desktopStoreCancellation;
  private bool checkingDesktop;
@@ -183,7 +192,10 @@ public partial class MainWindow:Window
    settings.Body.Children.Add(toggle);
    return toggle;
   }
-  var startup=Switch("Check for updates at startup",options.AtStartup);
+  var startup=Switch("Scan when Upracadabra opens",options.AtStartup);
+  const string launchHint="Check installed apps using WinGet and the sources below. When off, open the saved list.";
+  AutomationProperties.SetHelpText(startup,launchHint);
+  settings.Add(launchHint,13,true,0);
   var store=Switch("Check the Microsoft Store",options.CheckStore);
   var publishers=Switch("Check publishers for updates",options.CheckPublishers);
   publishers.ToolTip="Compare releases from app developers, including Adobe, Microsoft and GitHub projects. WinGet stays on.";
@@ -202,30 +214,70 @@ public partial class MainWindow:Window
   catch(Exception){await ShowErrorAsync("Couldn’t save settings. Check your preferences and try again.");}
   finally{magicPaused=!viewModel.Options.Animations;if(!headerClosing)UpdateSummary();}
  }
- private async void OnScanDetails(object sender,RoutedEventArgs e)
+ private async void OnScanDetails(object sender, RoutedEventArgs e)
  {
-  if(ModalActive||headerClosing||viewModel.RefreshOperationActive)return;
-  var details=new ModalContent("Scan details",no:"Done",confirmation:false){PreferredWidth=480};
+  if (ModalActive || headerClosing || viewModel.RefreshOperationActive) return;
+  var details = new ModalContent("Scan details", no: "Done", confirmation: false) { PreferredWidth = 500 };
   details.Add(viewModel.InventorySummary);
-  if(viewModel.LastTimings is { } times)
+  if (viewModel.ShowingSavedList)
+   details.Add("Saved registrations are shown separately. Select Check now to group related apps and verify updates.", 14, true, 6);
+  else if (viewModel.LastCheckedAt is not null)
   {
-   var retained=viewModel.RegistrationCount-times.Installations;
-   var grouped=viewModel.RegistrationCount-viewModel.TotalCount;
-   details.Add($"{times.SourceRecords} source records  ·  {times.Installations} registrations"
-       +(grouped>0?$"  ·  {grouped} grouped with apps":"")
-       +(retained>0?$"  ·  {retained} kept from the previous scan":""),13,true,6);
-   var stages=new List<string>{ $"Inventory {times.Inventory.TotalSeconds:0.0}s", $"Sources {times.Source.TotalSeconds:0.0}s",
-    $"Comparison {times.Comparison.TotalSeconds:0.0}s" };
-   if(times.StoreWait.TotalSeconds>=.05)stages.Add($"Store wait {times.StoreWait.TotalSeconds:0.0}s");
-   if(times.Desktop.TotalSeconds>=.05)stages.Add($"Store desktop {times.Desktop.TotalSeconds:0.0}s");
-   if(times.Revalidation.TotalSeconds>=.05)stages.Add($"Version check {times.Revalidation.TotalSeconds:0.0}s");
-   details.Add(string.Join("  ·  ",stages),13,true,6);
+   var missing = viewModel.UnresolvedCount;
+   if (missing > 0)
+   {
+    details.Add($"No version result for {missing} " + (missing == 1 ? "app" : "apps"), 15, false, 9);
+    var breakdown = new StackPanel();
+    foreach (var (label, count) in viewModel.UnresolvedReasons)
+     breakdown.Children.Add(Line(label, count.ToString()));
+    var box = new Border { Child = breakdown, CornerRadius = new(10), Padding = new(14, 8, 14, 8), Margin = new(0, 2, 0, 8) };
+    box.SetResourceReference(BackgroundProperty, "Surface");
+    details.Body.Children.Add(box);
+   }
+   if (viewModel.StoreLimits.Length > 0) details.Add(viewModel.StoreLimits, 14, false, 6);
+   if (viewModel.CoverageSummary.Length > 0)
+    details.Add(viewModel.Options.CheckStore ? "Store only  ·  " + viewModel.CoverageSummary : viewModel.CoverageSummary, 13, true);
+   if (viewModel.LastTimings is { } times)
+   {
+    var stages = new StackPanel();
+    var total = times.Inventory + times.Source + times.Comparison + times.StoreWait + times.Desktop + times.Revalidation;
+    void Duration(string label, TimeSpan duration)
+    {
+     if (duration.TotalSeconds >= .05) stages.Children.Add(Line(label, $"{duration.TotalSeconds:0.0} s"));
+    }
+    Duration("Reading installed apps", times.Inventory);
+    Duration("Checking sources", times.Source);
+    Duration("Comparing versions", times.Comparison);
+    Duration("Extra wait for Store", times.StoreWait);
+    Duration("Store desktop checks", times.Desktop);
+    Duration("Confirming versions", times.Revalidation);
+    var retained = viewModel.RegistrationCount - times.Installations;
+    var grouped = viewModel.RegistrationCount - viewModel.TotalCount;
+    stages.Children.Add(Line("Source records", times.SourceRecords.ToString()));
+    stages.Children.Add(Line("Registrations", times.Installations.ToString()));
+    if (retained > 0) stages.Children.Add(Line("Kept from last scan", retained.ToString()));
+    if (grouped > 0) stages.Children.Add(Line("Grouped with apps", grouped.ToString()));
+    var timing = new Expander { Header = $"Scan time  ·  {total.TotalSeconds:0.0} s", FontSize = 14,
+        Content = stages, Margin = new(0, 8, 0, 0) };
+    timing.SetResourceReference(StyleProperty, "DetailToggle");
+    details.Body.Children.Add(timing);
+   }
   }
-  if(viewModel.UnresolvedCount>0)details.Add($"Couldn’t verify {viewModel.UnresolvedCount} of {viewModel.TotalCount} apps.",14,true);
-  if(viewModel.CoverageSummary.Length>0)details.Add(viewModel.CoverageSummary,14,false,10);
-  if(viewModel.StoreLimits.Length>0)details.Add(viewModel.StoreLimits,13,true,6);
-  foreach(var notice in viewModel.MainWarnings)details.Add(notice,13,true,6);
+  foreach (var notice in viewModel.MainWarnings) details.Add(notice, 13, true, 6);
   await ShowModalAsync(details);
+
+  static DockPanel Line(string label, string value)
+  {
+   var line = new DockPanel { Margin = new(0, 3, 0, 3) };
+   var count = new TextBlock { Text = value, FontWeight = FontWeights.SemiBold, FontSize = 14, Margin = new(12, 0, 0, 0) };
+   DockPanel.SetDock(count, Dock.Right);
+   line.Children.Add(count);
+   var text = new TextBlock { Text = label, FontSize = 14, TextWrapping = TextWrapping.Wrap };
+   text.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+   line.Children.Add(text);
+   AutomationProperties.SetName(line, $"{label} {value}");
+   return line;
+  }
  }
  private async Task ConfigureStoreAsync()
  {

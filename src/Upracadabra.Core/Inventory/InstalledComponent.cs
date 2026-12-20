@@ -3,6 +3,7 @@ namespace Upracadabra.Core.Inventory;
 // Display-only classifications. Retain the inventory identity, version and catalog outcome.
 public sealed record InstalledComponent(string Title, string Owner, string Detail)
 {
+    public bool UsesWindowsUpdate { get; private init; }
     public static InstalledComponent? Identify(InstalledApp app)
     {
         if (app.IdentityEvidenceIncomplete || app.ConflictingVersions || app.HasConflictingKnownChannels ||
@@ -40,7 +41,7 @@ public sealed record InstalledComponent(string Title, string Owner, string Detai
             var picker = package.Name.Equals("1527c705-839a-4832-9118-54d4Bd6a0c89", StringComparison.OrdinalIgnoreCase);
             return new(picker ? "Windows File Picker" : app.Name, "Windows component",
                 picker ? "Windows uses this dialog to open and save files. Check Windows Update for system updates."
-                       : "Part of Windows. Check Windows Update for system updates.");
+                       : "Part of Windows. Check Windows Update for system updates.") { UsesWindowsUpdate = true };
         }
         if (publisher == "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US"
             && package.Key == package.Name + "_8wekyb3d8bbwe")

@@ -88,7 +88,7 @@ public sealed class InventoryFooterTests
             Assert.True(vm.CanApplyUpdate(automatic));
             Assert.False(vm.CanApplyUpdate(manual));
             Assert.True(vm.TryGetDownloadUri(MainWindowViewModel.RowKey(manual), out _));
-            Assert.Equal("Download", RowPresentation.PageActionLabel(manual));
+            Assert.Equal("Release page", RowPresentation.PageActionLabel(manual));
             Assert.Equal(2, vm.UpdateCount);
             Assert.Equal(1, vm.AutomaticUpdateCount);
             Assert.StartsWith("2 newer releases • 3 applications • ", vm.InventorySummary);
@@ -129,10 +129,51 @@ public sealed class InventoryFooterTests
     }
 
     [Fact]
+    public void DetailsActionCannotSwitchDestinationOrSurviveRefreshOrAChangeOfInstallation()
+    {
+        var vm = Model(ManualRow());
+        var current = Assert.Single(vm.VisibleApps);
+        var now = DateTimeOffset.UtcNow;
+        var action = AppDetailsAction.For(current, now);
+        Assert.Equal(DetailRoute.Page, action.Route);
+        Assert.Equal(new Uri("https://example.test/download"), action.Page);
+        Assert.True(vm.CanUseDetailsAction(current, action));
+        Assert.False(vm.CanUseDetailsAction(current, action with { Page = new("https://example.test/unrelated") }));
+        Assert.False(vm.CanUseDetailsAction(current with { Installed = current.Installed with { InstalledVersion = "7" } }, action));
+        using (vm.TryBeginUpdateCommand()) Assert.False(vm.CanUseDetailsAction(current, action));
+        var stale = current with { IsStale = true };
+        vm.SetSnapshot(new([stale], [], now, now, true));
+        Assert.False(vm.CanUseDetailsAction(current, action));
+        Assert.Equal(DetailRoute.Scan, AppDetailsAction.For(stale, now).Route);
+        Assert.Null(AppDetailsAction.For(stale, now).Page);
+        Assert.Equal(DetailRoute.None, AppDetailsAction.For(current with { FollowUp = PreviousUpdate.Restart }, now).Route);
+        Assert.DoesNotContain("refresh", RowDetailsFormatter.Facts(stale, now), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void ScanBreakdownAccountsForEveryUnresolvedAppOnceRegardlessOfView()
+    {
+        var list = new[] { AppStatus.CheckFailed, AppStatus.Unmatched, AppStatus.Unmatched, AppStatus.UnknownVersion,
+            AppStatus.Ambiguous, AppStatus.NotChecked };
+        var rows = list.Select((status, i) => BatchElevationTests.Review("Fixture.Tool" + i).Row with
+            { Status = status, IsStale = status is AppStatus.CheckFailed or AppStatus.NotChecked }).ToArray();
+        var vm = Model([.. rows, ManualRow()]);
+        vm.SearchText = "not in the list";
+        Assert.Empty(vm.VisibleApps);
+        Assert.Equal(1, vm.UpdateCount);
+        Assert.Equal(6, vm.UnresolvedCount);
+        Assert.Equal(6, vm.UnresolvedReasons.Values.Sum());
+        Assert.Equal(2, vm.UnresolvedReasons["No matching source"]);
+        Assert.Equal(2, vm.UnresolvedReasons["Unclear version or edition"]);
+        Assert.Equal(1, vm.UnresolvedReasons["Check failed"]);
+        Assert.Equal(1, vm.UnresolvedReasons["Needs a new check"]);
+    }
+
+    [Fact]
     public void BeforeFirstScanFooterDoesNotInventATimestamp()
     {
         var vm = new MainWindowViewModel(new(new Inventory(_ => Task.FromResult(new InventorySnapshot([], [], DateTimeOffset.UtcNow))), new Resolver()));
-        try { Assert.Equal("0 updates available • 0 applications • Not refreshed yet", vm.InventorySummary); }
+        try { Assert.Contains("Check now", vm.InventorySummary); Assert.DoesNotContain("0 updates", vm.InventorySummary); }
         finally { vm.StopDependencyChecks(); }
     }
 }

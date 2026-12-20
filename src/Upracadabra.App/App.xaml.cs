@@ -18,6 +18,9 @@ public partial class App : Application
 
     public const string PackageId = "JRF.Upracadabra";
     public const string Channel = "win-x64-stable";
+    internal static bool IsPreview => System.Reflection.CustomAttributeExtensions
+        .GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(typeof(App).Assembly)
+        ?.InformationalVersion.Split('+')[0].EndsWith("-preview", StringComparison.Ordinal) == true;
     private Mutex? instance;
     public bool HasExclusiveInstance { get; private set; }
     public bool HasThirdPartyUpdateInProgress { get; internal set; }

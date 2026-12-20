@@ -89,7 +89,7 @@ public sealed class MsixReferenceActionTests
     {
         var row = await Resolve(App with { InstallerType = "exe", PackageFamilyName = null, ProductCode = "fixture-code" });
         Assert.Equal(Acquisition, RowPresentation.GetPageUri(row, DateTimeOffset.UtcNow));
-        Assert.Equal("Download", RowPresentation.PageActionLabel(row));
+        Assert.Equal("Release page", RowPresentation.PageActionLabel(row));
     }
 
     [Theory]

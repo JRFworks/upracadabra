@@ -247,12 +247,17 @@ def payload(folder, version, store=False):
 
 
 def installer(folder, version):
-    name = f"Upracadabra-Setup-{version}-win-x64-stable.exe"
+    require(re.fullmatch(r"[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}(?:-preview)?", version), "Invalid version")
+    preview = version.endswith("-preview")
+    name = f"Upracadabra-Setup-{version}-win-x64" + (".exe" if preview else "-stable.exe")
     manifest = "upracadabra-win-x64-stable.json"
-    validate_files(folder, {name, manifest})
+    validate_files(folder, {name} if preview else {name, manifest})
     data = (folder / name).read_bytes()
     require(data.startswith(b"MZ") and len(data) <= 268435456, "Invalid installer")
     inspect_data(data, name, binary=True)
+    if preview:
+        print("Local preview installer verified")
+        return
     require(json.loads((folder / manifest).read_bytes()) == dict(
         SchemaVersion=1, PackageId="JRF.Upracadabra", Version=version,
         Channel="win-x64-stable", Architecture="x64", FileName=name,

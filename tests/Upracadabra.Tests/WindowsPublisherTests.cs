@@ -69,6 +69,10 @@ public sealed class WindowsPublisherTests
         Assert.Equal("3.12.7", RowPresentation.InstalledVersion(row));
         Assert.Equal("3.12.8", RowPresentation.AvailableVersion(row));
         Assert.Equal(WindowsPublisherReleases.PythonGuide, RowPresentation.GetPageUri(row, DateTimeOffset.UtcNow));
+        var summary = RowDetailsFormatter.NextStep(row, DateTimeOffset.UtcNow);
+        Assert.Contains("WinGet", summary);
+        Assert.Contains("3.12", summary);
+        Assert.DoesNotContain("publisher’s site", summary);
         Assert.False(AppUpdateEligibility.CanReview(row, DateTimeOffset.UtcNow));
         Assert.Equal("https://www.python.org/ftp/python/index-windows.json", Assert.Single(feed.Visits).AbsoluteUri);
     }
@@ -107,15 +111,9 @@ public sealed class WindowsPublisherTests
         Assert.Equal(2, vm.TotalCount);
         Assert.Empty(vm.AutomaticUpdateQueue);
         Assert.Equal(2, Assert.Single(vm.DetectedUpdates).OfficeProducts.Count);
-        Assert.Single(vm.PreviewDesktopOffers(rows));
-        Assert.Empty(vm.PreviewDesktopOffers(rows.Select(row => row with { IsStale = true }).ToArray()));
-        Assert.Empty(vm.PreviewDesktopOffers(rows.Select(row => row with {
-            Catalog = row.Catalog with { IdentityConflict = true }
-        }).ToArray()));
-        Assert.Equal(2, vm.TotalCount);
-        Assert.Single(vm.DetectedUpdates);
         vm.SearchText = "Visio";
         Assert.Single(vm.VisibleApps);
+        Assert.Contains("Update Now", RowDetailsFormatter.NextStep(Assert.Single(vm.DetectedUpdates), DateTimeOffset.UtcNow));
         Assert.Equal(WindowsPublisherReleases.OfficeGuide,
             RowPresentation.GetPageUri(Assert.Single(vm.DetectedUpdates), DateTimeOffset.UtcNow));
     }

@@ -17,9 +17,6 @@ internal sealed class RefreshContent : UserControl
     private readonly TextBlock elapsed = new() { FontSize = 14, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock activity = new() { FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly TextBlock count = new() { FontSize = 14, FontWeight = FontWeights.SemiBold, Margin = new(12,0,0,0) };
-    private readonly StackPanel preview = new() { Visibility = Visibility.Collapsed, Margin = new(0,12,0,0) };
-    private IReadOnlyList<DesktopPreviewItem>? pending;
-    private TimeSpan showAfter;
     private readonly Border fill = new() { CornerRadius = new(3), HorizontalAlignment = HorizontalAlignment.Left, Width = 0 };
     private readonly Grid track = new() { Height = 6, ClipToBounds = true, Margin = new(0,12,0,9) };
     private readonly TranslateTransform sweep = new(-110,0);
@@ -64,8 +61,6 @@ internal sealed class RefreshContent : UserControl
         activity.SetResourceReference(TextBlock.ForegroundProperty,"Muted");
         activity.MinHeight = 20;
         body.Children.Add(activity);
-        AutomationProperties.SetLiveSetting(preview, AutomationLiveSetting.Polite);
-        body.Children.Add(preview);
         var footer = new DockPanel { Margin = new(0,16,0,0) };
         Grid.SetRow(footer,1);
         DockPanel.SetDock(CancelButton,Dock.Right);
@@ -82,7 +77,6 @@ internal sealed class RefreshContent : UserControl
     private void Tick()
     {
         var time = watch.Elapsed;
-        ShowPreviewIfReady(time);
         elapsed.Text = $"{(int)time.TotalMinutes}:{time.Seconds:00} elapsed";
         var progress = read();
         if (progress is { Total: > 0 })
@@ -99,52 +93,8 @@ internal sealed class RefreshContent : UserControl
         }
     }
 
-    // Use the existing timer. Brief Store waits should not resize the dialog.
-    internal void ShowPreviewIfReady(TimeSpan elapsedTime)
+    internal void Update(string phase, bool canCancel, bool motion)
     {
-        if (preview.Visibility == Visibility.Visible || pending is not { Count: > 0 } items || elapsedTime < showAfter) return;
-        const int limit = 3;
-        var heading = new DockPanel { Margin = new(0,0,0,4) };
-        if (items.Count > limit)
-        {
-            var more = new TextBlock { Text = $"+{items.Count - limit} more", FontSize = 13 };
-            more.SetResourceReference(ForegroundProperty, "Muted");
-            DockPanel.SetDock(more, Dock.Right);
-            heading.Children.Add(more);
-        }
-        var caption = new TextBlock { Text = "Desktop updates so far", FontSize = 13, FontWeight = FontWeights.SemiBold };
-        caption.SetResourceReference(ForegroundProperty, "Gold");
-        heading.Children.Add(caption);
-        preview.Children.Add(heading);
-        foreach (var item in items.Take(limit))
-        {
-            var row = new DockPanel { Margin = new(0,4,0,4) };
-            var version = new TextBlock { Text = "→  " + item.Version, FontSize = 14, FontWeight = FontWeights.SemiBold,
-                MaxWidth = 152, Margin = new(12,0,0,0), TextTrimming = TextTrimming.CharacterEllipsis };
-            version.SetResourceReference(ForegroundProperty, "Good");
-            DockPanel.SetDock(version, Dock.Right);
-            row.Children.Add(version);
-            row.Children.Add(new TextBlock { Text = item.Name, FontSize = 14, TextTrimming = TextTrimming.CharacterEllipsis });
-            preview.Children.Add(row);
-        }
-        preview.Visibility = Visibility.Visible;
-        AutomationProperties.SetName(preview, caption.Text + ". " + string.Join(", ", items.Take(limit).Select(i => i.Name + " " + i.Version)));
-        UIElementAutomationPeer.CreatePeerForElement(preview)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
-    }
-
-    private void SetPreview(IReadOnlyList<DesktopPreviewItem>? items)
-    {
-        if (ReferenceEquals(items, pending)) return;
-        pending = items;
-        showAfter = watch.Elapsed + TimeSpan.FromSeconds(1.5);
-        preview.Visibility = Visibility.Collapsed;
-        preview.Children.Clear();
-        AutomationProperties.SetName(preview, "");
-    }
-
-    internal void Update(string phase, bool canCancel, bool motion, IReadOnlyList<DesktopPreviewItem>? desktop = null)
-    {
-        SetPreview(desktop);
         var label = phase switch
         {
             "Reading installed applications..." => "Finding installed apps…",
@@ -173,7 +123,6 @@ internal sealed class RefreshContent : UserControl
 
     internal void Stop()
     {
-        SetPreview(null);
         timer.Stop();
         watch.Stop();
         MotionRunning = false;

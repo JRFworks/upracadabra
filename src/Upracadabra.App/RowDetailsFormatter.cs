@@ -6,6 +6,62 @@ using Upracadabra.Core.Providers;
 namespace Upracadabra.App;
 public static class RowDetailsFormatter
 {
+    // The user can copy exactly these fields. Paths, registry keys, command
+    // lines and raw provider diagnostics are not part of the clipboard text.
+    internal static string Facts(AppRow row, DateTimeOffset now)
+    {
+        var app = row.Installed;
+        var facts = new List<string>();
+        void Add(string key, string? value)
+        {
+            if (string.IsNullOrWhiteSpace(value) || value.Equals("unknown", StringComparison.OrdinalIgnoreCase)) return;
+            facts.Add(key + "    " + string.Concat(value.Where(c => !char.IsControl(c))).Trim());
+        }
+        Add("App", app.Name);
+        Add("Publisher", app.Publisher);
+        Add("Installed", RowPresentation.InstalledVersion(row));
+        if (RowPresentation.HasVisibleAvailableVersion(row, now) && !row.IsStale)
+            Add(RowPresentation.IsIndependentReference(row, now) && !RowPresentation.CanReviewHere(row, now)
+                ? "Reference" : "Available", RowPresentation.AvailableVersion(row, now));
+        Add("Installation", app.Scope switch { "user" => "This user", "machine" => "All users", _ => null });
+        Add("Architecture", app.Architecture);
+        Add("Format", app.InstallerType?.ToUpperInvariant());
+        if (row.IsStale)
+        {
+            Add("Status", "Check needed");
+            return string.Join("\n", facts);
+        }
+        Add("Checked", row.Catalog.CheckedAt == default ? null : row.Catalog.CheckedAt.ToLocalTime().ToString("g"));
+        if (row.Catalog is { Confidence: MatchConfidence.High, IdentityConflict: false, Latest: { } release }
+            && release.SourceId == ManifestResolver.PublicSourceId)
+        {
+            Add("WinGet package", release.PackageId);
+            Add("Catalog version", release.Version);
+        }
+        foreach (var observation in row.Catalog.Observations.Where(o =>
+                     o.Binding.ProviderId != "winget" && o.Binding.Binds(app) && o.IsFresh(now)))
+        {
+            var provider = observation.Binding.ProviderId switch
+            {
+                AdobeReleases.Id => "Adobe", GitHubReleaseProvider.Id => "GitHub",
+                MozillaReleaseProvider.Id => "Mozilla", _ => "Publisher"
+            };
+            Add(provider + " release", observation.Version);
+        }
+        if (row.Catalog.Store is { IsCached: false } store)
+        {
+            var opinion = Core.Store.StorePreferencePolicy.GetOpinion(row, now);
+            Add("Microsoft Store", opinion switch
+            {
+                Core.Store.StoreCheckOutcome.UpdateAvailable => "Update available",
+                Core.Store.StoreCheckOutcome.Current => "Up to date",
+                _ when store.Outcome == Core.Store.StoreCheckOutcome.Failed => "Check unavailable",
+                _ => "No confirmed result"
+            });
+        }
+        if (row.Catalog.RuntimeDownload is { } download) Add("Microsoft download", download.Version);
+        return string.Join("\n", facts.Distinct());
+    }
     public static string RelatedHeading(AppRow row) => row.Related.Any(x => x.OtherVersion)
         ? "Earlier version reported by WinGet" : row.Related.Count == 1 ? "1 component" : $"{row.Related.Count} components";
     public static string RelatedText(AppRow row) => string.Join("\n", row.Related.Select(x => x.OtherVersion
@@ -28,58 +84,95 @@ public static class RowDetailsFormatter
     {
         var title = RowPresentation.Title(row, now);
         var version = RowPresentation.InstalledVersion(row);
-        return $"{title}   ·   {version}\n{NextStep(row, now)}";
+        var target = RowPresentation.HasVisibleAvailableVersion(row, now)
+            ? RowPresentation.IsIndependentReference(row, now) && !RowPresentation.CanReviewHere(row, now)
+                ? $"   ·   Reference {RowPresentation.AvailableVersion(row, now)}"
+                : $"  →  {RowPresentation.AvailableVersion(row, now)}"
+            : "";
+        return $"{title}   ·   {version}{target}\n{NextStep(row, now)}";
     }
     internal static string NextStep(AppRow row, DateTimeOffset now)
     {
+        if (row.IsStale) return "Select Check now to verify installed versions and available updates.";
+        if (row.FollowUp == PreviousUpdate.Restart) return "Restart Windows before trying this update again.";
+        if (row.SharedRuntimeReason is { } reason) return reason;
+        if (row.SharedOfficeUpdate) return "The Office update covers this app too.";
         var store = Core.Store.StorePreferencePolicy.GetOpinion(row, now);
-        return row.IsStale ? "Refresh to check this app again."
-            : row.SharedRuntimeReason is { } reason ? reason
-            : store == Core.Store.StoreCheckOutcome.UpdateAvailable
-                ? (RowPresentation.HasVisibleAvailableVersion(row, now) ? $"Version {RowPresentation.AvailableVersion(row, now)} is available."
-                    : "The Store found an update but didn’t list its version.") + " Open Microsoft Store and choose this app in Updates."
-            : store == Core.Store.StoreCheckOutcome.Current ? "Microsoft Store reports this app is up to date."
-            : RowPresentation.CanReviewHere(row, now) ? $"Select Update to review version {RowPresentation.AvailableVersion(row, now)} before installation."
-            : RowPresentation.PublisherAction(row, now) is not null && RowPresentation.IsIndependentReference(row, now)
-                ? "The publisher lists a different release line. Check your installed edition before switching."
-            : RowPresentation.PublisherAction(row, now) is not null
-                ? row.Catalog.DisplayLatest!.Binding.PackageId switch
-                {
-                    "Microsoft.Edge" => "In Edge, open Settings → About Microsoft Edge to check for updates.",
-                    "Microsoft.PowerToys" => "In PowerToys, open General and check for updates.",
-                    "Microsoft.PowerShell" => "Use Microsoft’s guide for your installed PowerShell release line.",
-                    "Oracle.VirtualBox" => "Shut down your virtual machines before updating VirtualBox from Oracle.",
-                    "Bitwarden.Bitwarden" => "Choose the Windows desktop app on Bitwarden’s site.",
-                    _ => "Open the publisher’s site for the Windows release."
-                }
-            : row.Status == AppStatus.NoNewerCatalogVersion && row.Catalog.DisplayLatest is
-                { Binding.ProviderId: DesktopReleases.Id, Relation: VersionRelation.Equal } published &&
-                published.IsFresh(now) && published.Binding.Binds(row.Installed)
-                ? "Your installed version matches the publisher’s release for this version line."
-            : RowPresentation.UsesCreativeCloud(row, now)
-                ? "In Creative Cloud, choose Apps → Manage updates → Check for updates."
-            : row.Status == AppStatus.Unmatched && Core.Inventory.InstalledComponent.Identify(row.Installed) is { } part ? part.Detail
-            : row.Catalog.DisplayLatest is { Binding.ProviderId: AdobeReleases.Id } adobe && adobe.IsFresh(now) && adobe.Binding.Binds(row.Installed)
-                ? $"Adobe lists {adobe.Version} for this major version. Check Creative Cloud for availability."
-            : row.Status == AppStatus.NoNewerDownload
-                ? $"Microsoft offers {row.Catalog.RuntimeDownload?.Version}. You already have this runtime or a newer version."
-            : row.Catalog.RuntimeDownload is not null && row.Status == AppStatus.UnknownVersion
-                ? "We couldn’t verify the Microsoft download. Refresh to try again."
-            : RowPresentation.HasPageAction(row, now) && RowPresentation.RuntimeArchitecture(row) is { } arch
-                ? row.Catalog.RuntimeDownload is { Version: { } verified }
-                    ? $"Microsoft offers {verified}. Choose {arch} on the Microsoft download page."
-                    : $"Check the {arch} version on Microsoft’s page. The catalog and download can differ."
-            : RowPresentation.IsIndependentReference(row, now) ? "The publisher lists a release, but we couldn’t confirm it applies to this copy."
-            : RowPresentation.HasPageAction(row, now) ? "Use the publisher’s page to check the release and install it manually."
-            : row.Status == AppStatus.Unmatched && row.Catalog.Store is { IsCached: false, DesktopIssue: Core.Store.DesktopCatalogIssue.TermsRequired }
-                ? "Accept Microsoft’s terms to check this app in the Store."
-            : row.Status == AppStatus.Unmatched && row.Catalog.Store is { IsCached: false, DesktopIssue: not null }
-                ? "The Store desktop catalog was unavailable. Check for updates inside the app."
-            : row.Status == AppStatus.Unmatched ? "No verified update source was found. Check for updates inside the app."
-            : row.Status == AppStatus.Ambiguous ? "Several matches were found. Check for updates inside the app."
-            : row.Status == AppStatus.UnknownVersion ? "We couldn’t compare the versions reliably."
-            : RowPresentation.CanSayUpToDate(row, now) ? "This version matches the latest release we could verify."
-            : RowPresentation.AutomaticUpdateReason(row, now);
+        if (store == Core.Store.StoreCheckOutcome.UpdateAvailable)
+            return (RowPresentation.HasVisibleAvailableVersion(row, now) ? "Microsoft Store manages this update."
+                : "The Store found an update but didn’t list its version.") + " Open Microsoft Store to install it.";
+        if (store == Core.Store.StoreCheckOutcome.Current) return "Microsoft Store reports this app is up to date.";
+        if (RowPresentation.CanReviewHere(row, now))
+        {
+            if (row.FollowUp == PreviousUpdate.ReviewIndividually)
+                return "The previous update needs review. Check the version before trying again.";
+            if (row.Catalog.VendorTarget is not null) return "Review the Mozilla update before installation.";
+            if (RowPresentation.IsIndependentReference(row, now))
+                return "WinGet can update this copy. The separate publisher release is for an unconfirmed edition.";
+            if (row.Catalog.Latest?.IsApplicable == false)
+                return "WinGet must verify that the installer works with this copy before you can approve the update.";
+            return AppUpdateEligibility.CanBatch(row, now)
+                ? "Upracadabra can update this app with WinGet. You’ll review it first."
+                : "WinGet needs to check the installer for this copy. You’ll review it before installation.";
+        }
+        if (RowPresentation.UsesCreativeCloud(row, now))
+            return "Adobe manages updates in Creative Cloud. Choose Apps → Manage updates.";
+        if (row.Status == AppStatus.NoNewerDownload)
+            return "Microsoft’s download is the same version as this runtime or older.";
+        if (row.Catalog.RuntimeDownload is not null && row.Status == AppStatus.UnknownVersion)
+            return "Microsoft’s download version couldn’t be verified. Select Check now to try again.";
+        if (RowPresentation.IsIndependentReference(row, now))
+            return row.Catalog.DisplayLatest!.Binding.ComparisonSupported
+                ? "We couldn’t compare this release with your installed version. It’s shown for reference only."
+                : "We couldn’t confirm your installed edition. This release is shown for reference only.";
+        if (RowPresentation.HasPageAction(row, now))
+        {
+            if (row.Catalog.InstalledCopy?.UpdateAssessment?.Access == InstallerAccess.SignIn)
+                return "This installer requires a sign-in. Follow the publisher’s instructions to update.";
+            if (UpdateDistribution.IsStore && row.Catalog.InstalledCopy?.UpdateAssessment?.Access == InstallerAccess.CallerElevation)
+                return "This installer requires an administrator to start it. Upracadabra runs as a standard user.";
+            if (RowPresentation.RuntimeArchitecture(row) is { } arch)
+                return $"WinGet couldn’t confirm an installer for this runtime. Choose the {arch} download from Microsoft.";
+            if (RowPresentation.GetPageUri(row, now) == FirefoxReleaseEvidence.Guide)
+                return "Firefox has its own updater. Open Help → About Firefox to check this copy.";
+            if (NativeElevationPolicy.NeedsWindowsServicing(row.Catalog.Latest))
+                return "Windows manages this component. Microsoft’s guide explains how to update it.";
+            var package = RowPresentation.GetPageAction(row, now)?.Binding.PackageId;
+            return package switch
+            {
+                WindowsPublisherReleases.Office =>
+                    "Office manages these updates together. In an Office app, choose File → Account → Update Options → Update Now.",
+                WindowsPublisherReleases.Python =>
+                    $"WinGet couldn’t confirm an installer for this copy. Look for Python {RowPresentation.AvailableVersion(row, now)} for Windows.",
+                "Microsoft.Edge" => "Edge manages its own updates. Choose Settings → About Microsoft Edge.",
+                "Microsoft.PowerToys" => "In PowerToys, open General to check for updates. WinGet couldn’t confirm an installer for this copy.",
+                "Microsoft.PowerShell" => "PowerShell updates depend on how it was installed. Microsoft’s guide lists the options.",
+                "Oracle.VirtualBox" => "WinGet couldn’t confirm the installer. Shut down all virtual machines before updating manually.",
+                _ when row.Installed.InstallerType == "msix" =>
+                    "A newer package exists, but delivery to this installation hasn’t been confirmed.",
+                _ => "WinGet couldn’t confirm an installer for this copy. The publisher lists a newer release."
+            };
+        }
+        if (row.Status == AppStatus.Unmatched && Core.Inventory.InstalledComponent.Identify(row.Installed) is { } part)
+            return part.Detail;
+        if (row.Status == AppStatus.Unmatched && row.Catalog.Store is { IsCached: false, DesktopIssue: Core.Store.DesktopCatalogIssue.TermsRequired })
+            return "Review Microsoft’s terms to check this app in the Store.";
+        if (row.Status == AppStatus.Unmatched && row.Catalog.Store is { IsCached: false, DesktopIssue: not null })
+            return "The Store couldn’t check this app. No other source confirmed its version.";
+        if (RowPresentation.CanSayUpToDate(row, now)) return "This version matches the latest release we could verify.";
+        return row.Status switch
+        {
+            AppStatus.Unmatched when row.Installed.InstallerType == "msix" =>
+                "The Store hasn’t confirmed a version for this package. Some packages are managed by Windows.",
+            AppStatus.Unmatched => "No trusted catalog matched this installation. Use the app’s own updater if it has one.",
+            AppStatus.Ambiguous => "Several releases could match this installation. We can’t safely choose one.",
+            AppStatus.UnknownVersion => "We couldn’t compare the installed and published versions reliably.",
+            AppStatus.CheckFailed => "The update source didn’t respond. Select Check now to try again.",
+            AppStatus.NotChecked => "Select Check now to check installed apps and their update sources.",
+            AppStatus.InstalledNewer => "Your installed version is newer than the catalog release.",
+            AppStatus.NoNewerCatalogVersion => "No newer version was found in the sources we checked.",
+            _ => "A newer release exists. We couldn’t verify an installer or update page for this copy."
+        };
     }
 
     private static string RawObservation(string? value) => value is null ? "Unknown (missing)" : value.Length == 0 ? "Unknown (empty)"

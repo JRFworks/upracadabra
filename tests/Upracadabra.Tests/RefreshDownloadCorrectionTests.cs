@@ -66,7 +66,7 @@ public sealed class RefreshDownloadCorrectionTests
   var details=RowDetailsFormatter.Format(row);Assert.StartsWith(reason+"\n",details);Assert.StartsWith(reason+"\n",RowPresentation.VersionTip(row));Assert.DoesNotContain("migration",details,StringComparison.OrdinalIgnoreCase);Assert.DoesNotContain("manual installation is safe",details,StringComparison.OrdinalIgnoreCase);
  }
  [Fact]public void DownloadLabelRetainsExplicitBrowserSemantics()
- {var row=BatchElevationTests.Review().Row;Assert.Equal("Download",RowPresentation.PageActionLabel(row));Assert.Contains("browser",RowPresentation.PageActionName(row),StringComparison.OrdinalIgnoreCase);}
+ {var row=BatchElevationTests.Review().Row;Assert.Equal("Release page",RowPresentation.PageActionLabel(row));Assert.Contains("browser",RowPresentation.PageActionName(row),StringComparison.OrdinalIgnoreCase);}
  [Fact]public async Task EmptySuccessfulSnapshotIsRetainedRatherThanTreatedAsCancelledFirstScan()
  {
   var row=BatchElevationTests.Review().Row;var vm=new MainWindowViewModel(new(new Inventory(ct=>Task.Delay(Timeout.Infinite,ct).ContinueWith<InventorySnapshot>(_=>throw new OperationCanceledException(ct),ct)),new Resolver(row.Catalog)));var now=DateTimeOffset.UtcNow;
@@ -83,7 +83,7 @@ public sealed class RefreshDownloadCorrectionTests
  }
  [Fact]public void DownloadKeepsVerifiedDestinationAndRejectsDirectInstaller()
  {
-  var row=OwnerOutcomeFixtures.WrongCopy();var vm=Model(row);Assert.Equal("Download",RowPresentation.PageActionLabel(row));Assert.True(vm.TryGetDownloadUri(MainWindowViewModel.RowKey(row),out var uri));Assert.Equal("https://dotnet.microsoft.com/en-us/download/dotnet/8.0",uri!.AbsoluteUri);
+  var row=OwnerOutcomeFixtures.WrongCopy();var vm=Model(row);Assert.Equal("Release page",RowPresentation.PageActionLabel(row));Assert.True(vm.TryGetDownloadUri(MainWindowViewModel.RowKey(row),out var uri));Assert.Equal("https://dotnet.microsoft.com/en-us/download/dotnet/8.0",uri!.AbsoluteUri);
   row=row with{Catalog=row.Catalog with{Observations=[],OfficialPageActions=[],DisplayLatest=null,Link=new(DownloadKind.OfficialPage,new("https://vendor.example/setup.exe"),"Invalid direct installer")}};vm.SetSnapshot(new([row],[],DateTimeOffset.UtcNow,DateTimeOffset.UtcNow,true));Assert.False(vm.TryGetDownloadUri(MainWindowViewModel.RowKey(row),out _));vm.StopDependencyChecks();
  } private sealed class HeldContext:SynchronizationContext
  {

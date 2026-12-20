@@ -49,7 +49,7 @@ public sealed class SnapshotCache(string directory)
                     OfficialPageActions = [] } }).ToList() };
         }
         catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException or ArgumentException)
-        { LastLoadIssue = "Saved inventory could not be loaded. Refresh to rebuild it."; return null; }
+        { LastLoadIssue = "Saved inventory could not be loaded. Select Check now to rebuild it."; return null; }
     }
 
     private static bool ValidBinding(ProviderBinding? binding) => binding is not null && binding.IdentityEvidence.Distinct().Count() == binding.IdentityEvidence.Count

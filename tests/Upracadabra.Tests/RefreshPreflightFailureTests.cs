@@ -55,7 +55,7 @@ public sealed class RefreshPreflightFailureTests
             Assert.Equal(priorState == "paused", vm.NativeReadsPaused); Assert.Equal(eligible, vm.CanApplyUpdate(priorRow));
             var attention = Assert.Single(vm.CoverageWarnings);
             Assert.Contains("App Installer registration could not be checked", attention);
-            Assert.Contains("Previous information is retained", attention); Assert.Contains("Refresh to try again", attention);
+            Assert.Contains("Previous information is retained", attention); Assert.Contains("Select Check now to try again", attention);
             vm.ReevaluateFreshness(); Assert.Contains(attention, vm.CoverageWarnings);
         }
         finally { cacheGate.Release(); vm.StopDependencyChecks(); }
@@ -71,7 +71,7 @@ public sealed class RefreshPreflightFailureTests
         try
         {
             var failed = vm.RefreshAsync(); dependency.Result.SetException(new IOException("Synthetic preflight failure")); await failed;
-            var attention = Assert.Single(vm.CoverageWarnings); Assert.Contains("Refresh to try again", attention); Assert.Equal(0, inventory.Calls);
+            var attention = Assert.Single(vm.CoverageWarnings); Assert.Contains("Select Check now to try again", attention); Assert.Equal(0, inventory.Calls);
             dependency.Result = new(TaskCreationOptions.RunContinuationsAsynchronously);
             var retry = vm.RefreshAsync(); Assert.True(vm.RefreshOperationActive); Assert.Contains(attention, vm.CoverageWarnings);
             dependency.Result.SetResult(new(false, "Ready", [])); await retry.WaitAsync(TimeSpan.FromSeconds(5));

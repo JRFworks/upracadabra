@@ -177,7 +177,7 @@ public sealed class IndependentPresentationTests
         var available = document.Descendants(wpf + "TextBlock").Single(x => x.Attribute("Text")?.Value.Contains("ConverterParameter=Available}") == true);
         Assert.Contains("ConverterParameter=AvailableVisible", available.Attribute("Visibility")!.Value);
         var rowStyle = document.Descendants(wpf + "Style").Single(x => x.Attribute("TargetType")?.Value == "DataGridRow");
-        Assert.Contains(rowStyle.Elements(wpf + "Setter"), x => x.Attribute("Property")?.Value == "AutomationProperties.HelpText" && x.Attribute("Value")!.Value.Contains("VersionTip"));
+        Assert.Contains(rowStyle.Elements(wpf + "Setter"), x => x.Attribute("Property")?.Value == "AutomationProperties.HelpText" && x.Attribute("Value")!.Value.Contains("Summary"));
     }
     private static string FindRoot()
     {

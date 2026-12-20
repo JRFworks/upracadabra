@@ -143,7 +143,7 @@ public static class RowPresentation
         && !string.IsNullOrWhiteSpace(row.Installed.PackageFamilyName) && !IsIndependentReference(row, now)
         && (row.Catalog.Observations.Count == 0 || GetPageAction(row, now)?.Binding.ProviderId == "winget");
     public static bool OpensStore(AppRow row, DateTimeOffset now) =>
-        StorePreferencePolicy.GetOpinion(row, now) == StoreCheckOutcome.UpdateAvailable;
+        row.FollowUp != PreviousUpdate.Restart && StorePreferencePolicy.GetOpinion(row, now) == StoreCheckOutcome.UpdateAvailable;
     public static bool UsesCreativeCloud(AppRow row, DateTimeOffset now) =>
         !row.IsStale && !row.Catalog.IdentityConflict && AdobeReleases.ProductCode(row.Installed) is not null
         && StorePreferencePolicy.GetOpinion(row, now) is not (StoreCheckOutcome.Current or StoreCheckOutcome.UpdateAvailable)
@@ -172,7 +172,7 @@ public static class RowPresentation
         : PublisherAction(row, now ?? DateTimeOffset.UtcNow) is { } label ? label : IsIndependentReference(row, now ?? DateTimeOffset.UtcNow)
         ? row.Catalog.DisplayLatest!.Binding.ComparisonSupported ? "Release reference page" : "Stable reference page"
         : UsesPackageUpdateOptions(row, now ?? DateTimeOffset.UtcNow) ? "Update options"
-        : RuntimeArchitecture(row) is { } arch ? $"Microsoft page · {arch}" : "Download";
+        : RuntimeArchitecture(row) is { } arch ? $"Microsoft page · {arch}" : "Release page";
     public static string PageActionName(AppRow row, DateTimeOffset? now = null) => StorePreferencePolicy.GetOpinion(row, now ?? DateTimeOffset.UtcNow) == StoreCheckOutcome.UpdateAvailable
         ? $"Open Microsoft Store updates for {row.Installed.Name}"
         : UseWslGuide(row, now ?? DateTimeOffset.UtcNow) ? "Open Microsoft’s instructions for updating WSL"
@@ -183,21 +183,22 @@ public static class RowPresentation
         ? $"Open official {(row.Catalog.DisplayLatest!.Binding.ComparisonSupported ? "release" : "stable release")} reference page in your browser for {row.Installed.Name}; {ComparisonLimit(row, now)}"
         : UsesPackageUpdateOptions(row, now ?? DateTimeOffset.UtcNow)
             ? $"Update options: open the publisher's package page in your browser for {row.Installed.Name}; a catalog package is not confirmation of delivery through your update channel"
-            : $"Download: open the verified official release page in your browser for {row.Installed.Name}";
+            : $"Open the official release page in your browser for {row.Installed.Name}";
     private static bool UseFirefoxGuide(AppRow row, DateTimeOffset now) =>
         !row.IsStale && !row.Catalog.IdentityConflict && !CanReviewHere(row, now)
         && row.Installed.FirefoxRelease?.Matches(row.Installed) == true
         && row.Catalog.Observations.Any(x => x.Binding.ProviderId == MozillaReleaseProvider.Id
             && x.Binding is { PackageId: "firefox-stable", ComparisonSupported: true }
             && x.Binding.Binds(row.Installed) && x.IsFresh(now) && x.Relation == VersionRelation.Greater);
-    public static bool HasPageAction(AppRow row, DateTimeOffset now) => OpensStore(row, now) ||
-        row.FollowUp != PreviousUpdate.Restart && (UsesCreativeCloud(row, now) || GetPageUri(row, now) is not null);
+    public static bool HasPageAction(AppRow row, DateTimeOffset now) =>
+        !row.SharedOfficeUpdate && !row.SharedRuntimeListedSeparately && row.FollowUp != PreviousUpdate.Restart &&
+        (OpensStore(row, now) || UsesCreativeCloud(row, now) || GetPageUri(row, now) is not null);
     public static Uri? GetPageUri(AppRow row, DateTimeOffset now)
     {
+        if (row.FollowUp == PreviousUpdate.Restart) return null;
         var store = StorePreferencePolicy.GetOpinion(row, now);
         if (store == StoreCheckOutcome.Current) return null;
         if (store == StoreCheckOutcome.UpdateAvailable) return StorePreferencePolicy.StorePage(row.Catalog.Store);
-        if (row.FollowUp == PreviousUpdate.Restart) return null;
         if (UseWslGuide(row, now)) return WslGuide;
         if (UseFirefoxGuide(row, now)) return FirefoxReleaseEvidence.Guide;
         var action = GetPageAction(row, now);
