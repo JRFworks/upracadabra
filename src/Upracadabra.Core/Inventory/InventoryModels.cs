@@ -5,6 +5,8 @@ public sealed record InstalledApp(string Identity, string Name, string Publisher
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Upracadabra.Core.AppUpdates.FirefoxInstallationProof? FirefoxInstallation { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Upracadabra.Core.Providers.FirefoxReleaseEvidence? FirefoxRelease { get; init; }
     private IReadOnlyList<InstalledIdentityEvidence> identityEvidence = Array.Empty<InstalledIdentityEvidence>();
     public IReadOnlyList<InstalledIdentityEvidence> IdentityEvidence
     {

@@ -25,9 +25,10 @@ public static class FirefoxPrivacyPolicy
     public const string BlockedReason = "Firefox needs a supported full-installer privacy review for this installation and version. Use its official page.";
     public static bool BlocksNative(AppRow row) => BlocksNative(row.Installed, row.Catalog.Latest?.SourceId, row.Catalog.Latest?.PackageId);
     public static bool BlocksNative(InstalledApp app, string? source, string? package) => source == ManifestResolver.PublicSourceId && package == "Mozilla.Firefox"
-        && app.Scope == "machine" && app.Architecture is null or "x64" && app.Channel is null or ""
+        && (FirefoxReleaseEvidence.HasKey(app)
+        || app.Scope == "machine" && app.Architecture is null or "x64" && app.Channel is null or ""
         && IndependentIdentityRules.Resolve(app).Proof?.NativePackageId == "Mozilla.Firefox"
-        && app.IdentityEvidence.Any(w => w.Kind == "registry" && w.View == "64" && w.Key == $"Mozilla Firefox {app.InstalledVersion} (x64 en-US)");
+        && app.IdentityEvidence.Any(w => w.Kind == "registry" && w.View == "64" && w.Key == $"Mozilla Firefox {app.InstalledVersion} (x64 en-US)"));
     internal static string Disclosure0312(FirefoxInstallationProof p) =>
         $"Mozilla's full installer updates {p.Root} to Firefox {ReviewedVersion} silently after Windows approval. "
         + $"The current Windows user's launcher telemetry mirror for {p.Root}\\firefox.exe is {State(p.LauncherTelemetry)}. The installer writes Enabled (1), even when it was Disabled (0) or absent, then starts an install background task using a separate temporary profile. "

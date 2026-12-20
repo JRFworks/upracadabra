@@ -13,6 +13,7 @@ using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 using Upracadabra.Core.AppUpdates;
 using Upracadabra.Core.Inventory;
+using Upracadabra.Core.Providers;
 using Upracadabra.Platform.Windows.AppUpdates.Elevation;
 namespace Upracadabra.Platform.Windows.AppUpdates;
 
@@ -20,14 +21,19 @@ public interface IFirefoxInstallationReader
 {
     Task<FirefoxInstallationProof> ReadAsync(InstalledApp app,CancellationToken ct);
     Task<InventorySnapshot> ReadRegistrationsAsync(CancellationToken ct);
+    Task<FirefoxReleaseEvidence?> ReadReleaseAsync(InstalledApp app, CancellationToken ct)
+        => Task.FromResult<FirefoxReleaseEvidence?>(null);
     void RequireClosed(string root);
 }
 public sealed class FirefoxInstallationReader : IFirefoxInstallationReader
 {
     public Task<InventorySnapshot> ReadRegistrationsAsync(CancellationToken ct)=>new RegistryInventorySource().ReadAsync(ct);
-    public Task<FirefoxInstallationProof> ReadAsync(InstalledApp app,CancellationToken ct)=>Task.Run(()=>Read(app,ct),ct);
-    public static bool IsCandidate(InstalledApp app)=>app.Scope=="machine" && app.IdentityEvidence.Any(x=>x.Kind=="registry"&&Regex.IsMatch(x.Key,@"\AMozilla Firefox [0-9.]+ \(x64 en-US\)\z"));
-    private static FirefoxInstallationProof Read(InstalledApp app,CancellationToken ct)
+    public Task<FirefoxInstallationProof> ReadAsync(InstalledApp app,CancellationToken ct) =>
+        Task.Run(() => Read(app,ct).Installer ?? throw new InvalidOperationException("This Firefox installation supports release checks only."), ct);
+    public Task<FirefoxReleaseEvidence?> ReadReleaseAsync(InstalledApp app,CancellationToken ct) =>
+        Task.Run(() => Read(app,ct).Release, ct);
+    public static bool IsCandidate(InstalledApp app)=>FirefoxReleaseEvidence.Registration(app) is not null || app.Scope=="machine" && app.IdentityEvidence.Any(x=>x.Kind=="registry"&&Regex.IsMatch(x.Key,@"\AMozilla Firefox [0-9.]+ \(x64 en-US\)\z"));
+    private static (FirefoxInstallationProof? Installer, FirefoxReleaseEvidence? Release) Read(InstalledApp app,CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         var witness=RequireRegistrationWitnesses(app);
@@ -63,16 +69,27 @@ public sealed class FirefoxInstallationReader : IFirefoxInstallationReader
             custom.Add(name+":"+Hash(bootstrap));custom.Add(cfg+":"+Hash(text));
         }
         RequireNoPolicies(root);
+        if (witness.Key == FirefoxReleaseEvidence.Key)
+        {
+            // A signed standard installation and both release-channel files
+            // are enough to compare. No installer settings or user profile access.
+            if (custom.Count != 0) throw new InvalidOperationException("Custom channel configuration.");
+            ct.ThrowIfCancellationRequested();
+            return (null, new(UpdatePlanningRequest.Fingerprint(app), exeHash));
+        }
         var locale=ReadLocale(ancestry);
         var agent=ReadAgent(root,ancestry);
         var pins=FirefoxPinEvidence.Read();
         var proof=new FirefoxInstallationProof(UpdatePlanningRequest.Fingerprint(app with{FirefoxInstallation=null}),root,JournalFileAccess.DirectoryIdentity(ancestry),JournalFileAccess.Identity(executable.SafeFileHandle),exeHash,app.InstalledVersion!,"x64",locale,
             Hash(channel),Hash(mar),FirefoxVendorPolicy.Fingerprint(new {Policy="absent-v1",pins,locale,agent.Id,agent.Choice}),agent.Id,agent.Choice,agent.TaskHash,FirefoxVendorPolicy.Fingerprint(custom)) { LauncherTelemetry=ReadLauncherTelemetry(root) };
         if(!proof.Binds(app))throw new InvalidOperationException("Firefox physical evidence is incomplete.");
-        ct.ThrowIfCancellationRequested();return proof;
+        ct.ThrowIfCancellationRequested();return (proof, null);
     }
     internal static InstalledIdentityEvidence RequireRegistrationWitnesses(InstalledApp app)
     {
+        if (FirefoxReleaseEvidence.HasKey(app))
+            return FirefoxReleaseEvidence.Registration(app)
+                ?? throw new InvalidOperationException("Firefox registration witnesses disagree.");
         if(!IsCandidate(app)||app.ConflictingVersions||app.IdentityEvidenceIncomplete||app.HasConflictingKnownChannels||app.Channel is not (null or "")||app.Architecture is not (null or "x64"))throw new InvalidOperationException("Firefox release installation is unresolved.");
         var witnesses=app.IdentityEvidence.Where(x=>x.Kind=="registry").ToArray();
         if(witnesses.Length!=1||witnesses[0] is not {Scope:"machine",View:"64"} witness||witness.Version!=app.InstalledVersion||witness.Key!=$"Mozilla Firefox {app.InstalledVersion} (x64 en-US)")throw new InvalidOperationException("Firefox registration is ambiguous.");
@@ -220,7 +237,12 @@ public sealed class FirefoxEnrichedInventory(IInventoryReader inner,IFirefoxInst
         foreach(var app in snapshot.Apps)
         {
             if(!FirefoxInstallationReader.IsCandidate(app)){apps.Add(app);continue;}
-            try{apps.Add(app with{FirefoxInstallation=await reader.ReadAsync(app,ct)});}
+            try
+            {
+                apps.Add(FirefoxReleaseEvidence.HasKey(app)
+                    ? app with { FirefoxRelease = await reader.ReadReleaseAsync(app,ct), FirefoxInstallation = null }
+                    : app with { FirefoxInstallation = await reader.ReadAsync(app,ct) });
+            }
             catch(OperationCanceledException){throw;}
             catch(Exception error)when(error is IOException or InvalidOperationException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or System.Security.SecurityException or System.Security.Cryptography.CryptographicException or COMException or XmlException){apps.Add(app);}
         }

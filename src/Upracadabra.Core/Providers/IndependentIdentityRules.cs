@@ -13,6 +13,14 @@ public static class IndependentIdentityRules
     {
         if (app.IdentityEvidenceIncomplete || app.IdentityEvidence.Count > 32 || app.IdentityEvidence.Any(x => !x.IsBounded)
             || app.ObservedChannels.Concat(app.Channel is null ? [] : new[] { app.Channel }).Distinct(StringComparer.Ordinal).Count() > 1) return new(null, true);
+        if (FirefoxReleaseEvidence.HasKey(app) && app.Publisher == "Mozilla")
+        {
+            if (FirefoxReleaseEvidence.Registration(app) is null) return new(null, true);
+            var release = app.FirefoxRelease?.Matches(app) == true;
+            return new(new("Mozilla.Firefox", "stable", release, release
+                ? "Confirmed the signed Firefox executable, version and Release channel."
+                : "Firefox registration found. The installed release channel is unconfirmed."), false);
+        }
         var proofs = app.IdentityEvidence.Select(Match).OfType<IndependentProductProof>().ToArray();
         if (proofs.Length == 0) return new(DesktopProductIndex.Identify(app), false);
         // Preserve every witness. Conflicting raw versions/copies/products never pick a winner.

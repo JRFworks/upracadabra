@@ -151,6 +151,7 @@ public static class RowPresentation
                 && !AppStatusEvaluator.IsStale(row.Catalog, now) && GetPageUri(row, now) is null);
 
     public static string? PublisherAction(AppRow row, DateTimeOffset now) =>
+        UseFirefoxGuide(row, now) ? "Update guide" :
         GetPageAction(row, now) is { Binding.ProviderId: WindowsPublisherReleases.Id } publisher
             ? publisher.Binding.PackageId == WindowsPublisherReleases.Office ? "Update guide" : "Python site"
         : CurrentDisplay(row, now) is { Binding.ProviderId: DesktopReleases.Id } &&
@@ -181,6 +182,12 @@ public static class RowPresentation
         : UsesPackageUpdateOptions(row, now ?? DateTimeOffset.UtcNow)
             ? $"Update options: open the publisher's package page in your browser for {row.Installed.Name}; a catalog package is not confirmation of delivery through your update channel"
             : $"Download: open the verified official release page in your browser for {row.Installed.Name}";
+    private static bool UseFirefoxGuide(AppRow row, DateTimeOffset now) =>
+        !row.IsStale && !row.Catalog.IdentityConflict && !CanReviewHere(row, now)
+        && row.Installed.FirefoxRelease?.Matches(row.Installed) == true
+        && row.Catalog.Observations.Any(x => x.Binding.ProviderId == MozillaReleaseProvider.Id
+            && x.Binding is { PackageId: "firefox-stable", ComparisonSupported: true }
+            && x.Binding.Binds(row.Installed) && x.IsFresh(now) && x.Relation == VersionRelation.Greater);
     public static bool HasPageAction(AppRow row, DateTimeOffset now) => OpensStore(row, now) || UsesCreativeCloud(row, now) || GetPageUri(row, now) is not null;
     public static Uri? GetPageUri(AppRow row, DateTimeOffset now)
     {
@@ -188,6 +195,7 @@ public static class RowPresentation
         if (store == StoreCheckOutcome.Current) return null;
         if (store == StoreCheckOutcome.UpdateAvailable) return StorePreferencePolicy.StorePage(row.Catalog.Store);
         if (UseWslGuide(row, now)) return WslGuide;
+        if (UseFirefoxGuide(row, now)) return FirefoxReleaseEvidence.Guide;
         var action = GetPageAction(row, now);
         if (action is not null) return action.Page;
         // Legacy snapshots have no provider observations; use the same visible action gate.

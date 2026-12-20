@@ -70,7 +70,7 @@ public static class FirefoxVendorPolicy
         + (p.RegisterDefaultAgent == 1 ? "Your enabled default browser agent is preserved; its existing task is re-registered and its daily trigger time resets." : "Your default browser agent opt-out is preserved.");
     public static FirefoxVendorTarget? Select(InstalledApp app, CatalogResult native, IEnumerable<ReleaseObservation> observations, DateTimeOffset now)
     {
-        if (app.FirefoxInstallation is not { } proof || !proof.Binds(app) || proof.LauncherTelemetry?.IsBounded != true || native.IdentityConflict) return null;
+        if (FirefoxReleaseEvidence.HasKey(app) || app.FirefoxInstallation is not { } proof || !proof.Binds(app) || proof.LauncherTelemetry?.IsBounded != true || native.IdentityConflict) return null;
         var official = observations.Where(x => x.Binding.ProviderId == "mozilla" && x.Binding.SourceId == "product-details.mozilla.org"
             && x.Binding.PackageId == "firefox-stable" && x.Binding.ReleaseChannel == "stable" && x.Binding.Binds(app)
             && x.MetadataUri?.AbsoluteUri == FirefoxVendorMetadata.VersionsUrl && x.IsFresh(now) && ValidVersion(x.Version)).ToArray();
