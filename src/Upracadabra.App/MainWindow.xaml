@@ -123,6 +123,10 @@
         <Setter TargetName="Count" Property="Background" Value="{DynamicResource Gold}"/>
         <Setter TargetName="CountText" Property="Foreground" Value="{DynamicResource OnAccent}"/>
        </Trigger>
+       <!-- Retain the tab widths, but keep the last snapshot's counts out of the live scan. -->
+       <DataTrigger Binding="{Binding RefreshOperationActive}" Value="True">
+        <Setter TargetName="Count" Property="Visibility" Value="Hidden"/>
+       </DataTrigger>
        <MultiTrigger>
         <MultiTrigger.Conditions><Condition Property="IsKeyboardFocused" Value="True"/><Condition Property="local:FocusCue.KeyboardMode" Value="True"/></MultiTrigger.Conditions>
         <Setter TargetName="Tab" Property="BorderBrush" Value="{DynamicResource Gold}"/>

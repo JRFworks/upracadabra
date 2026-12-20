@@ -361,12 +361,40 @@ public sealed class StorePendingTests
         else Assert.DoesNotContain(runner.Requests, r => r.Identity == "9P1J8S7CCWWT");
     }
 
+    private const string BulkTitle = "Store-managed updates available for bulk installation";
+    private const string BulkText = "These Store app updates can be installed together in a single operation.";
+    private const string SingleTitle = "Store-managed update available";
+    private const string SingleText = "This Store app update can be installed immediately.";
+    private static string SingleHeading(string output)
+        => output.Replace(BulkTitle, SingleTitle).Replace(BulkText, SingleText);
+    private static string OneRow(string output)
+        => string.Join("\n", output.Split('\n').Where(x => !x.Contains("XBOX")))
+            .Replace("2 found", "1 found").Replace("the 2 Store", "the 1 Store");
+
     [Fact]
-    public async Task OneClipchampOfferIsVisibleEvenWhenBothIndividualCommandsSayCurrent()
+    public void SingleHeadingRequiresOneCompleteRecordAndBothMatchingLines()
+    {
+        var list = Fixture("list");
+        var row = OneRow(list);
+        var single = SingleHeading(row);
+        var sample = new StoreCliResult(0, single) { InputClosed = true };
+        Assert.Contains(SingleTitle, single);
+        Assert.Contains(SingleText, single);
+        Assert.Equal("Microsoft Store", Assert.Single(StoreCliProtocol.ParsePending(sample)!).Name);
+        foreach (var invalid in new[] { SingleHeading(list), row.Replace(BulkTitle, SingleTitle),
+            row.Replace(BulkText, SingleText), single.Replace("1 found", "2 found"),
+            single.Replace("the 1 Store", "the 2 Store"), single.Replace("immediately.", "later.") })
+            Assert.Null(StoreCliProtocol.ParsePending(sample with { Output = invalid }));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OneClipchampOfferIsVisibleEvenWhenBothIndividualCommandsSayCurrent(bool singleHeading)
     {
         var runner = new Runner { Name = ClipName };
-        runner.List = string.Join("\n", runner.List.Split('\n').Where(x => !x.Contains("XBOX")))
-            .Replace("2 found", "1 found").Replace("the 2 Store", "the 1 Store").Replace("Microsoft Store", ClipName);
+        var singleOffer = OneRow(runner.List).Replace("Microsoft Store", ClipName);
+        runner.List = singleHeading ? SingleHeading(singleOffer) : singleOffer;
         var provider = new StoreUpdateProvider(runner, new Reader { Publisher = "Microsoft Corp." });
         var app = Package(Clipchamp, ClipName);
         var assessment = await provider.CheckAsync(app, default);

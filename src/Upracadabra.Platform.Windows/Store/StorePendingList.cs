@@ -58,9 +58,14 @@ public static partial class StoreCliProtocol
             physicalLines = 1;
         }
         int count = records.Count;
+        // The CLI changes both lines for a one-row list. Keep the original
+        // bulk wording for older clients and never accept a mixed response.
+        bool single = count == 1 && lines[2] == "Store-managed update available"
+            && lines[3] == "This Store app update can be installed immediately.";
+        bool bulk = lines[2] == "Store-managed updates available for bulk installation"
+            && lines[3] == "These Store app updates can be installed together in a single operation.";
         if (!Regex.IsMatch(lines[1], $@"\A─+ Updates available \({count} found\) ─+\z")
-            || lines[2] != "Store-managed updates available for bulk installation"
-            || lines[3] != "These Store app updates can be installed together in a single operation."
+            || !(single || bulk)
             || !Regex.IsMatch(lines[4], @"\A┌─+(┬─+){3}┐\z")
             || !Cells(lines[5]).SequenceEqual(["Name", "Publisher", "Version", "Date"])
             || !Regex.IsMatch(lines[6], @"\A├─+(┼─+){3}┤\z")
