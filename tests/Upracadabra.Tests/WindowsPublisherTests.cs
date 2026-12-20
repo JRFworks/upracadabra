@@ -107,6 +107,13 @@ public sealed class WindowsPublisherTests
         Assert.Equal(2, vm.TotalCount);
         Assert.Empty(vm.AutomaticUpdateQueue);
         Assert.Equal(2, Assert.Single(vm.DetectedUpdates).OfficeProducts.Count);
+        Assert.Single(vm.PreviewDesktopOffers(rows));
+        Assert.Empty(vm.PreviewDesktopOffers(rows.Select(row => row with { IsStale = true }).ToArray()));
+        Assert.Empty(vm.PreviewDesktopOffers(rows.Select(row => row with {
+            Catalog = row.Catalog with { IdentityConflict = true }
+        }).ToArray()));
+        Assert.Equal(2, vm.TotalCount);
+        Assert.Single(vm.DetectedUpdates);
         vm.SearchText = "Visio";
         Assert.Single(vm.VisibleApps);
         Assert.Equal(WindowsPublisherReleases.OfficeGuide,

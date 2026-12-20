@@ -20,7 +20,9 @@ Select **Check now**. The **Updates** tab lists available updates. Use **All app
 
 The batch button counts only updates that can run together. Store and publisher actions stay separate. If WinGet cannot confirm the installer during the scan, you can still review the update individually.
 
-**Scan details** shows how long each step took. Store checks run alongside other sources. **Store wait** shows only the extra time spent waiting for Store results.
+Store checks run alongside other sources. If the Store takes longer, the scan can show up to three early desktop results. You can start updates once the scan finishes.
+
+**Scan details** shows how long each step took. **Store wait** measures the extra time spent waiting for Store results. Individual checks can find updates missing from the Store list. The total includes those extra matches.
 
 ## Confirm an update
 

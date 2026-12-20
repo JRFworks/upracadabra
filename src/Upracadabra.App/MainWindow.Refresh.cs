@@ -50,7 +50,8 @@ public partial class MainWindow
     refreshContent=new(viewModel.CancelRefresh,()=>viewModel.CurrentTally);ParentSurface.IsEnabled=false;ModalPresenter.Content=refreshContent;ModalLayer.Visibility=Visibility.Visible;
     var owned=refreshContent;_=Dispatcher.BeginInvoke(()=>{if(ReferenceEquals(refreshContent,owned)&&ReferenceEquals(ModalPresenter.Content,owned)&&!headerClosing){FocusCue.SetKeyboardMode(this,true);owned.CancelButton.Focus();}},System.Windows.Threading.DispatcherPriority.Input);
    }
-   refreshContent?.Update(viewModel.RefreshPhaseMessage,viewModel.CanCancelRefresh,CanAnimate&&!viewModel.NativeReadsPaused);
+   refreshContent?.Update(viewModel.RefreshPhaseMessage,viewModel.CanCancelRefresh,CanAnimate&&!viewModel.NativeReadsPaused,
+    viewModel.DesktopPreview);
    StopRefreshRotation();return;
   }
   var ended=refreshContent;refreshContent=null;ended?.Stop();

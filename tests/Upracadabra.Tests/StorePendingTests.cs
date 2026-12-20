@@ -27,8 +27,9 @@ public sealed class StorePendingTests
         public bool Current = true;
         public string? Publisher = "Microsoft Corporation";
         public Task<StoreInstalledIdentity?> ReadAsync(InstalledApp app, CancellationToken ct)
-            => Task.FromResult<StoreInstalledIdentity?>(new(StoreIdentityKind.MsixFamily, app.PackageFamilyName!,
-                FullName(app.PackageFamilyName!), "1.0.0.0", "user", "x64", app.Name, StorePublisher: Publisher));
+            => Task.FromResult<StoreInstalledIdentity?>(app.PackageFamilyName is { } family
+                ? new(StoreIdentityKind.MsixFamily, family, FullName(family), "1.0.0.0", "user", "x64", app.Name, StorePublisher: Publisher)
+                : null);
         public Func<InstalledApp, CancellationToken, Task<bool>>? OnRead;
         public Task<bool> IsCurrentAsync(InstalledApp app, StoreInstalledIdentity identity, CancellationToken ct)
             => OnRead?.Invoke(app, ct) ?? Task.FromResult(Current);
@@ -118,6 +119,68 @@ public sealed class StorePendingTests
         Assert.Equal(2, scan.Rows.Count);
         Assert.Equal(new StoreListSummary(2, 1), scan.StoreList);
         Assert.All(scan.Rows, r => Assert.True(RowPresentation.OpensStore(r, DateTimeOffset.UtcNow)));
+        var vm = new MainWindowViewModel(coordinator);
+        vm.SetSnapshot(scan);
+        Assert.Contains("2 Store updates confirmed · matched 1 of 2 listed, 1 found individually", vm.StoreLimits);
+        vm.SetSnapshot(scan with { StoreList = new(1, 1) });
+        Assert.Contains("2 Store updates confirmed · 1 listed, 1 found individually", vm.StoreLimits);
+        var withdrawn = StoreScanValidation.WithdrawOffers(scan, DateTimeOffset.UtcNow);
+        vm.SetSnapshot(withdrawn);
+        Assert.Contains("0 Store updates confirmed · matched 0 of 2 listed", vm.StoreLimits);
+        Assert.DoesNotContain("found individually", vm.StoreLimits);
+    }
+
+    private sealed class NewerCatalog : ICatalogResolver
+    {
+        public Task<CatalogResult> ResolveAsync(InstalledApp app, CancellationToken token)
+        {
+            var release = new ReleaseMetadata(ManifestResolver.PublicSourceId, "Example.Tool", "2.0", "", "x64", "msi", null)
+                { Scope = "user", IsApplicable = true };
+            return Task.FromResult(new CatalogResult(MatchConfidence.High, CheckOutcome.Success, release,
+                VersionRelation.Greater, DateTimeOffset.UtcNow, "Fixture") { InstalledCopy = NativeScanFixture.Copy(app, release) });
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task EarlyDesktopResultsNeverPublishAnActionOrIncludeUnfinishedStoreChecks(bool cancel)
+    {
+        var app = new InstalledApp("Example.Tool", "Example tool", "Publisher", "1.0", "x64", "user", "", ["fixture"])
+            { ProductCode = "Example.Tool", InstallerType = "msi" };
+        var control = new ControlledRunner(new Runner());
+        var coordinator = new RefreshCoordinator(new Inventory(app, Package(StorePrecedenceTests.Family, "Microsoft Store")),
+            new StoreSupplementingResolver(new NewerCatalog(), new StoreUpdateProvider(control, new Reader())));
+        var vm = new MainWindowViewModel(coordinator);
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        vm.PropertyChanged += (_, change) =>
+        {
+            if (change.PropertyName == nameof(vm.DesktopPreview)) ready.TrySetResult();
+        };
+        var scan = vm.RefreshAsync();
+        try
+        {
+            await Task.WhenAll(ready.Task, control.Requested.Task).WaitAsync(TimeSpan.FromSeconds(6));
+            Assert.Equal(new DesktopPreviewItem("Example tool", "2.0"), Assert.Single(vm.DesktopPreview));
+            Assert.Null(coordinator.CommittedSnapshot);
+            Assert.Empty(vm.VisibleApps);
+            Assert.Empty(vm.AutomaticUpdateQueue);
+            Assert.False(vm.AreUpdateActionsEnabled);
+            if (cancel) vm.CancelRefresh();
+        }
+        finally { control.Release.TrySetResult(); }
+        await scan.WaitAsync(TimeSpan.FromSeconds(6));
+        Assert.Empty(vm.DesktopPreview);
+        if (cancel)
+        {
+            Assert.Null(coordinator.CommittedSnapshot);
+            Assert.Empty(vm.VisibleApps);
+        }
+        else
+        {
+            Assert.NotNull(coordinator.CommittedSnapshot);
+            Assert.Contains(vm.VisibleApps, r => r.Installed.Name == app.Name);
+        }
     }
 
     [Fact]

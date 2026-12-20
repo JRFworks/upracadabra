@@ -95,8 +95,9 @@ public sealed class RefreshCoordinator(IInventoryReader inventory, ICatalogResol
 
     // UI callers retain coordinator state until their noncancellable publication phase starts.
     // Standalone refresh keeps its existing immediate-commit contract.
-    public Task<AppSnapshot> PrepareRefreshAsync(CancellationToken cancellationToken, IProgress<RefreshPhase>? progress = null)
-        => RefreshAsync(cancellationToken,progress,deferPublication:true);
+    public Task<AppSnapshot> PrepareRefreshAsync(CancellationToken cancellationToken, IProgress<RefreshPhase>? progress = null,
+        IProgress<IReadOnlyList<AppRow>>? desktopPreview = null)
+        => RefreshAsync(cancellationToken,progress,deferPublication:true,desktopPreview);
     public void PublishPreparedSnapshot(AppSnapshot snapshot)
     {
         lock(gate)
@@ -108,7 +109,8 @@ public sealed class RefreshCoordinator(IInventoryReader inventory, ICatalogResol
             CommittedSnapshot=snapshot;
         }
     }
-    private Task<AppSnapshot> RefreshAsync(CancellationToken cancellationToken, IProgress<RefreshPhase>? progress, bool deferPublication)
+    private Task<AppSnapshot> RefreshAsync(CancellationToken cancellationToken, IProgress<RefreshPhase>? progress,
+        bool deferPublication, IProgress<IReadOnlyList<AppRow>>? desktopPreview = null)
     {
         CancellationTokenSource run; long id; AppSnapshot? previous;
         lock (gate)
@@ -116,10 +118,12 @@ public sealed class RefreshCoordinator(IInventoryReader inventory, ICatalogResol
             active?.Cancel(); preparedPublication=null; tally=null; storeTally=null; run = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             active = run; id = ++generation; previous = CommittedSnapshot;
         }
-        return Task.Run(async () => { try { return await RunAsync(id, run, previous, progress, deferPublication, cancellationToken); } finally { lock (gate) { if (ReferenceEquals(active, run)) active = null; } run.Dispose(); } }, CancellationToken.None);
+        return Task.Run(async () => { try { return await RunAsync(id, run, previous, progress, deferPublication, cancellationToken, desktopPreview); } finally { lock (gate) { if (ReferenceEquals(active, run)) active = null; } run.Dispose(); } }, CancellationToken.None);
     }
 
-    private async Task<AppSnapshot> RunAsync(long id, CancellationTokenSource run, AppSnapshot? previous, IProgress<RefreshPhase>? progress, bool deferPublication, CancellationToken callerCancellation)
+    private async Task<AppSnapshot> RunAsync(long id, CancellationTokenSource run, AppSnapshot? previous,
+        IProgress<RefreshPhase>? progress, bool deferPublication, CancellationToken callerCancellation,
+        IProgress<IReadOnlyList<AppRow>>? desktopPreview)
     {
         using var total = new CancellationTokenSource(settings.TotalBudget ?? TimeSpan.FromSeconds(120), clock);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(run.Token, total.Token);
@@ -251,7 +255,23 @@ public sealed class RefreshCoordinator(IInventoryReader inventory, ICatalogResol
             if (storeWork is not null)
             {
                 storeWaitStart = watch.Elapsed;
-                if (!storeWork.IsCompleted) progress?.Report(RefreshPhase.PackagedStore);
+                if (!storeWork.IsCompleted)
+                {
+                    progress?.Report(RefreshPhase.PackagedStore);
+                    // Only completed desktop comparisons from this run. Packaged rows can
+                    // still change under Store precedence. Publication remains atomic.
+                    if (desktopPreview is not null && found.Complete && !token.IsCancellationRequested)
+                    {
+                        var offers = rows.Values.Where(row => !row.IsStale && row.Status == AppStatus.UpdateAvailable
+                            && row.Installed.PackageFamilyName is null && row.Installed.InstallerType != "msix"
+                            && row.Catalog.Store is null && !row.Catalog.IdentityConflict && !row.Installed.ConflictingVersions
+                            && !row.Installed.IdentityEvidenceIncomplete && !row.Installed.HasConflictingKnownChannels
+                            && !DesktopStorePolicy.IsEligible(row.Installed))
+                            .OrderBy(r => r.Installed.Name, StringComparer.CurrentCultureIgnoreCase)
+                            .ThenBy(r => InstalledInstanceKey.For(r.Installed), StringComparer.Ordinal).ToArray();
+                        if (offers.Length > 0) desktopPreview.Report(Array.AsReadOnly(offers));
+                    }
+                }
                 try { await storeWork.WaitAsync(token); }
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
                 catch (Exception) { warnings.Add("Microsoft Store checking was interrupted. Completed checks were retained."); }

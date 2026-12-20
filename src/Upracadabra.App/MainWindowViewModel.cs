@@ -11,6 +11,7 @@ using Upracadabra.Core.Store;
 namespace Upracadabra.App;
 
 public enum AppSortColumn { Name, Publisher, Status, InstalledVersion, AvailableVersion }
+internal sealed record DesktopPreviewItem(string Name, string Version);
 public sealed class MainWindowViewModel(RefreshCoordinator coordinator, SnapshotCache? cache = null, TimeProvider? timeProvider = null, IDependencyReconciliation? dependency = null, Func<TimeSpan,CancellationToken,Task>? reconciliationDelay = null, IDesktopStoreChecks? desktopStore = null,
     IUpdateAttemptJournal? attempts = null) : INotifyPropertyChanged
 {
@@ -174,6 +175,8 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
         _ => null
     };
     public ScanTally? DesktopTally => desktopStore?.Tally;
+    // Display-only text. No interim row enters the grid, cache or update queue.
+    internal IReadOnlyList<DesktopPreviewItem> DesktopPreview { get; private set; } = [];
     public async Task SaveOptionsAsync(ScanOptions options)
     {
         if (dependencyClosed || RefreshOperationActive || !AreUpdateActionsEnabled) return;
@@ -213,9 +216,20 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
             var lines = new List<string>();
             if (Options.CheckStore && snapshot.StoreList is { } list)
             {
-                if (list.Listed is null) lines.Add("Couldn’t cross-check the Store update list.");
-                else if (list.Listed > list.Matched) lines.Add($"Store listed {list.Listed} pending. Matched {list.Matched} to installed apps.");
-                else lines.Add($"Store update list checked · {list.Listed} pending");
+                var now = clock.GetUtcNow();
+                var verified = snapshot.Rows.Where(r => StoreScanValidation.IsPackagedOffer(r)
+                    && StorePreferencePolicy.GetOpinion(r, now) == StoreCheckOutcome.UpdateAvailable).ToArray();
+                int listed = verified.Count(r => r.Catalog.Store!.FromPendingList);
+                int individual = verified.Length - listed;
+                string? origin = list.Listed switch
+                {
+                    null => "list unavailable",
+                    int count when count > listed => $"matched {listed} of {count} listed",
+                    _ => individual > 0 ? $"{listed} listed" : null
+                };
+                if (individual > 0) origin += $", {individual} found individually";
+                var message = $"{verified.Length} Store {(verified.Length == 1 ? "update" : "updates")} confirmed";
+                lines.Add(origin is null ? message : message + " · " + origin);
             }
             if (skipped > 0) lines.Add($"Skipped {skipped} desktop {(skipped == 1 ? "app" : "apps")}. Microsoft Store needs approval.");
             if (unavailable > 0) lines.Add($"{unavailable} Store {(unavailable == 1 ? "check" : "checks")} unavailable.");
@@ -361,11 +375,10 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
         catch (Exception) { previousAttempts = new(UpdateJournalState.Unavailable, [], "Update history unavailable."); }
     }
 
-    public void SetSnapshot(AppSnapshot value)
+    private AppRow[] PrepareDisplayRows(IReadOnlyList<AppRow> source, DateTimeOffset now)
     {
-        var now = clock.GetUtcNow();
         var uptime = TimeSpan.FromMilliseconds(Environment.TickCount64);
-        var rows = value.Rows.Select(ProtectCompletedRow).Select(ProtectActivatedRow)
+        var rows = source.Select(ProtectCompletedRow).Select(ProtectActivatedRow)
             .Select(row => row with { FollowUp = InstallFollowUp.For(row, previousAttempts, now, uptime),
                 SharedRuntimeReason = null, SharedOfficeUpdate = false, OfficeProducts = [], InstallationLabel = null, Related = [], Catalog = row.Catalog with {
                 Link = OfficialPagePolicy.Sanitize(row), ProductPage = ProductPagePolicy.Sanitize(row,now),
@@ -385,6 +398,26 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
         }
         GroupFrameworkOffers(rows, now);
         GroupOfficeOffers(rows, now);
+        return rows;
+    }
+
+    internal IReadOnlyList<DesktopPreviewItem> PreviewDesktopOffers(IReadOnlyList<AppRow> offers)
+    {
+        var now = clock.GetUtcNow();
+        var rows = PrepareDisplayRows(offers, now);
+        RowPresentation.LabelCopies(rows);
+        return rows.Where(row => row.FollowUp == PreviousUpdate.None && !row.IsStale && !row.Catalog.IdentityConflict
+                && IsListedUpdate(row) && RowPresentation.HasNewerObservation(row, now))
+            .Select(row => new DesktopPreviewItem(RowPresentation.Title(row, now), RowPresentation.AvailableVersion(row, now)))
+            .Where(item => !string.IsNullOrWhiteSpace(item.Name) && !item.Name.Any(char.IsControl)
+                && item.Version.Length is > 0 and <= 48 && item.Version.Any(char.IsDigit) && !item.Version.Any(char.IsControl))
+            .ToArray();
+    }
+
+    public void SetSnapshot(AppSnapshot value)
+    {
+        var now = clock.GetUtcNow();
+        var rows = PrepareDisplayRows(value.Rows, now);
         overview = ProjectInventory(rows, showSeparateRecords ? [] : value.InventoryLinks, now);
         snapshot = value with { Rows = rows };
         storeWarning = RefreshCoordinator.StoreWarning(rows);
@@ -869,7 +902,15 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
                 RefreshMessage=phase switch{RefreshPhase.Inventory=>"Reading installed applications...",RefreshPhase.CatalogSource=>"Refreshing public catalog metadata...",RefreshPhase.PackagedStore=>"Checking Microsoft Store updates...",RefreshPhase.RecheckingStore=>"Confirming installed Store versions…",RefreshPhase.DesktopStore=>"Checking desktop apps with Microsoft Store...",_=>"Comparing installed and available versions..."};
                 SetRefreshPhase(RefreshMessage);Changed(nameof(RefreshMessage));
             });
-            var fresh=await coordinator.PrepareRefreshAsync(token,progress);
+            if (attempts is not null && previousAttempts is null && Options.CheckStore) await ReadAttemptsAsync(token);
+            var preview = new Progress<IReadOnlyList<AppRow>>(offers =>
+            {
+                if (!IsRefreshing || generation != refreshGeneration || token.IsCancellationRequested
+                    || refreshPublishing || dependencyClosed || !Options.CheckStore) return;
+                DesktopPreview = PreviewDesktopOffers(offers);
+                Changed(nameof(DesktopPreview));
+            });
+            var fresh=await coordinator.PrepareRefreshAsync(token,progress,preview);
             await ReadAttemptsAsync(token);
             token.ThrowIfCancellationRequested();if(dependencyClosed||generation!=refreshGeneration)return;
             // Saving and publication form the noncancellable commit. Late cancellation cannot
@@ -888,6 +929,7 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
         catch(Exception error){RefreshMessage=$"Refresh could not finish (0x{error.HResult:X8}). Previous results retained.";}
         finally
         {
+            DesktopPreview = [];
             IsRefreshing=false;
             if(!dependencyClosed&&generation==refreshGeneration)
             {
@@ -905,7 +947,7 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
         if(refreshPublishing)return;
         completionRefreshCancelled=true;activationRefreshQueued=false;activationAutoRefreshSuppressed=true;
         if(refreshCancellation is not {} cancellation||cancellation.IsCancellationRequested)return;
-        cancellation.Cancel();SetRefreshPhase("Cancelling refresh...");Changed(nameof(CanCancelRefresh));
+        cancellation.Cancel();DesktopPreview = [];SetRefreshPhase("Cancelling refresh...");Changed(nameof(CanCancelRefresh));
     }
     private void Changed([CallerMemberName] string? property = null)
     {if(property is nameof(VisibleApps) or nameof(SearchText) or nameof(UpdatesOnly))visibleProjection=null;PropertyChanged?.Invoke(this,new(property));}
