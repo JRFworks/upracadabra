@@ -64,6 +64,55 @@ public class UpdateFlowCardTests
     });
 
     [Fact]
+    public void ApprovalAndSlowInstallerGuidanceAreDifferentAndNeverRepeatWithoutProgress() => Sta(() =>
+    {
+        var row = BatchElevationTests.Review().Row;
+        var panel = new UpdateProgressContent(() => { }, () => { });
+        var hints = 0;
+        panel.PromptHint = () => hints++;
+        try
+        {
+            void Report(AppUpdatePhase phase, double? percent = null, bool stopping = false) =>
+                panel.Update(row, 1, 1, new(phase, percent), stopping, true, false);
+            Report(AppUpdatePhase.ApprovalRequested);
+            Assert.Equal("Windows approval requested", panel.Status.Text);
+            Assert.Contains("Choose No", panel.Guidance.Text);
+            panel.CheckWait(TimeSpan.FromMinutes(1));
+            Assert.Equal(0, hints);
+            Report(AppUpdatePhase.Downloading, 90);
+            panel.CheckWait(TimeSpan.FromSeconds(25));
+            Assert.Equal(0, hints);
+            Report(AppUpdatePhase.Downloading, 100);
+            Assert.Contains("Download complete", panel.Status.Text);
+            Assert.Empty(panel.Percent.Text);
+            Assert.True(panel.Progress.IsIndeterminate);
+            panel.CheckWait(TimeSpan.FromSeconds(7));
+            Assert.Equal(0, hints);
+            panel.Hidden = true;
+            panel.CheckWait(TimeSpan.FromSeconds(8));
+            Assert.Contains("Alt+Tab", panel.Guidance.Text);
+            Report(AppUpdatePhase.Downloading, 100);
+            panel.CheckWait(TimeSpan.FromSeconds(15));
+            Assert.Equal(1, hints);
+            Assert.True(panel.ShowingHint);
+            Report(AppUpdatePhase.Installing, 25);
+            Assert.False(panel.ShowingHint);
+            Assert.Equal("25%", panel.Percent.Text);
+            Assert.DoesNotContain("requested", panel.Status.Text);
+            panel.CheckWait(TimeSpan.FromSeconds(8));
+            Assert.Equal(2, hints);
+            Report(AppUpdatePhase.Installing, 25, stopping: true);
+            panel.CheckWait(TimeSpan.FromSeconds(25));
+            Assert.False(panel.ShowingHint);
+            Report(AppUpdatePhase.PostInstall);
+            panel.CheckWait(TimeSpan.FromSeconds(25));
+            Assert.Equal(2, hints);
+            Assert.Contains("Checking", panel.Status.Text);
+        }
+        finally { panel.Finish(); }
+    });
+
+    [Fact]
     public void SingleInstallCannotBeInterruptedAndLateReportsCannotOverwriteVerification() => Sta(() =>
     {
         var row = BatchElevationTests.Review("Fixture.A").Row;

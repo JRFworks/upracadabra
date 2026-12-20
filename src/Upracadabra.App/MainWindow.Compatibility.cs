@@ -44,7 +44,8 @@ public partial class MainWindow
     {
         inlineMessageTimer.Stop();inlineUpdateProgress=progress;AppUpdateBanner.Visibility=Visibility.Visible;BatchResultsButton.Visibility=Visibility.Collapsed;
         CancelAppUpdateButton.Content="Cancel";CancelAppUpdateButton.Visibility=Visibility.Visible;CancelAppUpdateButton.IsEnabled=appUpdateCancellation?.IsCancellationRequested!=true&&(batchUpdateActive||progress.CanCancel);
-        var phase=progress.Phase switch{AppUpdatePhase.Preparing=>"Getting ready...",AppUpdatePhase.Downloading=>"Downloading",AppUpdatePhase.Installing=>"Installing",AppUpdatePhase.PostInstall=>"Checking the update...",_=>"Updating"};
+        var phase=UpdateProgressContent.PhaseLabel(progress);
+        if (progress is { Phase: AppUpdatePhase.Downloading, Percent: 100 }) progress = progress with { Percent = null };
         AppUpdateMessage.Text=(total>1?$"{position}/{total} · ":"")+name+": "+phase+(progress.Percent is { } percent?$" {percent:0}%":"");
         if(appUpdateCancellation?.IsCancellationRequested==true)AppUpdateMessage.Text=batchUpdateActive&&!progress.CanCancel?"Cancelling after current installation completes...":"Cancelling...";
         AppUpdateProgressBar.Visibility=Visibility.Visible;SetInlineProgress(progress.Percent);

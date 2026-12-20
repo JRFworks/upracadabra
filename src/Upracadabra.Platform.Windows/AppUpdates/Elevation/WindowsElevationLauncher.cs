@@ -20,10 +20,10 @@ public sealed class WindowsElevationLauncher
   return info;
  }
 #if !STORE_PACKAGE
- public Task<IElevatedUpdateSession> LaunchAsync(ConfirmedUpdateBatch batch,CancellationToken ct)=>LaunchCoreAsync(batch,ct,false);
+ public Task<IElevatedUpdateSession> LaunchAsync(ConfirmedUpdateBatch batch,IProgress<AppUpdateProgress> progress,CancellationToken ct)=>LaunchCoreAsync(batch,ct,false,progress);
 #endif
  public Task<IElevatedUpdateSession> LaunchDependencyAsync(ConfirmedUpdateBatch batch,CancellationToken ct)=>LaunchCoreAsync(batch,ct,true);
- private async Task<IElevatedUpdateSession> LaunchCoreAsync(ConfirmedUpdateBatch batch,CancellationToken ct,bool dependency)
+ private async Task<IElevatedUpdateSession> LaunchCoreAsync(ConfirmedUpdateBatch batch,CancellationToken ct,bool dependency,IProgress<AppUpdateProgress>? progress=null)
  {
   ct.ThrowIfCancellationRequested();var parent=WindowsProcessIdentity.Capture(Environment.ProcessId);var pipeId=Guid.NewGuid();ProcessStartInfo info;
   try
@@ -46,10 +46,14 @@ public sealed class WindowsElevationLauncher
   try
   {
    // Do not abandon a pending UAC decision: no native operation can start before the later apply message.
+   // Only the parent knows it is requesting Windows approval. The Store
+   // dependency worker never requests it. Installer-owned prompts are separate.
+   if (!dependency) progress?.Report(new(AppUpdatePhase.ApprovalRequested));
    try{child=await Task.Run(()=>Process.Start(info))??throw new ElevationLaunchFailureException("The update helper could not start. No installer started.");}
    catch(Win32Exception error)when(error.NativeErrorCode==1223){throw new ElevationLaunchRefusedException();}
    OwnedWorkerLifetime.Shared.Track(child.WaitForExitAsync(CancellationToken.None));
    ct.ThrowIfCancellationRequested();
+   if (!dependency) progress?.Report(new(AppUpdatePhase.Preparing));
    using var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct);deadline.CancelAfter(TimeSpan.FromSeconds(20));
    var connected=pipe.WaitForConnectionAsync(deadline.Token);var exited=child.WaitForExitAsync(CancellationToken.None);
    if(await Task.WhenAny(connected,exited)==exited&&!pipe.IsConnected)throw ExitFailure(child.ExitCode);

@@ -35,7 +35,7 @@ public sealed class ElevationWire(Stream stream):IAsyncDisposable
    "begin"=>message.Batch is not null&&message.Fingerprint is null&&message.Progress is null&&message.Result is null,
    "ready" or "cancel" or "close" or "closed" or "ping"=>message.Batch is null&&message.Fingerprint is null&&message.Progress is null&&message.Result is null,
    "apply" or "accepted"=>hasFingerprint&&message.Batch is null&&message.Progress is null&&message.Result is null,
-   "progress"=>hasFingerprint&&message.Batch is null&&message.Result is null&&message.Progress is {} p&&Enum.IsDefined(p.Phase)&&(p.Percent is null||double.IsFinite(p.Percent.Value)&&p.Percent>=0&&p.Percent<=100),
+   "progress"=>hasFingerprint&&message.Batch is null&&message.Result is null&&message.Progress is {} p&&Enum.IsDefined(p.Phase)&&p.Phase!=AppUpdatePhase.ApprovalRequested&&(p.Percent is null||double.IsFinite(p.Percent.Value)&&p.Percent>=0&&p.Percent<=100),
    "result"=>hasFingerprint&&message.Result is not null&&message.Batch is null&&message.Progress is null,
    "error"=>message.Result is not null&&message.Batch is null&&message.Fingerprint is null&&message.Progress is null,
    _=>false};

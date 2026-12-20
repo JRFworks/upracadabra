@@ -18,6 +18,12 @@ internal partial class UpdateProgressContent : UserControl
     private AppRow? current;
     private bool moving;
     private bool unknown;
+    private AppUpdateProgress? lastProgress;
+    private TimeSpan changedAt;
+    private bool stopping;
+    private bool showingHint;
+    internal Action? PromptHint { get; set; }
+    internal bool ShowingHint => showingHint;
 
     public double PreferredWidth => 606;
     public double PreferredHeight => double.NaN;
@@ -34,11 +40,53 @@ internal partial class UpdateProgressContent : UserControl
         timer.Start();
     }
 
-    private void Tick() => Elapsed.Text = $"{(int)watch.Elapsed.TotalMinutes}:{watch.Elapsed.Seconds:00} elapsed";
+    private void Tick()
+    {
+        Elapsed.Text = $"{(int)watch.Elapsed.TotalMinutes}:{watch.Elapsed.Seconds:00} elapsed";
+        CheckWait(watch.Elapsed - changedAt);
+    }
+
+    // A pause can be a slow installer. It is never proof a prompt exists.
+    // Use the panel's elapsed timer, including while the panel is hidden.
+    internal void CheckWait(TimeSpan idle)
+    {
+        if (Checking || stopping || showingHint || idle < TimeSpan.FromSeconds(8)
+            || lastProgress is not ({ Phase: AppUpdatePhase.Queued or AppUpdatePhase.Installing }
+                or { Phase: AppUpdatePhase.Downloading, Percent: 100 })) return;
+        showingHint = true;
+        Guide("If a prompt is hidden, check the taskbar or press Alt+Tab to find the installer.");
+        PromptHint?.Invoke();
+    }
+
+    private void Guide(string message)
+    {
+        if (Guidance.Text == message) return;
+        Guidance.Text = message;
+        UIElementAutomationPeer.CreatePeerForElement(Guidance)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+    }
+
+    internal static string PhaseLabel(AppUpdateProgress progress) => progress.Phase switch
+    {
+        AppUpdatePhase.Preparing => "Preparing update…",
+        AppUpdatePhase.ApprovalRequested => "Windows approval requested",
+        AppUpdatePhase.Queued => "Waiting to start…",
+        AppUpdatePhase.Downloading when progress.Percent == 100 => "Download complete. Waiting for the installer…",
+        AppUpdatePhase.Downloading => "Downloading…",
+        AppUpdatePhase.Installing => "Installing…",
+        AppUpdatePhase.PostInstall => "Checking installed version…",
+        _ => "Finishing up…"
+    };
 
     internal void Update(AppRow row, int position, int total, AppUpdateProgress progress, bool cancelRequested, bool canStop, bool motion)
     {
         if (Checking) return;
+        if (!ReferenceEquals(current, row) || lastProgress != progress || stopping != cancelRequested)
+        {
+            changedAt = watch.Elapsed;
+            lastProgress = progress;
+            stopping = cancelRequested;
+            showingHint = false;
+        }
         if (!ReferenceEquals(current, row))
         {
             current = row;
@@ -46,29 +94,24 @@ internal partial class UpdateProgressContent : UserControl
         }
         Heading.Text = total > 1 ? "Updating apps" : "Updating app";
         Item.Text = total > 1 ? $"{position} of {total}" : "";
-        var phase = progress.Phase switch
-        {
-            AppUpdatePhase.Preparing => "Preparing update…",
-            AppUpdatePhase.Queued => "Waiting to start…",
-            AppUpdatePhase.Downloading => "Downloading…",
-            AppUpdatePhase.Installing => "Installing…",
-            AppUpdatePhase.PostInstall => "Checking installed version…",
-            _ => "Finishing up…"
-        };
+        var phase = PhaseLabel(progress);
         Stop.Content = progress.CanCancel ? "Cancel" : "Stop after this app";
         Stop.Visibility = canStop ? Visibility.Visible : Visibility.Collapsed;
         Stop.IsEnabled = canStop && !cancelRequested;
-        Guidance.Text = cancelRequested ? "Wait for the current step to finish."
-            : progress.Phase == AppUpdatePhase.Installing ? "Windows may ask for permission."
-            : "You can hide this window and keep working.";
+        if (!showingHint) Guide(cancelRequested ? "Wait for the current step to finish."
+            : progress.Phase == AppUpdatePhase.ApprovalRequested ? "Review the Windows prompt. Choose No to decline."
+            : progress.Phase == AppUpdatePhase.Installing || progress is { Phase: AppUpdatePhase.Downloading, Percent: 100 }
+                ? "Windows may ask for permission." : "You can hide this window and keep working.");
         var percent = progress.Phase is AppUpdatePhase.Downloading or AppUpdatePhase.Installing
             && progress.Percent is >= 0 and <= 100 ? progress.Percent : null;
+        if (progress is { Phase: AppUpdatePhase.Downloading, Percent: 100 }) percent = null;
         ShowPhase(cancelRequested ? progress.CanCancel ? "Canceling…" : "Stopping after this app…" : phase, percent, motion);
     }
 
     internal void CheckInstallations(bool motion)
     {
         Checking = true;
+        showingHint = false;
         bool batch = Item.Text.Length > 0;
         Heading.Text = batch ? "Checking installed versions" : "Checking installed version";
         if (batch) Card.Content = null;
@@ -108,6 +151,8 @@ internal partial class UpdateProgressContent : UserControl
 
     internal void Finish()
     {
+        PromptHint = null;
+        stopping = true;
         timer.Stop();
         watch.Stop();
         SetMotion(false);

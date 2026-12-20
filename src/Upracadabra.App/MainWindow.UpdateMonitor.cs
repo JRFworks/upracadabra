@@ -14,6 +14,7 @@ public partial class MainWindow
     {
         var monitor = new UpdateProgressContent(StopCurrentStep, HideUpdateProgress);
         activeUpdateProgress = monitor;
+        monitor.PromptHint = () => ShowPromptHint(monitor);
         ReportUpdateProgress(monitor, row, 1, count, new(AppUpdatePhase.Preparing));
         PresentUpdateProgress();
         return monitor;
@@ -30,8 +31,20 @@ public partial class MainWindow
         UpdateProgressBanner(monitor);
     }
 
+    private void ShowPromptHint(UpdateProgressContent monitor)
+    {
+        if (!monitor.Hidden || !monitor.ShowingHint || monitor.Checking || !ReferenceEquals(monitor, activeUpdateProgress)
+            || appUpdateCancellation?.IsCancellationRequested != false) return;
+        const string hint = "Check the taskbar for an installer prompt";
+        if (AppUpdateMessage.Text.StartsWith(hint, StringComparison.Ordinal)) return;
+        AppUpdateMessage.Text = hint + " · " + AppUpdateMessage.Text;
+        System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(AppUpdateMessage)
+            ?.RaiseAutomationEvent(System.Windows.Automation.Peers.AutomationEvents.LiveRegionChanged);
+    }
+
     private void UpdateProgressBanner(UpdateProgressContent monitor)
     {
+        ShowPromptHint(monitor);
         AppUpdateBanner.Visibility = monitor.Hidden ? Visibility.Visible : Visibility.Collapsed;
         BatchResultsButton.Content = "Show progress";
         BatchResultsButton.Visibility = monitor.Hidden ? Visibility.Visible : Visibility.Collapsed;

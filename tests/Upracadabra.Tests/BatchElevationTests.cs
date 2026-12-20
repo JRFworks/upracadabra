@@ -16,7 +16,28 @@ public sealed class BatchElevationTests
   public Task<AppUpdateResult> ApplyAsync(string fingerprint,IProgress<AppUpdateProgress> progress,CancellationToken ct){Calls++;Targets.Add(fingerprint);return Pending?.Task??Task.FromResult(new AppUpdateResult(true,"Verified","Ok"){CompletionEvidence=UpdateCompletionEvidence.NativeOperationCompleted});}
   public ValueTask DisposeAsync(){Closed++;return ValueTask.CompletedTask;}
  }
- private sealed class Sink:IProgress<AppUpdateProgress>{public void Report(AppUpdateProgress value){}}
+ private sealed class Sink:IProgress<AppUpdateProgress>
+ {
+  public List<AppUpdatePhase> Phases {get;}=[];
+  public void Report(AppUpdateProgress value) => Phases.Add(value.Phase);
+ }
+ [Fact]
+ public async Task OnlyTheInitialWindowsRequestReceivesTheApprovalProgressChannel()
+ {
+  var first=Review();
+  var next=Review("Fixture.B");
+  var sink=new Sink();
+  var channel=new Channel();
+  await using var session=new ElevationBatchSession(new([first,next]),(_,progress,ct)=>
+  {
+   progress.Report(new(AppUpdatePhase.ApprovalRequested));
+   return Task.FromResult<IElevatedUpdateSession>(channel);
+  });
+  await session.ApplyAsync(first,sink,default);
+  await session.ApplyAsync(next,sink,default);
+  Assert.Equal(AppUpdatePhase.ApprovalRequested,Assert.Single(sink.Phases));
+  Assert.Equal(2,channel.Calls);
+ }
  [Fact]public void ChangedOrAddedItemCannotBorrowApprovedAuthority()
  {var a=Review();var batch=new ConfirmedUpdateBatch([a]);Assert.Throws<InvalidOperationException>(()=>batch.Claim((a with{Publisher="Other"}).Fingerprint));Assert.Throws<InvalidOperationException>(()=>batch.Claim(Review("Fixture.B").Fingerprint));Assert.Equal(a.Fingerprint,batch.Claim(a.Fingerprint).Fingerprint);}
  [Fact]public void ApprovedItemIsSingleUse()

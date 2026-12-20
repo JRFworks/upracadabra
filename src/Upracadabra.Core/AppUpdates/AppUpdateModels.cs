@@ -31,10 +31,10 @@ public sealed record AppUpdateReview(AppRow Row, string Publisher, IReadOnlyList
         Latest = Row.Catalog.Latest is { } release ? release with { SourceUpdatedAt = null } : null, Row.Catalog.NativeBinding, NativeTargetProof = Row.Catalog.NativeTargetProof?.SemanticFingerprint, Publisher, SourceAgreements, PackageAgreements, SourceConsentRequired, InstallerSignature, SelectionMode, RequiresAdministratorApproval
     }))));
 }
-public enum AppUpdatePhase { Preparing, Queued, Downloading, Installing, PostInstall, Finished }
+public enum AppUpdatePhase { Preparing, Queued, Downloading, Installing, PostInstall, Finished, ApprovalRequested }
 public sealed record AppUpdateProgress(AppUpdatePhase Phase, double? Percent = null)
 {
-    public bool CanCancel => Phase is AppUpdatePhase.Preparing or AppUpdatePhase.Queued or AppUpdatePhase.Downloading;
+    public bool CanCancel => Phase is AppUpdatePhase.Preparing or AppUpdatePhase.Queued or AppUpdatePhase.Downloading or AppUpdatePhase.ApprovalRequested;
     public static AppUpdateProgress FromFraction(AppUpdatePhase phase,double fraction)
     {
         var known = double.IsFinite(fraction) && fraction >= 0 && fraction <= 1
