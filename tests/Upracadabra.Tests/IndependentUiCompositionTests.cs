@@ -19,7 +19,12 @@ public sealed class IndependentUiCompositionTests
     [Fact] public void ProductionInventoryRegistersReviewedMsiSourceAndCandidateVersion()
     {
         Assert.Contains("new MsiFamilyInventorySource()", File.ReadAllText(Path.Combine(Root(), "src/Upracadabra.App/App.xaml.cs")));
-        Assert.Contains("<Version>0.3.43</Version>", File.ReadAllText(Path.Combine(Root(), "src/Upracadabra.App/Upracadabra.App.csproj")));
+        var project = XDocument.Load(Path.Combine(Root(), "src/Upracadabra.App/Upracadabra.App.csproj"));
+        var version = Assert.Single(project.Descendants("Version")).Value;
+        Assert.Equal("0.3.44-preview", version);
+        var number = version.Split('-')[0];
+        foreach (var script in new[] { "Pack.ps1", "Pack-Store.ps1" })
+            Assert.Contains($"$Version='{number}'", File.ReadAllText(Path.Combine(Root(), "scripts", script)));
     }
     [Fact] public void SkySpansTheClientAreaWhileTheListAndItsControlsShareOneFrame()
     {
