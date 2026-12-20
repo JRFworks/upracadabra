@@ -169,6 +169,22 @@ public sealed class StorePendingTests
     }
 
     [Fact]
+    public void ConsoleContinuationsPreserveNamesAndPublishersButNeverSupplyVersions()
+    {
+        var text = Fixture("list").Replace("\r\n", "\n");
+        var row = text.Split('\n').Single(x => x.Contains("Microsoft Store"));
+        const string head = "│ Microsoft │ Microsoft │ 2.0.0.0 │ 2024-01-01 │";
+        const string tail = "│ Store     │ Corporation │      │            │";
+        var input = new StoreCliResult(0, text.Replace(row, head + "\n" + tail)) { InputClosed = true };
+        var first = StoreCliProtocol.ParsePending(input)![0];
+        Assert.Equal("Microsoft Store", first.Name);
+        Assert.Equal("Microsoft Corporation", first.Publisher);
+        foreach (var bad in new[] {tail, tail + "\n" + head, head + "\n│ Store │ Corporation │ 1.2.3.4 │ │",
+            head + "\n│ │ │ │ │", head + "\n│ Store │ Corp… │ │ │", head + string.Concat(Enumerable.Repeat("\n" + tail, 4))})
+            Assert.Null(StoreCliProtocol.ParsePending(input with { Output = text.Replace(row, bad) }));
+    }
+
+    [Fact]
     public void MalformedOrPartialListNeverCountsAsEvidence()
     {
         var sample = new StoreCliResult(0, Fixture("list")) { InputClosed = true };

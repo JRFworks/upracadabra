@@ -10,8 +10,13 @@ public static class WindowsElevatedBatchHost
  {
   // Reject before WPF initialization, application data access, WinGet activation or any mutation.
   var dependency=args.Length>0&&args[0]=="--native-dependency-worker";
+#if STORE_PACKAGE
+  if (!dependency || WindowsProcessIdentity.IsElevated()) return 40;
+  if(args.Length!=5 || !Guid.TryParseExact(args[1],"N",out var pipeId) || pipeId==Guid.Empty
+#else
   if(dependency?WindowsProcessIdentity.IsElevated():!WindowsProcessIdentity.IsElevated())return 40;
   if(args.Length!=5||args[0]!=(dependency?"--native-dependency-worker":"--native-elevated-batch")||!Guid.TryParseExact(args[1],"N",out var pipeId)||pipeId==Guid.Empty
+#endif
    ||!int.TryParse(args[2],NumberStyles.None,CultureInfo.InvariantCulture,out var parentPid)||parentPid<=0
    ||!long.TryParse(args[3],NumberStyles.None,CultureInfo.InvariantCulture,out var created)||created<=0||!ElevationBatchSeal.IsValid(args[4]))return 42;
   try
@@ -28,6 +33,9 @@ public static class WindowsElevatedBatchHost
    using var presence=new Mutex(false,@"Local\JRF.Upracadabra.Instance");
    await using var parentLifetime=WindowsParentLifetime.Open(parentPid,created);
    var backend=new WinGetAppUpdateBackend();
+#if STORE_PACKAGE
+   await new ElevationWorkerSession(backend.ApplyFromDependencyWorkerAsync,args[4]).RunAsync(pipe,parentLifetime.Token);
+#else
    var vendor=new FirefoxVendorBackend(new WindowsFirefoxVendorEnvironment(),new FirefoxVendorMetadata());
    await new ElevationWorkerSession((review,progress,ct)=>dependency?backend.ApplyFromDependencyWorkerAsync(review,progress,ct):review.SelectionMode switch
    {
@@ -35,6 +43,7 @@ public static class WindowsElevatedBatchHost
        NativeSelectionMode.FirefoxVendorReleaseV1 => vendor.ApplyAuthorizedAsync(review,progress,ct),
        _ => throw new InvalidOperationException("Unregistered elevated selection mode.")
    },args[4]).RunAsync(pipe,parentLifetime.Token);
+#endif
    return 0;
   }
   catch(Exception error)when(error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException or OperationCanceledException){return 43;}

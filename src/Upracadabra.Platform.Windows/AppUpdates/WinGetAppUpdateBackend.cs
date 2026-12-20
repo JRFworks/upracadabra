@@ -211,6 +211,14 @@ public sealed class WinGetAppUpdateBackend(INativeProductIdentityGuard? identity
         var manifestFingerprint=latestManifest is null?null:AppUpdateGuards.NativeManifestFingerprint(release,latestManifest);
         if(manifestFingerprint is null)
             throw new InvalidOperationException("Release metadata cannot be bound safely for native selection. Use the official page.");
+#if STORE_PACKAGE
+        // Recheck the reviewed variant at the point of use, including batch
+        // and recovery paths. No Store action may require an elevated caller.
+        var inspected = expected with { Scope = installedScope, InstallerType = installedType,
+            Architecture = currentFacts.Architecture == "unknown" ? null : currentFacts.Architecture };
+        if (NativeElevationPolicy.NeedsExternalUpdate(inspected, release, latestManifest!))
+            throw new InvalidOperationException("This update needs administrator access. Use the publisher’s update instructions.");
+#endif
         var originalMsi = MsiUpgradeIdentityReader.Read(expected.ProductCode, installedScope);
         if (desktop is not null)
         {
@@ -254,7 +262,7 @@ public sealed class WinGetAppUpdateBackend(INativeProductIdentityGuard? identity
         var review = new AppUpdateReview(boundRow, string.IsNullOrWhiteSpace(metadata.Publisher) ? "Publisher not supplied by catalog" : metadata.Publisher,
             sourceTerms, terms, false, DateTimeOffset.UtcNow) {
             SelectionMode=NativeSelectionMode.NativeInstalledAwareV1,
-            RequiresAdministratorApproval=NativeElevationPolicy.RequiresAdministrator(boundRow.Installed,boundRelease,latestManifest!),
+            RequiresAdministratorApproval=!UpdateDistribution.IsStore && NativeElevationPolicy.RequiresAdministrator(boundRow.Installed,boundRelease,latestManifest!),
             InstallerSignature = $"{key.PackageCatalogId}|native-installed-aware-v1|manifest:{manifestFingerprint}|installed:{currentFacts.Version}:{mappedVersion}:{currentFacts.Architecture}:{currentFacts.Scope}:{currentFacts.InstallerType}:{installedPublisher}"
         };
         trace.Complete($"Issued review={review.Fingerprint}; native-installed-aware-v1");
@@ -262,6 +270,8 @@ public sealed class WinGetAppUpdateBackend(INativeProductIdentityGuard? identity
     }
     public async Task<AppUpdateResult> ApplyAsync(AppUpdateReview review, IProgress<AppUpdateProgress> progress, CancellationToken ct)
     {
+        if (UpdateDistribution.IsStore && (Elevation.WindowsProcessIdentity.IsElevated() || review.RequiresAdministratorApproval))
+            throw new InvalidOperationException("Only normal user WinGet updates are allowed.");
         var guard=attempts??throw new InvalidOperationException("Durable update protection is not configured; no installer can start.");
         if(UpdaterDependencyPolicy.IsDependency(review.Row.Installed,review.Row.Catalog.Latest?.SourceId,review.Row.Catalog.Latest?.PackageId))
         {
@@ -279,6 +289,7 @@ public sealed class WinGetAppUpdateBackend(INativeProductIdentityGuard? identity
         var recorded=CreateAttemptRecord(resolved.Review);
         return await guard.ExecuteAsync(recorded.Request,recorded.Target,()=>NativeUpdateHandoff.ApplyAsync(resolved.Review,progress,ct,()=>ApplyResolvedAsync(resolved,review,progress,ct),elevationBatch),ct);
     }
+#if !STORE_PACKAGE
     internal async Task<AppUpdateResult> ApplyFromAuthorizedHelperAsync(AppUpdateReview review,IProgress<AppUpdateProgress> progress,CancellationToken ct)
     {
         if(review.SelectionMode!=NativeSelectionMode.NativeInstalledAwareV1||review.VendorReceipt is not null||!review.RequiresAdministratorApproval||!Elevation.WindowsProcessIdentity.IsElevated())
@@ -294,6 +305,7 @@ public sealed class WinGetAppUpdateBackend(INativeProductIdentityGuard? identity
         catch(Exception error){return new(false,"This update could not be prepared. No installer started.","NotStarted",error.HResult,PreparationFailure:AppUpdatePreparationFailure.FromException(error)){CompletionEvidence=UpdateCompletionEvidence.NoMutation};}
         return await ApplyResolvedAsync(resolved,review,progress,ct);
     }
+#endif
     internal async Task<AppUpdateResult> ApplyFromDependencyWorkerAsync(AppUpdateReview review,IProgress<AppUpdateProgress> progress,CancellationToken ct)
     {
         if(Elevation.WindowsProcessIdentity.IsElevated()||review.RequiresAdministratorApproval||review.SelectionMode!=NativeSelectionMode.NativeInstalledAwareV1

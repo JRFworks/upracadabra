@@ -5,6 +5,15 @@ using YamlDotNet.Core;
 namespace Upracadabra.Core.AppUpdates;
 public static class NativeElevationPolicy
 {
+ // Known packaged service. Exclude from individual and batch review even
+ // before WinGet can supply a release manifest. Keep the detection result.
+ public static bool NeedsWindowsServicing(ReleaseMetadata? release) =>
+     release?.SourceId == ManifestResolver.PublicSourceId &&
+     string.Equals(release.PackageId, "Microsoft.WSL", StringComparison.OrdinalIgnoreCase);
+
+ public static bool NeedsExternalUpdate(InstalledApp installed, ReleaseMetadata target, string yaml) =>
+     NeedsWindowsServicing(target) || RequiresAdministrator(installed, target, yaml);
+
  public static bool RequiresAdministrator(InstalledApp installed,ReleaseMetadata target,string yaml)
  {
   if(target.SourceId!=ManifestResolver.PublicSourceId||yaml.Length>2_000_000)return false;

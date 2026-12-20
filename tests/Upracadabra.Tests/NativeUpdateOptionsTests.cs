@@ -6,6 +6,18 @@ namespace Upracadabra.Tests;
 
 public sealed class NativeUpdateOptionsTests
 {
+    [Fact] public void SilentNotepadUpdateIsScopedAndPreservesSafety()
+    {
+        var o=new Options();
+        Assert.Throws<InvalidOperationException>(()=>NativeUpdateOptions.SetNotepadMode(o,"user"));
+        NativeUpdateOptions.SetNotepadMode(o,"machine");
+        Assert.Equal(PackageInstallMode.Silent,o.PackageInstallMode);
+        Assert.Equal(PackageInstallerType.Nullsoft,o.InstallerType);
+        Assert.Equal(PackageInstallScope.System,o.PackageInstallScope);
+        Assert.Equal(ProcessorArchitecture.X64,Assert.Single(o.AllowedArchitectures));
+        Assert.False(o.AllowHashMismatch); Assert.False(o.Force); Assert.False(o.AllowUpgradeToUnknownVersion);
+        Assert.False(o.AcceptPackageAgreements); Assert.True(o.SkipDependencies);
+    }
     // Mirrors SDK constructor defaults, with unsafe flags deliberately supplied to
     // verify the application's boundary resets them rather than inheriting them.
     private sealed class Options : INativeUpdateOptions

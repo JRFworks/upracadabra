@@ -6,7 +6,16 @@
     <LangVersion>latest</LangVersion>
     <DefaultItemExcludes>$(DefaultItemExcludes);bin/**;obj/**</DefaultItemExcludes>
     <PathMap>$(MSBuildThisFileDirectory)=/_/</PathMap>
+    <Distribution Condition="'$(Distribution)' == ''">Desktop</Distribution>
+    <DefineConstants Condition="'$(Distribution)' == 'Store'">$(DefineConstants);STORE_PACKAGE</DefineConstants>
+    <BaseIntermediateOutputPath Condition="'$(Distribution)' == 'Store' and '$(ArtifactsPath)' == ''">obj/Store/</BaseIntermediateOutputPath>
+    <BaseOutputPath Condition="'$(Distribution)' == 'Store' and '$(ArtifactsPath)' == ''">bin/Store/</BaseOutputPath>
     <PlatformTarget>x64</PlatformTarget>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
   </PropertyGroup>
+  <Target Name="ValidateDistribution" BeforeTargets="PrepareForBuild">
+    <Error Condition="'$(Distribution)' != 'Store' and '$(Distribution)' != 'Desktop'" Text="Choose Desktop or Store." />
+    <Error Condition="'$(Distribution)' == 'Desktop' and $(DefineConstants.Contains('STORE_PACKAGE'))" Text="Store code cannot be used for a desktop package." />
+    <Error Condition="'$(Distribution)' == 'Store' and !$(DefineConstants.Contains('STORE_PACKAGE'))" Text="Missing Store policy." />
+  </Target>
 </Project>

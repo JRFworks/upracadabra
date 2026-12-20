@@ -13,7 +13,7 @@ Upracadabra stores your settings, consent choices, last scan and update recovery
 | WinGet | Checks installed packages against the Windows Package Manager catalog and runs updates you approve. An installer may come from the app publisher. |
 | Microsoft Store | Windows may share your region, app names, IDs and versions with Microsoft to match apps. Review **Microsoft Terms** when prompted. |
 | Publishers | Checks supported release feeds and GitHub projects. A request can reveal which product you’re checking. |
-| GitHub | Checks this public repository for new Upracadabra releases. |
+| GitHub | Provides public package information and selected publisher releases. The standalone edition may also check this repository for Upracadabra releases. Microsoft Store manages updates to the Store edition. |
 
 For supported Visual C++ runtimes, Upracadabra may read up to 512 KB of a Microsoft installer in memory to check the version. That check doesn’t save or run the installer.
 

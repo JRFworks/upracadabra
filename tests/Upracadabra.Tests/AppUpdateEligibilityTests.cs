@@ -21,6 +21,52 @@ public sealed class AppUpdateEligibilityTests
         vm.SetSnapshot(new([row],[],DateTimeOffset.UtcNow,DateTimeOffset.UtcNow,true));return vm;
     }
     private static bool CanApply(MainWindowViewModel vm,AppRow row) => vm.CanApplyUpdate(row);
+#if STORE_PACKAGE
+    private static AppRow LinuxSubsystem()
+    {
+        var example = Eligible;
+        const string family = "MicrosoftCorporationII.WindowsSubsystemForLinux_8wekyb3d8bbwe";
+        return NativeScanFixture.Available(example with {
+            Installed = example.Installed with { Identity = "pfn:" + family, ProductCode = null,
+                PackageFamilyName = family, InstallerType = "msix", CatalogPackageId = "Microsoft.WSL",
+                Name = "Windows Subsystem for Linux" },
+            Catalog = example.Catalog with { Latest = example.Catalog.Latest! with {
+                PackageId = "Microsoft.WSL", InstallerType = "msix" } }
+        });
+    }
+    [Fact] public void WindowsServicedUpdateRemainsVisibleOutsideBatch()
+    {
+        var row = LinuxSubsystem();
+        var now = DateTimeOffset.UtcNow;
+        var vm = Vm(row);
+        var other = Eligible;
+        vm.SetSnapshot(new([row,other],[],now,now,true));
+        Assert.True(RowPresentation.HasNewerObservation(row,now));
+        Assert.False(vm.CanApplyUpdate(row));
+        Assert.Equal(other.Installed.Identity, Assert.Single(vm.AutomaticUpdateQueue).Installed.Identity);
+        Assert.Equal("Update guide",RowPresentation.PageActionLabel(row,now));
+        Assert.True(vm.TryGetDownloadUri(MainWindowViewModel.RowKey(row),out var uri));
+        Assert.Equal("https://learn.microsoft.com/en-us/windows/wsl/basic-commands#update-wsl",uri!.AbsoluteUri);
+    }
+    [Fact] public void WindowsGuideRecognizesNormalizedFamily()
+    {
+        var row = LinuxSubsystem();
+        row = NativeScanFixture.Available(row with {
+            Installed = row.Installed with { PackageFamilyName = row.Installed.PackageFamilyName!.ToLowerInvariant() }
+        });
+        Assert.Equal("Update guide",RowPresentation.PageActionLabel(row,DateTimeOffset.UtcNow));
+        Assert.Equal("https://learn.microsoft.com/en-us/windows/wsl/basic-commands#update-wsl",
+            RowPresentation.GetPageUri(row,DateTimeOffset.UtcNow)?.AbsoluteUri);
+    }
+    [Fact] public void WindowsGuideRequiresCurrentMatchingIdentity()
+    {
+        var row = LinuxSubsystem();
+        var now = DateTimeOffset.UtcNow;
+        Assert.Null(RowPresentation.GetPageUri(row with { IsStale = true },now));
+        Assert.Null(RowPresentation.GetPageUri(row with { Installed = row.Installed with { PackageFamilyName = "Other" } },now));
+        Assert.Null(RowPresentation.GetPageUri(row with { Catalog = row.Catalog with { IdentityConflict = true } },now));
+    }
+#endif
     [Fact] public void FreshExactApplicablePublicMatchCanBeReviewed()
     {var row=Eligible;row=NativeScanFixture.Available(row);Assert.True(CanApply(Vm(row),row));}
     [Fact] public void CachedStaleMatchCannotBeApplied()

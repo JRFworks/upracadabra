@@ -14,25 +14,30 @@ public sealed class WindowsStoreCliRunner : IStoreCliRunner
 {
     private readonly SemaphoreSlim slots;
     private readonly Func<ProcessStartInfo, IStoreCliProcess> create;
-    private readonly TimeSpan budget;
+    private readonly TimeSpan scopedBudget;
+    private readonly TimeSpan pendingBudget;
     private const int Limit = 65536;
-    public WindowsStoreCliRunner(int maxConcurrent = 2) : this(start => new OwnedProcess(start), TimeSpan.FromSeconds(8), maxConcurrent) { }
+    // The one inventory-wide read starts alongside per-app checks. It can take
+    // substantially longer, even on a healthy guest. Keep the same slot limit.
+    public WindowsStoreCliRunner(int maxConcurrent = 2) : this(start => new OwnedProcess(start), TimeSpan.FromSeconds(8), maxConcurrent)
+        => pendingBudget = TimeSpan.FromSeconds(55);
     internal WindowsStoreCliRunner(Func<ProcessStartInfo, IStoreCliProcess> create, TimeSpan budget, int maxConcurrent = 2)
     {
         if (maxConcurrent is < 1 or > 3) throw new ArgumentOutOfRangeException(nameof(maxConcurrent));
         slots = new(maxConcurrent, maxConcurrent);
         this.create = create;
-        this.budget = budget;
+        scopedBudget = pendingBudget = budget;
     }
     public async Task<StoreCliResult> RunAsync(StoreCliRequest request, CancellationToken cancellationToken)
     {
         // Validate before starting any process, even when the caller is cancelled.
         var arguments = request.Arguments();
+        var budget = request.Operation == StoreCliOperation.Pending ? pendingBudget : scopedBudget;
         // The owned deadline includes queue admission. A foreground timeout must
         // never leave a command waiting to start later when another slot opens.
         using var admission = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         admission.CancelAfter(budget);
-        var work = RunOwnedAsync(arguments, admission.Token);
+        var work = RunOwnedAsync(arguments, budget, admission.Token);
         _ = work.ContinueWith(done => _ = done.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         try { return await work.WaitAsync(budget + TimeSpan.FromSeconds(1), cancellationToken); }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { return new(-1, "", TimedOut: true); }
@@ -41,7 +46,7 @@ public sealed class WindowsStoreCliRunner : IStoreCliRunner
         // source's callback. Cancel before disposing that linkage in every exit.
         finally { admission.Cancel(); }
     }
-    private async Task<StoreCliResult> RunOwnedAsync(IReadOnlyList<string> arguments, CancellationToken cancellationToken)
+    private async Task<StoreCliResult> RunOwnedAsync(IReadOnlyList<string> arguments, TimeSpan budget, CancellationToken cancellationToken)
     {
         await slots.WaitAsync(cancellationToken);
         try

@@ -1,7 +1,7 @@
 name: Windows build
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   workflow_dispatch:
 
 permissions:
@@ -10,8 +10,13 @@ permissions:
 jobs:
   verify:
     runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        distribution: [Desktop, Store]
     timeout-minutes: 25
     env:
+      Distribution: ${{ matrix.distribution }}
       DOTNET_CLI_TELEMETRY_OPTOUT: "1"
       DOTNET_NOLOGO: "1"
     steps:
@@ -50,7 +55,8 @@ jobs:
             if ($account.SID.Value -notin (Get-LocalGroupMember -Group $users).SID.Value) {
               Add-LocalGroupMember -Group $users -Member $account
             }
-            $assembly = Get-Item 'tests/Upracadabra.Tests/bin/Release/*/win-x64/Upracadabra.Tests.dll'
+            $output = if ($env:Distribution -eq 'Store') { 'bin/Store' } else { 'bin' }
+            $assembly = Get-Item "tests/Upracadabra.Tests/$output/Release/*/win-x64/Upracadabra.Tests.dll"
             if (@($assembly).Count -ne 1) { throw 'Expected exactly one test assembly.' }
             $info = New-Object System.Diagnostics.ProcessStartInfo
             $info.FileName = (Get-Command dotnet.exe).Source

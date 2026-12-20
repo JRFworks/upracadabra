@@ -1,13 +1,16 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <ApplicationIcon>Assets/upracadabra.ico</ApplicationIcon><OutputType>WinExe</OutputType><UseWPF>true</UseWPF><StartupObject>Upracadabra.App.App</StartupObject>
-    <Version>0.3.43</Version><ApplicationManifest>app.manifest</ApplicationManifest><AssemblyName>Upracadabra</AssemblyName><Product>Upracadabra!</Product><Authors>JRFworks</Authors><Company>JRFworks</Company><Copyright>Copyright © 2026 JRFworks</Copyright>
+    <Version>0.3.44-preview</Version><ApplicationManifest>app.manifest</ApplicationManifest><AssemblyName>Upracadabra</AssemblyName><Product>Upracadabra!</Product><Authors>JRFworks</Authors><Company>JRFworks</Company><Copyright>Copyright © 2026 JRFworks</Copyright>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsPackageManager.ComInterop" Version="1.29.380" />
     <ProjectReference Include="../Upracadabra.Core/Upracadabra.Core.csproj" />
     <ProjectReference Include="../Upracadabra.Platform.Windows/Upracadabra.Platform.Windows.csproj" />
     <ApplicationDefinition Remove="App.xaml" /><Page Include="App.xaml" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(Distribution)' == 'Store'">
+    <Compile Remove="Updates/GitHubInstallerUpdateBackend.cs;Updates/WindowsInstallerLauncher.cs" />
   </ItemGroup>
   <!-- Only this non-publishable configuration builds the test harness. -->
   <PropertyGroup Condition="'$(Configuration)' == 'Diagnostics'">

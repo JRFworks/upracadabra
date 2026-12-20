@@ -1,5 +1,5 @@
 #requires -Version 7.2
-param([ValidatePattern('^(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\z')][string]$Version='0.3.43',[switch]$Candidate,[switch]$PerMachine,[switch]$Harness,[switch]$Dev,[string]$CompilerPath)
+param([ValidatePattern('^(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\z')][string]$Version='0.3.44',[switch]$Candidate,[switch]$PerMachine,[switch]$Harness,[switch]$Dev,[string]$CompilerPath)
 $ErrorActionPreference='Stop'
 if(@($Version.Split('.') | Where-Object { [int]$_ -gt 65535 }).Count -gt 0){throw 'Version components must fit the Windows/Inno version range (0..65535).'}
 $projectRoot=[IO.Path]::GetFullPath([IO.Path]::Combine($PSScriptRoot,'..'))
@@ -50,7 +50,7 @@ function Invoke-UpracadabraCheck([string]$Phase, [string]$Folder) {
  if ($LASTEXITCODE -ne 0) { throw "Privacy or integrity check failed ($Phase). Packaging stopped." }
 }
 Invoke-UpracadabraCheck source $projectRoot
-dotnet publish ([IO.Path]::Combine($projectRoot,'src\Upracadabra.App\Upracadabra.App.csproj')) -c Release -r win-x64 --self-contained true --artifacts-path $isolated -m:1 -p:UseSharedCompilation=false -p:NuGetAudit=false -p:Version=$buildVersion -p:DebugType=None -p:DebugSymbols=false -o $publish
+dotnet publish ([IO.Path]::Combine($projectRoot,'src\Upracadabra.App\Upracadabra.App.csproj')) -c Release -r win-x64 --self-contained true --artifacts-path $isolated -m:1 -p:UseSharedCompilation=false -p:NuGetAudit=false -p:Distribution=Desktop -p:Version=$buildVersion -p:DebugType=None -p:DebugSymbols=false -o $publish
 if($LASTEXITCODE -ne 0){throw 'Publish failed.'}
 if(Test-Path -LiteralPath (Join-Path $publish 'Velopack.dll')){throw 'Publish still contains retired Velopack dependency; use a fresh reviewed output.'}
 Invoke-UpracadabraCheck payload $publish

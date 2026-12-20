@@ -12,7 +12,7 @@ public sealed class RowConverter:IValueConverter
   if(value is not AppRow row)return "";var now=DateTimeOffset.UtcNow;
   // WPF invokes this converter separately for each binding in every realized row.
   // Defer validation until a binding actually needs that decision.
-  bool CanApply() => AppUpdateEligibility.CanReview(row,now);
+  bool CanApply() => RowPresentation.CanReviewHere(row,now);
   bool Newer() => RowPresentation.HasNewerObservation(row,now);
   bool PageAction() => RowPresentation.HasPageAction(row,now);
   Uri? Product() => ProviderPagePolicy.GetAction(row,now)?.Page ?? ProductPagePolicy.Sanitize(row,now);

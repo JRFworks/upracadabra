@@ -6,12 +6,28 @@ using Upracadabra.Core.Inventory;
 namespace Upracadabra.App;
 public static class RowPresentation
 {
+    // The Store package has no administrator worker or custom Mozilla installer.
+    internal static bool CanReviewHere(AppRow row, DateTimeOffset now) =>
+        (!UpdateDistribution.IsStore || (row.Catalog.VendorTarget is null
+            && !NativeElevationPolicy.NeedsWindowsServicing(row.Catalog.Latest)))
+        && AppUpdateEligibility.CanReview(row, now);
+    private static readonly Uri WslGuide = new("https://learn.microsoft.com/en-us/windows/wsl/basic-commands#update-wsl");
+    private static bool UseWslGuide(AppRow row, DateTimeOffset now) =>
+        UpdateDistribution.IsStore && NativeElevationPolicy.NeedsWindowsServicing(row.Catalog.Latest)
+        && string.Equals(row.Installed.PackageFamilyName,
+            "MicrosoftCorporationII.WindowsSubsystemForLinux_8wekyb3d8bbwe", StringComparison.OrdinalIgnoreCase)
+        && row.Catalog.Confidence == MatchConfidence.High && row.Catalog.Outcome == CheckOutcome.Success
+        && AppUpdateEligibility.CanReview(row, now);
+    internal static string? BlockReasonHere(AppRow row) => UpdateDistribution.IsStore && row.Catalog.VendorTarget is not null
+        ? "Open Firefox and choose Help > About Firefox to update."
+        : UseWslGuide(row, DateTimeOffset.UtcNow) ? "Use Microsoft’s instructions to update WSL. Windows may require administrator permission."
+        : AppUpdateEligibility.ReviewBlockReason(row);
     internal const string GenericPreviewAdvisory = "Generic catalog preview is not installed-aware proof. Native applicability needs review.";
     public static string NativeActionLabel(AppRow row) => "Update";
     // The primary version is the action's exact target; keep other observations explicitly secondary.
     public static string AvailableVersion(AppRow row) => AvailableVersion(row, DateTimeOffset.UtcNow);
     public static string AvailableVersion(AppRow row, DateTimeOffset now) => StorePreferencePolicy.GetOpinion(row, now) == StoreCheckOutcome.UpdateAvailable
-        ? row.Catalog.Store!.OfferedVersion ?? "Unknown" : AppUpdateEligibility.CanReview(row, now)
+        ? row.Catalog.Store!.OfferedVersion ?? "Unknown" : RowPresentation.CanReviewHere(row, now)
         ? SelectedExecutionTarget.For(row)!.Version : row.Catalog.RuntimeDownload is { } download
         ? VCRuntimeServicingPolicy.CompareDownload(row.Installed, row.Catalog, now) == VersionRelation.Greater ? download.Version! : "Unknown"
         : CurrentDisplay(row, now)?.Version
@@ -23,7 +39,7 @@ public static class RowPresentation
     public static string SecondaryVersion(AppRow row) => SecondaryVersion(row, DateTimeOffset.UtcNow);
     public static string SecondaryVersion(AppRow row, DateTimeOffset now)
     {
-        if (row.IsStale || !AppUpdateEligibility.CanReview(row, now)) return "";
+        if (row.IsStale || !RowPresentation.CanReviewHere(row, now)) return "";
         var display = row.Catalog.DisplayLatest;
         if (display is not null && display.Binding.Binds(row.Installed) && display.IsFresh(now)
             && display.Version != SelectedExecutionTarget.For(row)!.Version)
@@ -126,7 +142,7 @@ public static class RowPresentation
     public static bool UsesCreativeCloud(AppRow row, DateTimeOffset now) =>
         !row.IsStale && !row.Catalog.IdentityConflict && AdobeReleases.ProductCode(row.Installed) is not null
         && StorePreferencePolicy.GetOpinion(row, now) is not (StoreCheckOutcome.Current or StoreCheckOutcome.UpdateAvailable)
-        && !AppUpdateEligibility.CanReview(row, now)
+        && !RowPresentation.CanReviewHere(row, now)
         && (CurrentDisplay(row, now) is { Binding.ProviderId: AdobeReleases.Id, Relation: VersionRelation.Greater }
             || row.Status is AppStatus.Unmatched or AppStatus.UnknownVersion
                 && !AppStatusEvaluator.IsStale(row.Catalog, now) && GetPageUri(row, now) is null);
@@ -143,13 +159,15 @@ public static class RowPresentation
                 _ => "Release page"
             } : null;
     public static string PageActionLabel(AppRow row, DateTimeOffset? now = null) => OpensStore(row, now ?? DateTimeOffset.UtcNow)
-        ? "Update in Store" : UsesCreativeCloud(row, now ?? DateTimeOffset.UtcNow) ? "Open Creative Cloud"
+        ? "Update in Store" : UseWslGuide(row, now ?? DateTimeOffset.UtcNow)
+        ? "Update guide" : UsesCreativeCloud(row, now ?? DateTimeOffset.UtcNow) ? "Open Creative Cloud"
         : PublisherAction(row, now ?? DateTimeOffset.UtcNow) is { } label ? label : IsIndependentReference(row, now ?? DateTimeOffset.UtcNow)
         ? row.Catalog.DisplayLatest!.Binding.ComparisonSupported ? "Release reference page" : "Stable reference page"
         : UsesPackageUpdateOptions(row, now ?? DateTimeOffset.UtcNow) ? "Update options"
         : RuntimeArchitecture(row) is { } arch ? $"Microsoft page · {arch}" : "Download";
     public static string PageActionName(AppRow row, DateTimeOffset? now = null) => StorePreferencePolicy.GetOpinion(row, now ?? DateTimeOffset.UtcNow) == StoreCheckOutcome.UpdateAvailable
         ? $"Open Microsoft Store updates for {row.Installed.Name}"
+        : UseWslGuide(row, now ?? DateTimeOffset.UtcNow) ? "Open Microsoft’s instructions for updating WSL"
         : UsesCreativeCloud(row, now ?? DateTimeOffset.UtcNow) ? $"Open Creative Cloud or Adobe’s instructions for {row.Installed.Name}"
         : PublisherAction(row, now ?? DateTimeOffset.UtcNow) is { } label ? $"Open {label} in your browser for {row.Installed.Name}"
         : RuntimeArchitecture(row) is { } arch
@@ -164,17 +182,18 @@ public static class RowPresentation
         var store = StorePreferencePolicy.GetOpinion(row, now);
         if (store == StoreCheckOutcome.Current) return null;
         if (store == StoreCheckOutcome.UpdateAvailable) return StorePreferencePolicy.StorePage(row.Catalog.Store);
+        if (UseWslGuide(row, now)) return WslGuide;
         var action = GetPageAction(row, now);
         if (action is not null) return action.Page;
         // Legacy snapshots have no provider observations; use the same visible action gate.
-        return row.Catalog.Observations.Count == 0 && !AppUpdateEligibility.CanReview(row, now)
+        return row.Catalog.Observations.Count == 0 && !RowPresentation.CanReviewHere(row, now)
             && HasNewerObservation(row, now) && OfficialPagePolicy.IsActionable(row)
             ? row.Catalog.Link.Uri : null;
     }
     public static OfficialPageAction? GetPageAction(AppRow row, DateTimeOffset now)
     {
         if (StorePreferencePolicy.GetOpinion(row, now) is StoreCheckOutcome.Current or StoreCheckOutcome.UpdateAvailable) return null;
-        if (AppUpdateEligibility.CanReview(row, now)
+        if (RowPresentation.CanReviewHere(row, now)
             || !(HasNewerObservation(row, now) || IsIndependentReference(row, now))) return null;
         // An update/reference button must use the observation that supports its reason.
         // A separate fresh Equal product page cannot lend currency to an expired Greater.
@@ -187,7 +206,7 @@ public static class RowPresentation
         observation.Binding.ProviderId != "winget" || row.Catalog.Servicing is null || CurrentServicing(row, now);
     public static bool HasNewerObservation(AppRow row) => HasNewerObservation(row, DateTimeOffset.UtcNow);
     public static bool HasNewerObservation(AppRow row, DateTimeOffset now) => row.SharedRuntimeListedSeparately || StorePreferencePolicy.GetOpinion(row, now) == StoreCheckOutcome.Current ? false
-        : StorePreferencePolicy.GetOpinion(row, now) == StoreCheckOutcome.UpdateAvailable ? true : AppUpdateEligibility.CanReview(row, now)
+        : StorePreferencePolicy.GetOpinion(row, now) == StoreCheckOutcome.UpdateAvailable ? true : RowPresentation.CanReviewHere(row, now)
         || !row.IsStale && row.Status == AppStatus.UpdateAvailable
         && !row.Catalog.IdentityConflict && !row.Installed.ConflictingVersions
         && (row.Catalog.RuntimeDownload is null || VCRuntimeServicingPolicy.CompareDownload(row.Installed, row.Catalog, now) == VersionRelation.Greater)
@@ -207,7 +226,7 @@ public static class RowPresentation
         if (store == StoreCheckOutcome.Current) return "Up to date";
         if (store == StoreCheckOutcome.UpdateAvailable) return "Update in Store";
         if (row.Status == AppStatus.NoNewerDownload) return "No newer download";
-        if (!AppUpdateEligibility.CanReview(row, now) && (row.Catalog.Observations.Count > 0 || row.Catalog.NativeBinding is not null))
+        if (!RowPresentation.CanReviewHere(row, now) && (row.Catalog.Observations.Count > 0 || row.Catalog.NativeBinding is not null))
             row = AppStatusEvaluator.Evaluate(row.Installed, row.Catalog, now);
         if (row.Status == AppStatus.Unmatched && InstalledComponent.Identify(row.Installed) is { } part) return part.Owner;
         if (row.Status == AppStatus.NoNewerCatalogVersion &&
@@ -219,21 +238,21 @@ public static class RowPresentation
         if (UsesCreativeCloud(row, now)) return "Check in Creative Cloud";
         if (row.Status == AppStatus.Unmatched && row.Catalog.Store is { IsCached: false, DesktopIssue: { } issue })
             return issue == DesktopCatalogIssue.TermsRequired ? "Store approval needed" : "Store check unavailable";
-        var status = row.Catalog.VendorTarget?.Binds(row.Installed, now) == true ? "Update"
-            : AppUpdateEligibility.CanReview(row, now) ? "Update"
+        var status = UpdateDistribution.IsStore && row.Catalog.VendorTarget?.Binds(row.Installed, now) == true ? "Update in Firefox"
+            : RowPresentation.CanReviewHere(row, now) ? "Update"
             : CurrentServicing(row, now) && row.Catalog.Relation is VersionRelation.Equal or VersionRelation.Less ? "No update found"
             : row.Catalog.InstalledCopy is { State: InstalledCopyState.Failed } && !HasNewerObservation(row, now) ? "Check failed"
             : row.Catalog.DisplayLatest is { } display && !display.Binding.Binds(row.Installed) ? "Not checked"
             : CanSayUpToDate(row, now) ? "Up to date" : row.Status switch {
-            AppStatus.UpdateAvailable => AppUpdateEligibility.CanReview(row, now) ? "Update" : "Newer release",
+            AppStatus.UpdateAvailable => RowPresentation.CanReviewHere(row, now) ? "Update" : "Newer release",
             AppStatus.NoNewerCatalogVersion => "No update found", AppStatus.InstalledNewer => "No update found",
             AppStatus.Unmatched => "No verified source", AppStatus.Ambiguous => "Multiple matches",
             AppStatus.UnknownVersion => "Version unverified", AppStatus.CheckFailed => "Check failed", _ => "Not checked" };
         return status + (row.NoCompatibleInstaller ? "\nNative applicability needs review" : "");
     }
     public static string VersionTip(AppRow row) => VersionTip(row, DateTimeOffset.UtcNow);
-    public static string VersionTip(AppRow row, DateTimeOffset now) => AutomaticUpdateReason(row,now)+"\n" + (row.Catalog.VendorTarget is {} vendor ? $"Mozilla update target: {vendor.Version}; proven Release / x64 / en-US\n" : "") + $"Installed: {InstalledVersion(row)}\n{(row.Catalog.DisplayLatest is not null && CurrentDisplay(row, now) is null ? "Historical observation" : "Latest observed")}: {row.Catalog.DisplayLatest?.Version ?? row.Catalog.Latest?.Version ?? "Unknown"} ({row.Catalog.DisplayLatest?.Binding.ProviderId ?? "winget"})\nNative update target: {(row.Catalog.VendorTarget is null && AppUpdateEligibility.CanReview(row,now) ? SelectedExecutionTarget.For(row)?.Version ?? "unavailable" : "unavailable")}\nChannel: {row.Catalog.Latest?.Channel ?? "unresolved"}; installed architecture: {row.Installed.Architecture ?? "unknown"}"
-        + (AppUpdateEligibility.ReviewBlockReason(row) is {} reason ? "\n" + reason : "")
+    public static string VersionTip(AppRow row, DateTimeOffset now) => AutomaticUpdateReason(row,now)+"\n" + (row.Catalog.VendorTarget is {} vendor ? $"Mozilla update target: {vendor.Version}; proven Release / x64 / en-US\n" : "") + $"Installed: {InstalledVersion(row)}\n{(row.Catalog.DisplayLatest is not null && CurrentDisplay(row, now) is null ? "Historical observation" : "Latest observed")}: {row.Catalog.DisplayLatest?.Version ?? row.Catalog.Latest?.Version ?? "Unknown"} ({row.Catalog.DisplayLatest?.Binding.ProviderId ?? "winget"})\nNative update target: {(row.Catalog.VendorTarget is null && RowPresentation.CanReviewHere(row,now) ? SelectedExecutionTarget.For(row)?.Version ?? "unavailable" : "unavailable")}\nChannel: {row.Catalog.Latest?.Channel ?? "unresolved"}; installed architecture: {row.Installed.Architecture ?? "unknown"}"
+        + (RowPresentation.BlockReasonHere(row) is {} reason ? "\n" + reason : "")
         + (row.Catalog.InstalledCopy is { State: not InstalledCopyState.Exact } copy ? "\n" + copy.Reason : "")
         + (IsIndependentReference(row, now) ? "\n" + ComparisonLimit(row, now) : "") + (row.Catalog.Latest?.IsApplicable == false ? "\n" + GenericPreviewAdvisory : "")
         + (row.Status switch { AppStatus.Unmatched=>"\nNo reliable catalog match was found.",AppStatus.UnknownVersion=>"\nThe installed version could not be compared reliably.",AppStatus.NoNewerCatalogVersion=>"\nNo newer release was found; this alone does not verify equality.",_=>"" });
@@ -244,7 +263,7 @@ public static class RowPresentation
         var store = StorePreferencePolicy.GetOpinion(row, now);
         if (store == StoreCheckOutcome.Current) return StorePreferencePolicy.CurrentReason;
         if (store == StoreCheckOutcome.UpdateAvailable) return StorePreferencePolicy.OfferReason;
-        if (AppUpdateEligibility.CanReview(row,now)) return "An automatic update is available for this installation.";
+        if (RowPresentation.CanReviewHere(row,now)) return "An automatic update is available for this installation.";
         if (row.Status == AppStatus.NoNewerDownload) return "Microsoft’s download is no newer than the installed runtime.";
         if (row.Catalog.RuntimeDownload is not null && row.Status == AppStatus.UnknownVersion)
             return "We couldn’t verify the version available from Microsoft. Refresh to check again.";

@@ -5,6 +5,23 @@ using System.Net.Http;
 using System.Runtime.InteropServices;
 using Upracadabra.Core.Updates;
 namespace Upracadabra.App.Updates;
+#if STORE_PACKAGE
+internal static class OwnInstallerBackendFactory
+{
+ internal static ISelfUpdateBackend Create(SelfUpdatePolicy policy)
+ {
+  return new StoreManaged();
+ }
+ private sealed class StoreManaged : ISelfUpdateBackend
+ {
+  public Task<SelfUpdateOffer?> CheckAsync(CancellationToken token) => Task.FromResult<SelfUpdateOffer?>(null);
+  public Task DownloadAndValidateAsync(SelfUpdateOffer offer, IProgress<int>? progress, CancellationToken token)
+   => throw new NotSupportedException("Microsoft Store manages this installation.");
+  public Task<InstallerHandoffResult> LaunchInstallerAsync(SelfUpdateOffer offer, CancellationToken token)
+   => throw new NotSupportedException("Microsoft Store manages this installation.");
+ }
+}
+#else
 internal static class OwnInstallerBackendFactory
 {
  internal static ISelfUpdateBackend Create(SelfUpdatePolicy policy)
@@ -38,3 +55,5 @@ public sealed class WindowsInstallerVerifier:IInstallerFileVerifier
  [StructLayout(LayoutKind.Sequential)]private struct TrustData{public uint Size;public IntPtr PolicyCallback,SipClient;public uint UiChoice,RevocationChecks,UnionChoice;public IntPtr File;public uint StateAction;public IntPtr StateData,Url;public uint ProviderFlags,UiContext;public IntPtr SignatureSettings;}
  [DllImport("wintrust.dll",ExactSpelling=true,PreserveSig=true)]private static extern int WinVerifyTrust(IntPtr hwnd,ref Guid action,ref TrustData data);
 }
+
+#endif

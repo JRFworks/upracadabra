@@ -21,6 +21,7 @@ internal static class DesktopUpgradeGuard
 
     internal static void RequireReady(string id, InstalledApp app, MsiUpgradeIdentity? msi)
     {
+        if (id=="Notepad++.Notepad++" && Running("notepad++")) throw new DesktopUpgradeBusyException(id);
         if (!DesktopUpgrade.Applies(id)) return;
         if (Busy(id, Running)) throw new DesktopUpgradeBusyException(id);
         if (id != "Oracle.VirtualBox") return;

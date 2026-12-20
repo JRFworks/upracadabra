@@ -47,6 +47,24 @@ class ReleaseChecks(unittest.TestCase):
             with self.assertRaises(ValueError):
                 privacy.check_path(name, {})
 
+    def test_distributions_cannot_be_exchanged(self):
+        dependency = "--native-dependency-worker".encode("utf-16le")
+        elevated = "--native-elevated-batch".encode("utf-16le")
+        verb = "runas".encode("utf-16le")
+        app, core, windows = ("Upracadabra.dll", "Upracadabra.Core.dll",
+                              "Upracadabra.Platform.Windows.dll")
+        store = {app: dependency + b"StoreManaged", core: b"", windows: b""}
+        desktop = {app: dependency + elevated + b"GitHubInstallerUpdateBackend",
+                   core: b"", windows: elevated + verb}
+        privacy.check_distribution(store, True)
+        privacy.check_distribution(desktop, False)
+        with self.assertRaises(ValueError):
+            privacy.check_distribution(store, False)
+        for sample in [desktop, store | {app: b"StoreManaged"}, store | {core: verb},
+                       store | {windows: elevated}, store | {app: store[app] + b"WindowsInstallerLauncher"}]:
+            with self.assertRaises(ValueError):
+                privacy.check_distribution(sample, True)
+
     def test_closed_file_list(self):
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp)

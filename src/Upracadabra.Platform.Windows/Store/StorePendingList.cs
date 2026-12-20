@@ -34,8 +34,30 @@ public static partial class StoreCliProtocol
     {
         if (!GoodTransport(result) || !result.InputClosed || Lines(result.Output) is not { } lines) return null;
         if (lines.SequenceEqual(["Checking for updates…", "No updates found."])) return [];
-        if (lines.Length is < 11 or > 138 || lines[0] != "Checking for updates…") return null;
-        int count = lines.Length - 10;
+        if (lines.Length is < 11 or > 522 || lines[0] != "Checking for updates…") return null;
+        // A narrow console wraps the two text columns. Accept a continuation
+        // only immediately below a record, with both version and date empty.
+        // Validate all reconstructed fields, counts and signed identities as usual.
+        var records = new List<string[]>();
+        int physicalLines = 0;
+        foreach (var line in lines[7..^3])
+        {
+            var cells = Cells(line);
+            if (cells.Length != 4) return null;
+            if (cells[2].Length == 0 && cells[3].Length == 0)
+            {
+                if (records.Count == 0 || ++physicalLines > 4 ||
+                    (cells[0].Length == 0 && cells[1].Length == 0)) return null;
+                for (int column = 0; column < 2; column++)
+                    if (cells[column].Length != 0)
+                        records[^1][column] += " " + cells[column];
+                continue;
+            }
+            if (records.Count == 128 || cells.Any(string.IsNullOrWhiteSpace)) return null;
+            records.Add(cells);
+            physicalLines = 1;
+        }
+        int count = records.Count;
         if (!Regex.IsMatch(lines[1], $@"\A─+ Updates available \({count} found\) ─+\z")
             || lines[2] != "Store-managed updates available for bulk installation"
             || lines[3] != "These Store app updates can be installed together in a single operation."
@@ -47,10 +69,9 @@ public static partial class StoreCliProtocol
             || lines[^1] != "Failed to read input in non-interactive mode.") return null;
         var packages = new List<PendingPackage>();
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var line in lines[7..^3])
+        foreach (var cells in records)
         {
-            var cells = Cells(line);
-            if (cells.Length != 4 || cells.Any(x => x.Length is 0 or > 512 || x.Any(char.IsControl)
+            if (cells.Any(x => x.Length is 0 or > 512 || x.Any(char.IsControl)
                 || x.Contains('…') || x.Contains("...") || x.Contains('\uFFFD'))
                 || !names.Add(cells[0]) || !VersionIsExact(cells[2])
                 || !DateOnly.TryParseExact(cells[3], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))

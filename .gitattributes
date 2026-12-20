@@ -8,6 +8,7 @@ LICENSES/third-party/*.rtf -text -diff
 # Preserve the static pre-correction fake Firefox journal bytes.
 tests/Upracadabra.Tests/Fixtures/legacy-firefox-completed.jsonl -text
 
+installer/Store/AppxManifest.xml text eol=lf
 *.png -text
 *.ico -text
 *.cs text eol=lf

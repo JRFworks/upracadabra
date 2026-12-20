@@ -76,7 +76,7 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
     public bool AreUpdateActionsEnabled=>(!RefreshOperationActive||refreshPublishing)&&!IsRefreshing&&!IsUpdatingApp&&!HasUpdateCommand&&!ownUpdateBusy&&!dependencyChecking&&!completionRefreshRunning;
     public IReadOnlyList<AppRow> AutomaticUpdateQueue => snapshot?.Rows.Where(row =>
         !row.SharedRuntimeListedSeparately && (!NativeReadsPaused || row.Catalog.VendorTarget is not null)
-        && AppUpdateEligibility.CanReview(row,clock.GetUtcNow())).ToArray() ?? [];
+        && RowPresentation.CanReviewHere(row,clock.GetUtcNow())).ToArray() ?? [];
     public int AutomaticUpdateCount => AutomaticUpdateQueue.Count;
     public bool CanStartBatch=>AutomaticUpdateCount>=2 && AreUpdateActionsEnabled;
     public IDisposable? TryBeginUpdateCommand()
@@ -112,7 +112,7 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
         return AreUpdateActionsEnabled && current is not null
             && current.Installed == row.Installed && current.Catalog.Latest == row.Catalog.Latest && current.Catalog.VendorTarget == row.Catalog.VendorTarget
             && (!NativeReadsPaused||current.Catalog.VendorTarget is not null)
-            && Upracadabra.Core.AppUpdates.AppUpdateEligibility.CanReview(current, clock.GetUtcNow());
+            && RowPresentation.CanReviewHere(current, clock.GetUtcNow());
     }
     public const string RefreshCancelledMessage = "Refresh cancelled";
     private bool refreshCancelledNoticeVisible;
@@ -361,7 +361,7 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
             && !row.IsStale && !AppStatusEvaluator.IsStale(row.Catalog, now) && !row.Catalog.IdentityConflict
             && row.Catalog.VendorTarget is null && RowPresentation.HasNewerObservation(row, now)
             && Upracadabra.Core.Store.StorePreferencePolicy.GetOpinion(row, now) == Upracadabra.Core.Store.StoreCheckOutcome.Unknown
-            && (AppUpdateEligibility.CanReview(row, now) || RowPresentation.HasPageAction(row, now))).ToArray();
+            && (RowPresentation.CanReviewHere(row, now) || RowPresentation.HasPageAction(row, now))).ToArray();
         foreach (var legacy in runtimes.Where(row => row.Catalog.Servicing is not null))
         {
             if (runtimes.Count(active => VCRuntimeServicingPolicy.SameUpdate(legacy, active, now)) == 1)
@@ -398,7 +398,7 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
                 || row.Catalog.DisplayLatest?.Relation == VersionRelation.Greater || row.Catalog.VendorTarget is not null
                 || row.Catalog.Store?.Outcome is StoreCheckOutcome.UpdateAvailable or StoreCheckOutcome.Failed
                 || row.Catalog.Observations.Any(x => x.Relation == VersionRelation.Greater)
-                || RowPresentation.HasPageAction(row, now) || AppUpdateEligibility.CanReview(row, now)) continue;
+                || RowPresentation.HasPageAction(row, now) || RowPresentation.CanReviewHere(row, now)) continue;
             if (!grouped.TryGetValue(owner, out var related)) grouped[owner] = related = [];
             related.Add(new(row, link.OtherVersion));
             nested.Add(member);
@@ -418,7 +418,7 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
                      let row = rows[index]
                      let framework = WindowsAppRuntimeVersionPolicy.SharedFramework(row, now)
                      where framework.HasValue && StorePreferencePolicy.GetOpinion(row, now) == StoreCheckOutcome.Unknown
-                        && !AppUpdateEligibility.CanReview(row, now)
+                        && !RowPresentation.CanReviewHere(row, now)
                         && row.Status is AppStatus.UpdateAvailable or AppStatus.NoNewerCatalogVersion or AppStatus.InstalledNewer
                      group (Index: index, Row: row, Version: framework.Value.Installed)
                         by (framework.Value.Architecture, row.Installed.Scope, row.Catalog.Latest!.Version);
@@ -869,7 +869,7 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
         AppSortColumn.Status => row.Status.ToString(), AppSortColumn.InstalledVersion => row.Installed.InstalledVersion ?? "", _ => RowPresentation.AvailableVersion(row, clock.GetUtcNow()) };
 
     private bool UnresolvedSortVersion(AppRow row, string value) => string.IsNullOrWhiteSpace(value) || value.Equals("unknown", StringComparison.OrdinalIgnoreCase)
-        || !value.Any(char.IsDigit) || (sortColumn == AppSortColumn.InstalledVersion ? row.Installed.ConflictingVersions : AppUpdateEligibility.CanReview(row,clock.GetUtcNow()) ? false : row.Catalog.DisplayLatest is { } display ? display.Relation == VersionRelation.Unknown : !row.Catalog.CandidatesComparable || row.Catalog.Relation == VersionRelation.Unknown);
+        || !value.Any(char.IsDigit) || (sortColumn == AppSortColumn.InstalledVersion ? row.Installed.ConflictingVersions : RowPresentation.CanReviewHere(row,clock.GetUtcNow()) ? false : row.Catalog.DisplayLatest is { } display ? display.Relation == VersionRelation.Unknown : !row.Catalog.CandidatesComparable || row.Catalog.Relation == VersionRelation.Unknown);
 
     // Display ordering only. Update claims always use the native WinGet comparator.
     private static int CompareDisplayVersions(string a, string b)

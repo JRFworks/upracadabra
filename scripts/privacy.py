@@ -25,6 +25,7 @@ ROOT_FILES = LEGAL | {".gitignore", ".gitattributes", "Directory.Build.props",
 DOCS_ROOT = "295076322144b7d21a53eb9f4693591499d0d4da"
 PROJECT_ID = b"JRFworks <builds@jrf.invalid>"
 INPUTS = {"installer/Upracadabra.iss", "scripts/Pack.ps1", "scripts/privacy.py",
+          "scripts/Pack-Store.ps1", "installer/Store/AppxManifest.xml",
           "scripts/runtime.sha256", "scripts/approved-inputs.sha256"}
 CODE = {".cs", ".csproj", ".xaml", ".manifest", ".ps1", ".py"}
 BANNED = re.compile(
@@ -203,7 +204,27 @@ def validate_files(folder, expected):
                                 f"{len(expected - actual)} missing)")
 
 
-def payload(folder, version):
+def check_distribution(images, store):
+    app = images["Upracadabra.dll"]
+    worker = "--native-dependency-worker".encode("utf-16le")
+    elevation = "--native-elevated-batch".encode("utf-16le")
+    verb = "runas".encode("utf-16le")
+    require(worker in app, "Missing dependency worker")
+    if store:
+        for data in images.values():
+            require(elevation not in data and verb not in data, "Unexpected elevation support")
+        for marker in (b"GitHubInstallerUpdateBackend", b"WindowsInstallerLauncher"):
+            require(marker not in app, "Unexpected desktop self-update support")
+        require(b"StoreManaged" in app, "Missing Store policy")
+    else:
+        platform = images["Upracadabra.Platform.Windows.dll"]
+        require(elevation in app and elevation in platform and verb in platform,
+                "Missing desktop approval worker")
+        require(b"GitHubInstallerUpdateBackend" in app and b"StoreManaged" not in app,
+                "Unexpected desktop update policy")
+
+
+def payload(folder, version, store=False):
     runtime = hashes("runtime.sha256")
     licenses = {p for p in hashes("approved-inputs.sha256") if p.startswith("LICENSES/")} | LEGAL
     require(not (runtime.keys() & (PRODUCT | licenses)), "Overlapping file policies")
@@ -215,9 +236,7 @@ def payload(folder, version):
     for name in PRODUCT:
         data = (folder / name).read_bytes()
         inspect_data(data, name, binary=not name.endswith(".json"), product=True)
-    app = (folder / "Upracadabra.dll").read_bytes()
-    for command in ["--native-elevated-batch", "--native-dependency-worker"]:
-        require(command.encode("utf-16le") in app, "Missing update worker")
+    check_distribution({p: (folder / p).read_bytes() for p in PRODUCT if p.endswith(".dll")}, store)
     config = json.loads((folder / "Upracadabra.runtimeconfig.json").read_bytes())["runtimeOptions"]
     require({"Microsoft.NETCore.App", "Microsoft.WindowsDesktop.App"} ==
             {x["name"] for x in config.get("includedFrameworks", [])}, "Missing bundled desktop runtime")
@@ -246,12 +265,17 @@ def main():
     parser.add_argument("phase", choices=["source", "payload", "installer"])
     parser.add_argument("--folder", type=Path)
     parser.add_argument("--version")
+    parser.add_argument("--store", action="store_true")
     args = parser.parse_args()
+    require(not args.store or args.phase == "payload", "Use --store with payload only")
     if args.phase == "source":
         source()
     else:
         require(args.folder and args.version, "Specify folder and version")
-        (payload if args.phase == "payload" else installer)(args.folder, args.version)
+        if args.phase == "payload":
+            payload(args.folder, args.version, args.store)
+        else:
+            installer(args.folder, args.version)
 
 
 if __name__ == "__main__":

@@ -46,6 +46,17 @@ dotnet run --project src/Upracadabra.App -c Release -r win-x64 --no-build
 
 Launching the app starts a real scan by default. Run tests from a regular Windows terminal without administrator privileges. Some tests verify that Windows refuses privileged operations. To remove a local build, close it and remove the build folder. If you used Setup, uninstall through **Settings → Apps → Installed apps**. Local preferences and recovery data are kept separately.
 
+### One source, two Windows packages
+
+The stable branch is `main`. Test the next version on `dev`. A release uses the same reviewed commit for both Windows formats. Keep build logs, inventories, signing keys, Partner Center data and binaries outside Git.
+
+| Format | Updates to Upracadabra | Updates to other apps |
+| --- | --- | --- |
+| Desktop | Signed Setup releases | WinGet and reviewed desktop actions. Some require Windows approval. |
+| Microsoft Store | Managed by the Store | WinGet runs as the current user. An installer may request permission. Apps requiring a privileged caller need an external update. |
+
+Use separate build output folders when passing `--artifacts-path`. Test the packaged policy with `dotnet test tests/Upracadabra.Tests -c Release -r win-x64 -p:Distribution=Store`. A Store build uses Windows package storage and needs to be packaged to launch.
+
 ### Check a release candidate
 
 The [Windows build](.github/workflows/windows.yml) checks the public history, runs tests and builds the app on GitHub Actions. It has read-only repository access and publishes no binaries.
@@ -57,6 +68,8 @@ python -I -B tests/privacy_tests.py
 python -I -B scripts/privacy.py source
 ./tests/Upracadabra.Tests/PackScriptContractTests.ps1
 ```
+
+For a local Store test, use `./scripts/Pack-Store.ps1 -Lab` with the Windows SDK 10.0.26100.0 installed. The script checks the complete payload and the MSIX contents. Only test this unsigned package in an isolated Windows 11 x64 environment with its own test signing certificate. A submission build requires `-PartnerIdentity` pointing to an external JSON file with the exact reserved Name, Publisher, PublisherDisplayName and DisplayName, plus an explicit four-part `-PackageVersion` ending in zero. Packaging does not publish or sign anything.
 
 For maintainers, `./scripts/Pack.ps1 -Candidate` prepares a local, unsigned installer with Inno Setup 7 and the pinned .NET 10.0.16 runtime. Add `-Dev` for a preview. The script expects reviewed inputs and project attribution throughout the release history. It refuses to overwrite prior builds. Keep generated files, diagnostics and machine data out of commits. Use synthetic fixtures for contributions.
 

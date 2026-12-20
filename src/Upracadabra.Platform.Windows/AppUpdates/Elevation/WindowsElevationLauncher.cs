@@ -8,19 +8,40 @@ public sealed class WindowsElevationLauncher
  public static ProcessStartInfo CreateStartInfo(ElevationPeerFacts parent,Guid pipeId,string batchDigest)
  {
   if(parent.Elevated||!parent.ProtectedImage||parent.ProcessId<=0||parent.CreatedUtcTicks<=0||pipeId==Guid.Empty||!ElevationBatchSeal.IsValid(batchDigest))
-   throw new ElevationIdentityException("Administrator approval requires the installed app in Program Files. Reinstall with Setup and reopen Upracadabra normally.");
+   throw new ElevationIdentityException("Update workers require a protected installation. Open the installed app normally.");
+#if STORE_PACKAGE
+  var info=new ProcessStartInfo(parent.ImagePath){UseShellExecute=false,CreateNoWindow=true,WindowStyle=ProcessWindowStyle.Hidden,WorkingDirectory=Path.GetDirectoryName(parent.ImagePath)!};
+  const string operation="--native-dependency-worker";
+#else
   var info=new ProcessStartInfo(parent.ImagePath){UseShellExecute=true,Verb="runas",WindowStyle=ProcessWindowStyle.Hidden,WorkingDirectory=Path.GetDirectoryName(parent.ImagePath)!};
-  foreach(var value in new[]{"--native-elevated-batch",pipeId.ToString("N"),parent.ProcessId.ToString(CultureInfo.InvariantCulture),parent.CreatedUtcTicks.ToString(CultureInfo.InvariantCulture),batchDigest})info.ArgumentList.Add(value);
+  const string operation="--native-elevated-batch";
+#endif
+  foreach(var value in new[]{operation,pipeId.ToString("N"),parent.ProcessId.ToString(CultureInfo.InvariantCulture),parent.CreatedUtcTicks.ToString(CultureInfo.InvariantCulture),batchDigest})info.ArgumentList.Add(value);
   return info;
  }
+#if !STORE_PACKAGE
  public Task<IElevatedUpdateSession> LaunchAsync(ConfirmedUpdateBatch batch,CancellationToken ct)=>LaunchCoreAsync(batch,ct,false);
+#endif
  public Task<IElevatedUpdateSession> LaunchDependencyAsync(ConfirmedUpdateBatch batch,CancellationToken ct)=>LaunchCoreAsync(batch,ct,true);
  private async Task<IElevatedUpdateSession> LaunchCoreAsync(ConfirmedUpdateBatch batch,CancellationToken ct,bool dependency)
  {
   ct.ThrowIfCancellationRequested();var parent=WindowsProcessIdentity.Capture(Environment.ProcessId);var pipeId=Guid.NewGuid();ProcessStartInfo info;
-  try{info=CreateStartInfo(parent,pipeId,ElevationBatchSeal.Digest(batch));if(dependency){
-    if(batch.Reviews.Count!=1||batch.Reviews[0].RequiresAdministratorApproval||UpdaterDependencyPolicy.Bind(batch.Reviews[0].Row.Installed,batch.Reviews[0].Row.Catalog.Latest?.SourceId,batch.Reviews[0].Row.Catalog.Latest?.PackageId,batch.Reviews[0].Row.Catalog.Latest?.Version) is null)throw new ElevationIdentityException("Exact dependency review required.");
-    info.UseShellExecute=false;info.Verb="";info.CreateNoWindow=true;info.ArgumentList[0]="--native-dependency-worker";}}catch(ElevationIdentityException error){throw new ElevationLaunchFailureException(error.Message);}
+  try
+  {
+   if (UpdateDistribution.IsStore && !dependency)
+    throw new ElevationIdentityException("Only a dependency update can use this worker.");
+   info=CreateStartInfo(parent,pipeId,ElevationBatchSeal.Digest(batch));
+   if (dependency)
+   {
+    if (batch.Reviews.Count != 1 || batch.Reviews[0].RequiresAdministratorApproval)
+     throw new ElevationIdentityException("One unprivileged dependency review required.");
+    var row=batch.Reviews[0].Row;
+    if (UpdaterDependencyPolicy.Bind(row.Installed,row.Catalog.Latest?.SourceId,row.Catalog.Latest?.PackageId,row.Catalog.Latest?.Version) is null)
+     throw new ElevationIdentityException("Exact dependency review required.");
+    info.UseShellExecute=false;info.Verb="";info.CreateNoWindow=true;info.ArgumentList[0]="--native-dependency-worker";
+   }
+  }
+  catch(ElevationIdentityException error){throw new ElevationLaunchFailureException(error.Message);}
   var pipe=ElevationLocalPipe.Create(pipeId,parent.UserSid);Process? child=null;
   try
   {

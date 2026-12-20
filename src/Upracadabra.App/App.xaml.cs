@@ -26,10 +26,18 @@ public partial class App : Application
 #endif
     private static void RunStartup(string[] args)
     {
+#if STORE_PACKAGE
+        if(args.Length>0&&args[0]=="--native-dependency-worker")
+#else
         if(args.Length>0&&args[0] is "--native-elevated-batch" or "--native-dependency-worker")
+#endif
         {Environment.ExitCode=global::Upracadabra.Platform.Windows.AppUpdates.Elevation.WindowsElevatedBatchHost.RunAsync(args).GetAwaiter().GetResult();return;}
         if(global::Upracadabra.Platform.Windows.AppUpdates.Elevation.WindowsProcessIdentity.IsElevated())
+#if STORE_PACKAGE
+        {MessageBox.Show("Open Upracadabra normally.","Upracadabra!");return;}
+#else
         {MessageBox.Show("Open Upracadabra normally. Windows approval is requested only for confirmed updates.","Upracadabra!");return;}
+#endif
 
 #if UI_DIAGNOSTICS
         var (app, smoke) = CreateHarness(args);
@@ -100,8 +108,12 @@ public partial class App : Application
         var flow=new DependencyUpdateFlow(NativeReadLifetime.Shared,()=>global::Upracadabra.Platform.Windows.AppUpdates.Elevation.OwnedWorkerLifetime.Shared.DrainAsync(TimeSpan.FromSeconds(30)),new WindowsDependencyWorker().RunAsync,os.ReadAsync,os.UserSid);
         var recovery=enableRecovery?new DependencyFirstRecovery(dependency,CreateAttemptRecovery(journal)):null;
         return new AppUpdateBackendRouter([
+#if STORE_PACKAGE
+            new("winget",ManifestResolver.PublicSourceId,new WinGetAppUpdateBackend(diagnostic:diagnostic,attempts:new UpdateAttemptCoordinator(journal,recovery),dependencyFlow:flow))]);
+#else
             new(FirefoxVendorPolicy.Adapter,FirefoxVendorPolicy.Source,new FirefoxVendorBackend(new WindowsFirefoxVendorEnvironment(),new FirefoxVendorMetadata(),new UpdateAttemptCoordinator(journal),reviews=>new ElevationBatchSession(new ConfirmedUpdateBatch(reviews),new global::Upracadabra.Platform.Windows.AppUpdates.Elevation.WindowsElevationLauncher().LaunchAsync))),
             new("winget",ManifestResolver.PublicSourceId,new WinGetAppUpdateBackend(diagnostic:diagnostic,attempts:new UpdateAttemptCoordinator(journal,recovery),createElevationBatch:reviews=>new ElevationBatchSession(new ConfirmedUpdateBatch(reviews),new global::Upracadabra.Platform.Windows.AppUpdates.Elevation.WindowsElevationLauncher().LaunchAsync),dependencyFlow:flow))]);
+#endif
     }
     private sealed class DependencyFirstRecovery(DependencyRegistrationRecovery dependency,WinGetDownloadCancellationRecovery native):IUpdateAttemptRecovery
     {
@@ -113,11 +125,22 @@ public partial class App : Application
     }
     public static string LocalDataDirectory()
     {
+#if STORE_PACKAGE
+        // Packaged classic apps redirect new LocalAppData writes here. Use the
+        // same physical directory as the previous package. The journal must
+        // verify every handle without accepting arbitrary redirection.
+        var cache = global::Windows.Storage.ApplicationData.Current.LocalCacheFolder.Path;
+        if (!Path.IsPathFullyQualified(cache)) throw new IOException("Package storage unavailable.");
+        return Path.Combine(cache, "Local", "Upracadabra", "data");
+#else
         var id = new Guid("F1B32785-6FBA-4FCF-9D55-7B8E7F157091");
         Marshal.ThrowExceptionForHR(SHGetKnownFolderPath(ref id, 0, IntPtr.Zero, out var pointer));
         try { return Path.Combine(Marshal.PtrToStringUni(pointer)!, "Upracadabra", "data"); } finally { Marshal.FreeCoTaskMem(pointer); }
+#endif
     }
+#if !STORE_PACKAGE
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern int SHGetKnownFolderPath(ref Guid id, uint flags, IntPtr token, out IntPtr path);
+#endif
 #if !UI_DIAGNOSTICS
     internal bool IsHighContrast => SystemParameters.HighContrast;
     internal bool ReducedMotionPreview => false;

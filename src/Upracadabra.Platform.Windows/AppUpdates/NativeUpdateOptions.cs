@@ -51,6 +51,17 @@ internal static class NativeUpdateOptions
         options.PackageInstallScope = PackageInstallScope.System;
         options.PackageInstallMode = PackageInstallMode.Silent;
     }
+    // Private comparison for one reviewed x64 all-users installer only.
+    internal static void SetNotepadMode(INativeUpdateOptions options, string scope)
+    {
+        if (scope != "machine") throw new InvalidOperationException("Machine scope required.");
+        Configure(options, scope);
+        options.PackageInstallScope = PackageInstallScope.System;
+        options.AllowedArchitectures.Add(ProcessorArchitecture.X64);
+        options.InstallerType = PackageInstallerType.Nullsoft;
+        options.PackageInstallMode = PackageInstallMode.Silent;
+    }
+    internal static void SetNotepadMode(InstallOptions options, string scope) => SetNotepadMode(new SdkOptions(options), scope);
     internal static InstallOptions Create(string scope, string? desktopPackage = null)
     {
         var options=new InstallOptions();
