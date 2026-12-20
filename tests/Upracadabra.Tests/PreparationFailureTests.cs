@@ -16,7 +16,17 @@ public sealed class PreparationFailureTests
         Assert.Null(error.Failure.NativeHResult); Assert.Equal(unchecked((int)0x80131509), error.Failure.ManagedHResult);
         Assert.Equal(available, error.Failure.Steps.Last().NativeUpdateAvailable);
         Assert.Equal(native, error.Failure.Steps.Last().NativeDefault);
-        Assert.DoesNotContain("0x80131509", error.Message); Assert.Contains("official page", error.Message);
+        Assert.DoesNotContain("0x80131509", error.Message); Assert.Contains("Check now", error.Message);
+    }
+    [Fact] public void NoFailureMessageRequiresAnUnnamedRefreshOrAnUnverifiedWebsite()
+    {
+        foreach (var stage in Enum.GetValues<AppUpdatePreparationStage>())
+        {
+            var failure = AppUpdatePreparationFailure.FromException(new InvalidOperationException("Private diagnostic"), stage);
+            Assert.DoesNotContain("refresh", failure.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("official page", failure.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("Private diagnostic", failure.Message);
+        }
     }
     [Fact] public void NativeComErrorAndManagedPolicyErrorRemainDistinct()
     {

@@ -28,9 +28,10 @@ public sealed class OutcomeDownloadActionTests
         resultRow.Disclosure.IsChecked=true;
         var links=resultRow.Options.Children.OfType<Button>().ToArray();
         Assert.Equal(inDetails?2:1,links.Length);
-        var link=Assert.Single(links,b=>AutomationProperties.GetName(b).StartsWith("Download:"));
-        Assert.Equal("Download",Assert.IsType<TextBlock>(link.Content).Text);
-        Assert.Equal($"Download: open the verified official page in your browser for {row.Installed.Name}",AutomationProperties.GetName(link));
+        var link=Assert.Single(links,b=>AutomationProperties.GetName(b).StartsWith("Open "));
+        Assert.Equal("dotnet.microsoft.com ↗",Assert.IsType<TextBlock>(link.Content).Text);
+        Assert.Equal(expected.AbsoluteUri, link.ToolTip);
+        Assert.Equal($"Open dotnet.microsoft.com in your browser for {row.Installed.Name}",AutomationProperties.GetName(link));
         link.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.Equal(expected,Assert.Single(opened));Assert.Equal(0,rechecks);
         clock.Now=clock.Now.AddDays(2);Assert.Null(outcome.GetOfficialPage(clock.Now));

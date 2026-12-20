@@ -112,7 +112,7 @@ public sealed class IndependentPresentationTests
         Assert.Contains("Contradictory publisher", text);
         Assert.Contains("Retained independent binding observations (unresolved)", text);
         Assert.DoesNotContain("Independent installed-product proof", text);
-        Assert.Contains("binding changed; refresh required", text);
+        Assert.Contains("binding changed. Select Check now", text);
     }
     private static object Convert(AppRow row, string property) => new RowConverter().Convert(row, typeof(object), property, CultureInfo.InvariantCulture);
     [Fact] public async Task WpfConverterShowsReferenceVersionWithoutComparisonArrow()
@@ -159,16 +159,16 @@ public sealed class IndependentPresentationTests
     {
         var original = await Reference(true, "8.7"); var row = original with { Installed = original.Installed with { Publisher = "Other" } };
         Assert.False(RowPresentation.HasNewerObservation(row));
-        Assert.Contains("binding changed; refresh required", RowDetailsFormatter.Format(row));
+        Assert.Contains("binding changed. Select Check now", RowDetailsFormatter.Format(row));
         Assert.DoesNotContain("current check", RowDetailsFormatter.Format(row));
     }
-    [Fact] public async Task StaleReferenceKeepsRefreshQualifierAndNoAction()
+    [Fact] public async Task StaleReferenceRequiresNewCheckAndOffersNoWebAction()
     {
         var original = await Reference(); var display = original.Catalog.DisplayLatest! with { State = ObservationState.Stale };
         var row = original with { IsStale = true, Catalog = original.Catalog with { DisplayLatest = display, Observations = [display] } };
-        Assert.Equal("", Convert(row, "Status"));
+        Assert.Equal("Check needed", Convert(row, "Status"));
         Assert.Equal(Visibility.Collapsed, Convert(row, "PageActionVisible"));
-        Assert.Contains("refresh required", RowDetailsFormatter.Format(row));
+        Assert.Contains("Select Check now", RowDetailsFormatter.Format(row));
     }
     [Fact] public void WpfTemplateSeparatesReferenceNumberFromArrowAndMakesLimitsAccessible()
     {

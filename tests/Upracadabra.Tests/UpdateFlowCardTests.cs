@@ -141,6 +141,50 @@ public class UpdateFlowCardTests
     });
 
     [Fact]
+    public void RejectedIdentityOffersOneExplicitScanWithoutOpeningOldLinksOrShowingStackTraces() => Sta(() =>
+    {
+        var row = OwnerOutcomeFixtures.WrongCopy();
+        var failure = AppUpdatePreparationFailure.FromException(
+            new InvalidOperationException("Synthetic private detail. Refresh or use its official page."),
+            AppUpdatePreparationStage.InstalledIdentity);
+        var item = new BatchItemOutcome(row, BatchItemDisposition.Blocked, failure.Message, PreparationFailure:failure);
+        var modal = ModalContent.Results(new([item], 0, false), _ => throw new InvalidOperationException());
+        Assert.Equal("Check needed", modal.Heading);
+        Assert.Equal("Check now", modal.ConfirmButton.Content);
+        Assert.Equal(Visibility.Visible, modal.ConfirmButton.Visibility);
+        Assert.True(modal.CancelButton.IsDefault);
+        var card = Assert.Single(modal.Body.Children.OfType<UpdateAppCard>());
+        Assert.DoesNotContain("official page", card.Advice.Text, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(card.Options.Children);
+        card.Disclosure.IsChecked = true;
+        card.Technical.IsExpanded = true;
+        Assert.Contains("InstalledIdentity", card.Diagnostics.Text);
+        Assert.DoesNotContain("Synthetic private detail", card.Diagnostics.Text);
+        Assert.DoesNotContain("Refresh", card.Diagnostics.Text, StringComparison.OrdinalIgnoreCase);
+        bool? request = null;
+        modal.DismissRequested += value => request = value;
+        modal.ConfirmButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.True(request);
+    });
+
+    [Fact]
+    public void RescanIsHiddenForRestartWaitOrPossibleRunningInstaller() => Sta(() =>
+    {
+        var row = BatchElevationTests.Review("Fixture.A").Row;
+        var second = BatchElevationTests.Review("Fixture.B").Row;
+        var recheck = new BatchItemOutcome(row, BatchItemDisposition.PendingActivation, "Waiting");
+        var alone = ModalContent.Results(new([recheck], 1, false), null);
+        Assert.Equal(Visibility.Visible, alone.ConfirmButton.Visibility);
+        foreach (var reason in new[] { BatchItemDisposition.Uncertain, BatchItemDisposition.RestartRequired,
+            BatchItemDisposition.PendingRegistration })
+        {
+            var modal = ModalContent.Results(new([recheck, new(second, reason, "Wait")], 2, false), null);
+            Assert.Equal(Visibility.Collapsed, modal.ConfirmButton.Visibility);
+            Assert.Equal("Done", modal.CancelButton.Content);
+        }
+    });
+
+    [Fact]
     public void ResultsKeepFailuresFirstAndExcludedAppsOutOfTheCount() => Sta(() =>
     {
         var a = BatchElevationTests.Review("Fixture.A").Row;

@@ -125,7 +125,8 @@ public partial class MainWindow
         }
         if (headerClosing) return;
         PresentInlineResult(lastBatchResult);
-        if (monitor is { Hidden:false } && !ModalActive && !viewModel.RefreshOperationActive)
+        var rejected = monitor is null && lastBatchResult.Items is [var item] && MainWindowViewModel.RegistrationRejected(item);
+        if ((monitor is { Hidden:false } || rejected) && !ModalActive && !viewModel.RefreshOperationActive)
         {
             AppUpdateBanner.Visibility = Visibility.Collapsed;
             await ShowResultsAsync(lastBatchResult);

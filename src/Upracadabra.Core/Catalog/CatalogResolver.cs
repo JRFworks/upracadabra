@@ -179,13 +179,13 @@ public sealed class CatalogResolver(IReadOnlyCatalog catalog, bool checkPublishe
         catch (Exception error)
         {
             copy = new(InstalledCopyState.Failed, installed.Identity, greatest.SourceId, greatest.PackageId,
-                installed.InstalledVersion, null, null, $"Installed-copy targeting check failed (0x{error.HResult:X8}). Refresh or use the official page.");
+                installed.InstalledVersion, null, null, $"Installed-copy targeting check failed (0x{error.HResult:X8}). Select Check now to try again.");
         }
         if (copy is not null)
         {
             if (!copy.Binds(installed, greatest))
                 copy = new(InstalledCopyState.Unknown, installed.Identity, greatest.SourceId, greatest.PackageId,
-                    installed.InstalledVersion, null, null, "Installed-copy assessment did not bind this registration. Refresh or use the official page.");
+                    installed.InstalledVersion, null, null, "Installed-copy assessment did not bind this registration. Select Check now to try again.");
             if (copy.State == InstalledCopyState.Exact && servicingVersion is null && !servicingFailed)
             {
                 comparable = WindowsAppRuntimeVersionPolicy.CanCompare(installed, copy.MappedInstalledVersion) && WindowsAppRuntimeVersionPolicy.CanCompare(installed, greatest.Version);
@@ -200,7 +200,7 @@ public sealed class CatalogResolver(IReadOnlyCatalog catalog, bool checkPublishe
         // Manifest-enriched facts alone cannot replace it.
         var nativeOffer = copy?.UpdateAssessment?.CanOffer(originalInstalled, copy, greatest, DateTimeOffset.UtcNow) == true;
         if (!nativeOffer)
-            link = link with { Reason = "WinGet has not confirmed an available update for this exact installation. The catalog version is a reference; refresh or use the official page." };
+            link = link with { Reason = "WinGet has not confirmed an available update for this exact installation. The catalog version is a reference. Select Check now to try again." };
         var resolved = Result(CheckOutcome.Success, MatchConfidence.High, greatest, relation, evidence) with
         { Link = link, ProductPage = productPage, InstalledCopy = copy, CandidatesComparable = comparable, Servicing = servicing };
         if (!mayService || relation != VersionRelation.Greater || catalog is not IRuntimeDownloadSource microsoft

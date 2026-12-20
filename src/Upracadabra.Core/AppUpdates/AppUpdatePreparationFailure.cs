@@ -23,11 +23,14 @@ public sealed record AppUpdatePreparationFailure(AppUpdatePreparationStage Stage
         return new(stage, error is DesktopUpgradeBusyException ? error.Message : stage switch
         {
             AppUpdatePreparationStage.Reconciliation => "A previous update needs checking before another can start.",
-            AppUpdatePreparationStage.NativeApplicability => "WinGet cannot update this installation to the reviewed version. Refresh or use its official page.",
-            AppUpdatePreparationStage.PostVerification => "WinGet finished, but this installation could not be verified as updated. Refresh to check again.",
-            AppUpdatePreparationStage.InstalledIdentity => "The installation changed or could not be verified. Refresh or use its official page.",
-            AppUpdatePreparationStage.SourceConnection => "WinGet source check did not complete. Refresh or use its official page.",
-            _ => "The update could not be prepared. Refresh or use its official page."
+            AppUpdatePreparationStage.NativeApplicability => "WinGet couldn’t offer this version for your installation. Select Check now to see the latest options.",
+            AppUpdatePreparationStage.PostVerification => "The installer finished. Select Check now to verify the installed version.",
+            AppUpdatePreparationStage.InstalledIdentity or AppUpdatePreparationStage.LocalInstallation =>
+                "We couldn’t confirm the installed version. The app may have changed since the last scan.",
+            AppUpdatePreparationStage.SourceConnection => "WinGet couldn’t reach its catalog. Select Check now to try again.",
+            AppUpdatePreparationStage.CatalogCorrelation => "WinGet couldn’t match this app to a single installation. Select Check now to try again.",
+            AppUpdatePreparationStage.ManifestBinding => "We couldn’t verify the installer for this version. Select Check now to check for a newer release.",
+            _ => "We couldn’t prepare this update. Select Check now to try again."
         },
             detail.Length <= 8192 ? detail : detail[..8192], origin,
             origin == UpdateErrorOrigin.Native ? error.HResult : null,

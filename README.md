@@ -20,6 +20,8 @@ Select **Check now**. The **Updates** tab lists available updates. Use **All app
 
 The batch button counts only updates that can run together. Store and publisher actions stay separate. If WinGet cannot confirm the installer during the scan, you can still review the update individually.
 
+Another updater may change an app after you scan. If Windows can no longer confirm the installation during review, Upracadabra skips it and marks the previous version **Last seen** in app details. Select **Check now** to see what is currently installed. This starts a scan without installing anything.
+
 Store checks run alongside other sources. The scan shows the current step and elapsed time. Results appear after Upracadabra has matched the records and checked for duplicates.
 
 The Store can leave an update off its list. Upracadabra checks unlisted apps individually when Windows can identify them. A previous offer moves an app up the queue. Only a fresh result can put it in **Updates**. Open **Scan details (partial)** to see how many checks timed out or whether the list was unavailable. Use **Check now** to try again.

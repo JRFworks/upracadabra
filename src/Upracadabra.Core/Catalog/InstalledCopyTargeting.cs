@@ -42,15 +42,15 @@ public sealed class InstalledCopyTargeting(IInstalledCopyCatalog catalog)
             var localSearch = await catalog.FindLocalAsync(app, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             if (localSearch.Truncated || localSearch.Matches.Count > 1)
-                return Result(InstalledCopyState.Ambiguous, "Exact local registration lookup is ambiguous or truncated. Refresh or use the official page.");
+                return Result(InstalledCopyState.Ambiguous, "Exact local registration lookup is ambiguous or truncated. Select Check now to try again.");
             if (localSearch.Matches.Count == 0 || string.IsNullOrWhiteSpace(localSearch.Matches[0].Version))
-                return Result(InstalledCopyState.Missing, "The exact local installed registration is missing. Refresh or use the official page.");
+                return Result(InstalledCopyState.Missing, "The exact local installed registration is missing. Select Check now to try again.");
             local = localSearch.Matches[0];
             if (DesktopUpgrade.Applies(packageId) && (!local.PackageId.Equals(DesktopUpgrade.LocalId(app), StringComparison.OrdinalIgnoreCase)
                     || local.PackageFamilyNames.Count != 0)
                 || !Matches(app, local) || local.Version != app.InstalledVersion || local.Channel != app.Channel
                 || !string.IsNullOrWhiteSpace(app.InstallerType) && local.InstallerType != app.InstallerType)
-                return Result(InstalledCopyState.Unknown, "Local identity, raw version, channel or technology differs from this registration. Refresh or use the official page.");
+                return Result(InstalledCopyState.Unknown, "Local identity, raw version, channel or technology differs from this registration. Select Check now to try again.");
             var provenScope = local.Scope;
             if (local.InstallerType == "msix")
             {
@@ -62,21 +62,21 @@ public sealed class InstalledCopyTargeting(IInstalledCopyCatalog catalog)
                 var registrations = await catalog.FindCurrentUserMsixAsync(app.PackageFamilyName, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
                 if (registrations.Count == 0)
-                    return Result(InstalledCopyState.Missing, "The exact current-user OS package registration is missing. Refresh or use the official page.");
+                    return Result(InstalledCopyState.Missing, "The exact current-user OS package registration is missing. Select Check now to try again.");
                 if (registrations.Count != 1)
-                    return Result(InstalledCopyState.Ambiguous, "The current-user OS package registration is ambiguous. Refresh or use the official page.");
+                    return Result(InstalledCopyState.Ambiguous, "The current-user OS package registration is ambiguous. Select Check now to try again.");
                 var registration = registrations[0];
                 if (!registration.PackageFamilyName.Equals(app.PackageFamilyName, StringComparison.OrdinalIgnoreCase)
                     || registration.Version != local.Version || string.IsNullOrWhiteSpace(registration.FullName)
                     || app.IdentityEvidence.Any(witness => witness.Kind == "msix"
                         && witness.Key.Equals(app.PackageFamilyName, StringComparison.OrdinalIgnoreCase)
                         && !string.IsNullOrWhiteSpace(witness.FullName) && witness.FullName != registration.FullName))
-                    return Result(InstalledCopyState.Unknown, "Current-user OS package family, raw version or retained registration changed. Refresh or use the official page.");
+                    return Result(InstalledCopyState.Unknown, "Current-user OS package family, raw version or retained registration changed. Select Check now to try again.");
                 msixProof = registration;
                 provenScope = "user";
             }
             else if (local.Scope != app.Scope)
-                return Result(InstalledCopyState.Unknown, "Local installed scope differs from this registration. Refresh or use the official page.");
+                return Result(InstalledCopyState.Unknown, "Local installed scope differs from this registration. Select Check now to try again.");
             var scoped = await catalog.FindScopedAsync(app, sourceId, packageId, provenScope, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             if (scoped.Truncated || scoped.Matches.Count > 1)
@@ -99,7 +99,7 @@ public sealed class InstalledCopyTargeting(IInstalledCopyCatalog catalog)
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception error)
         {
-            return Result(InstalledCopyState.Failed, $"Installed-copy targeting check failed (0x{error.HResult:X8}). Refresh or use the official page.");
+            return Result(InstalledCopyState.Failed, $"Installed-copy targeting check failed (0x{error.HResult:X8}). Select Check now to try again.");
         }
     }
     private static bool Matches(InstalledApp app, InstalledCopySnapshot snapshot) =>

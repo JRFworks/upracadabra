@@ -23,7 +23,7 @@ public static class RowDetailsFormatter
         }
         Add("App", app.Name);
         Add("Publisher", app.Publisher);
-        Add("Installed", RowPresentation.InstalledVersion(row));
+        Add(row.IsStale ? "Last seen" : "Installed", RowPresentation.InstalledVersion(row));
         if (RowPresentation.HasVisibleAvailableVersion(row, now) && !row.IsStale)
             Add(RowPresentation.IsIndependentReference(row, now) && !RowPresentation.CanReviewHere(row, now)
                 ? "Reference" : "Available", RowPresentation.AvailableVersion(row, now));
@@ -231,7 +231,7 @@ public static class RowDetailsFormatter
         {
             var binding = observation.Binding;
             if (binding.IndependentIdentity) text.Append("\n" + (row.Catalog.IdentityConflict ? "Retained independent binding observations (unresolved): " : "Independent installed-product proof: ") + string.Join("; ", binding.IdentityEvidence.Select(x => $"{x.Kind}: {x.Key} | {x.Name} | {x.Publisher} | {x.Scope} | view {x.View ?? "unknown"} | raw version {RawObservation(x.Version)}")));
-            text.Append($"\n\nProvider: {binding.ProviderId} | Source: {binding.SourceId} | Package: {binding.PackageId} | Installed channel: {Channel(binding.Channel)} | Release channel: {Channel(binding.ReleaseChannel ?? binding.Channel)}\nObserved: {observation.Version ?? "unknown"} | Relation: {observation.Relation} | State: {observation.State} | {(!binding.Binds(row.Installed) ? "binding changed; refresh required" : observation.IsFresh(DateTimeOffset.UtcNow) ? "current check" : "refresh required")}\nChecked: {observation.CheckedAt.ToLocalTime():g} | Published: {observation.PublishedAt?.ToLocalTime().ToString("g") ?? "not supplied"}\nMetadata: {observation.MetadataUri?.AbsoluteUri ?? "not supplied"}\nOfficial page evidence: {observation.OfficialPage?.AbsoluteUri ?? "not verified"}\nInstance: {binding.InstalledIdentity} | Scope: {binding.Scope ?? "unknown"} | Architecture: {binding.Architecture ?? "unknown"}\n{observation.Evidence}");
+            text.Append($"\n\nProvider: {binding.ProviderId} | Source: {binding.SourceId} | Package: {binding.PackageId} | Installed channel: {Channel(binding.Channel)} | Release channel: {Channel(binding.ReleaseChannel ?? binding.Channel)}\nObserved: {observation.Version ?? "unknown"} | Relation: {observation.Relation} | State: {observation.State} | {(!binding.Binds(row.Installed) ? "binding changed. Select Check now" : observation.IsFresh(DateTimeOffset.UtcNow) ? "current check" : "Select Check now")}\nChecked: {observation.CheckedAt.ToLocalTime():g} | Published: {observation.PublishedAt?.ToLocalTime().ToString("g") ?? "not supplied"}\nMetadata: {observation.MetadataUri?.AbsoluteUri ?? "not supplied"}\nOfficial page evidence: {observation.OfficialPage?.AbsoluteUri ?? "not verified"}\nInstance: {binding.InstalledIdentity} | Scope: {binding.Scope ?? "unknown"} | Architecture: {binding.Architecture ?? "unknown"}\n{observation.Evidence}");
         }
         foreach (var related in row.Related)
             text.Append($"\n\n{(related.OtherVersion ? "Other WinGet record" : "Windows component")}\n")

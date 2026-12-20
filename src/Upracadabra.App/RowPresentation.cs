@@ -257,7 +257,7 @@ public static class RowPresentation
 
     public static string Status(AppRow row, DateTimeOffset now)
     {
-        if(row.IsStale)return "";
+        if(row.IsStale)return "Check needed";
         if(row.SharedRuntimeListedSeparately)return "Shared runtime";
         if (row.FollowUp == PreviousUpdate.Restart) return "Restart required";
         var store = StorePreferencePolicy.GetOpinion(row, now);
@@ -313,22 +313,22 @@ public static class RowPresentation
             : "Review this update individually. WinGet could not confirm the installer during the scan.";
         if (row.Status == AppStatus.NoNewerDownload) return "Microsoft’s download is no newer than the installed runtime.";
         if (row.Catalog.RuntimeDownload is not null && row.Status == AppStatus.UnknownVersion)
-            return "We couldn’t verify the version available from Microsoft. Refresh to check again.";
+            return "We couldn’t verify the version available from Microsoft. Select Check now to try again.";
         // IsStale also protects changed installations and unresolved checks; it is not proof of age expiry.
         if (now-row.Catalog.CheckedAt>TimeSpan.FromHours(24)
             || row.Catalog.Latest?.SourceUpdatedAt is {} updated && now-updated>TimeSpan.FromHours(24))
-            return "This update information has expired. Refresh to check again.";
+            return "This update information has expired. Select Check now.";
         if (CurrentServicing(row, now))
             return row.Catalog.Relation is VersionRelation.Equal or VersionRelation.Less
                 ? "A newer Visual C++ runtime is already installed for this entry."
                 : "The installed Visual C++ runtime components are older than the catalog release.";
         if (row.Catalog.InstalledCopy?.State==InstalledCopyState.Failed || row.Catalog.Outcome==CheckOutcome.Failed)
-            return "The installed update check failed. Refresh to try again.";
+            return "The installed update check failed. Select Check now to try again.";
         if (row.IsStale || AppStatusEvaluator.IsStale(row.Catalog,now))
-            return "This installation needs a fresh update check. Refresh to check again.";
+            return "Select Check now to verify this installation.";
         if (FirefoxPrivacyPolicy.BlocksNative(row)) return FirefoxPrivacyPolicy.BlockedReason;
         if (row.Catalog.IdentityConflict || row.Installed.IdentityEvidenceIncomplete || row.Installed.HasConflictingKnownChannels)
-            return "The installed application could not be matched reliably. Refresh to check again.";
+            return "We couldn’t match this installation. Select Check now to try again.";
 
         if (!row.Catalog.CandidatesComparable && WindowsAppRuntimeVersionPolicy.RequiredSeries(row.Installed) is not null)
             return "No update could be confirmed: Windows and the catalog use different version formats for this framework.";
@@ -355,8 +355,8 @@ public static class RowPresentation
                 null => "WinGet could not confirm whether this installation has an automatic update.",
                 _ => "WinGet has not confirmed a supported automatic update target for this installation." };
         if (copy?.UpdateAssessment is {} old && (now-old.ObservedAt>TimeSpan.FromHours(24) || old.SourceUpdatedAt is {} source && now-source>TimeSpan.FromHours(24)))
-            return "This update information has expired. Refresh to check again.";
-        return "WinGet has not confirmed an automatic update for this exact installation. Refresh to check again.";
+            return "This update information has expired. Select Check now.";
+        return "WinGet hasn’t confirmed an automatic update for this installation. Select Check now to try again.";
     }
     public static string ReviewDetails(AppUpdateReview review)
     {

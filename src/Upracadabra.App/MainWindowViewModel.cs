@@ -536,6 +536,9 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
         if (IsRefreshing) return;
         var rows = snapshot.Rows.Select(row =>
         {
+            // A rejected registration needs new evidence. Ageing the previous
+            // catalog or Store result cannot establish the installed version.
+            if (row is { IsStale:true, Status:AppStatus.NotChecked }) return row;
             if (row.Catalog.Store is not null || row.Catalog.RuntimeDownload is not null)
             {
                 var evaluated = AppStatusEvaluator.Evaluate(row.Installed, row.Catalog, now);
@@ -766,9 +769,38 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
             ? current.Installed.InstalledVersion : null;
     }
 
+    internal static bool RegistrationRejected(BatchItemOutcome item) => item is
+    {
+        Disposition: BatchItemDisposition.Blocked,
+        NativeResult: null,
+        PreparationFailure: { Origin: UpdateErrorOrigin.ManagedPolicy,
+            Stage: AppUpdatePreparationStage.InstalledIdentity or AppUpdatePreparationStage.LocalInstallation }
+    };
+
+    private void RetireUnconfirmedOffers(BatchUpdateResult result)
+    {
+        // Preparation found that Windows could no longer prove the old copy.
+        // Keep the registration, never claim an install, and invalidate only the
+        // specific observation that was checked. A new scan restores eligibility.
+        if (snapshot is not { } current || ShowingSavedList || IsRefreshing) return;
+        AppRow[]? changed = null;
+        foreach (var blocked in result.Items.Where(RegistrationRejected))
+        {
+            var original = blocked.Row;
+            var matches = current.Rows.Select((row,index) => (row,index))
+                .Where(entry => RowKey(entry.row) == RowKey(original)).Take(2).ToArray();
+            if (matches is not [(var row,var index)] || row.IsStale || row.Installed != original.Installed
+                || row.Catalog.CheckedAt != original.Catalog.CheckedAt || row.Catalog.Latest != original.Catalog.Latest) continue;
+            changed ??= current.Rows.ToArray();
+            changed[index] = row with { IsStale = true, Status = AppStatus.NotChecked };
+        }
+        if (changed is not null) SetSnapshot(current with { Rows = changed });
+    }
+
     public Task RefreshAfterCompletedUpdatesAsync(BatchUpdateResult result, Action? beforeScan = null)
     {
         if(dependencyClosed)return Task.CompletedTask;
+        RetireUnconfirmedOffers(result);
         var ended=result.Items.Where(x=>x.NativeResult?.CompletionEvidence==UpdateCompletionEvidence.NativeOperationCompleted&&x.Disposition!=BatchItemDisposition.PendingRegistration).ToArray();
         if(ended.Length==0)return Task.CompletedTask;
         lastInstallerCompletion = clock.GetUtcNow();
@@ -810,7 +842,7 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
         try { await cache.SaveAsync(updated, CancellationToken.None); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            cacheRecoveryIssue = "Results could not be saved. Check again to refresh the list.";
+            cacheRecoveryIssue = "Results could not be saved. Select Check now to try again.";
             Changed(nameof(CoverageWarnings));
         }
     }

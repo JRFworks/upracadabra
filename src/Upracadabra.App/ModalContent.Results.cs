@@ -24,6 +24,15 @@ internal sealed partial class ModalContent
                 : Describe(item, pending?.Invoke(item) == true))).ToArray();
         var updated = outcomes.Count(x => x.Display.Updated);
         var allCancelled = outcomes.Length > 0 && outcomes.All(x => x.Display.Cancelled);
+        // A single scan checks all affected apps. Never suggest scanning over
+        // a running installation, a restart, or a pending registration.
+        var offerScan = recheck is null && outcomes.Any(x => !x.Display.Updated &&
+            (x.Item.Disposition is BatchItemDisposition.Blocked or BatchItemDisposition.NeedsReview
+                or BatchItemDisposition.PendingActivation or BatchItemDisposition.FinishedUnverified
+                || x.Item.NativeResult?.Status is "NotUpdated" or "VerificationFailed"))
+            && result.Items.All(item => item.NativeResult?.RestartReported != true &&
+                item.Disposition is not (BatchItemDisposition.RestartRequired or BatchItemDisposition.Uncertain
+                    or BatchItemDisposition.PendingRegistration));
         var title = outcomes.Length switch
         {
             0 => "Update results",
@@ -31,16 +40,19 @@ internal sealed partial class ModalContent
             1 when allCancelled => "Update canceled",
             1 when outcomes[0].Item.Disposition == BatchItemDisposition.RestartRequired => "Restart required",
             1 when outcomes[0].Item.Disposition == BatchItemDisposition.PendingActivation => "Waiting for Windows",
+            1 when MainWindowViewModel.RegistrationRejected(outcomes[0].Item) => "Check needed",
             1 => "Update needs attention",
             _ when allCancelled => "Updates canceled",
             _ when updated == outcomes.Length => $"{updated} apps updated",
             _ => $"{updated} of {outcomes.Length} apps updated"
         };
-        var modal = new ModalContent(title, no:"Done", confirmation:false) { PreferredWidth=606, IsUpdatePanel=true };
-        modal.CancelButton.SetResourceReference(BackgroundProperty, "Gold");
-        modal.CancelButton.SetResourceReference(ForegroundProperty, "OnAccent");
-        modal.CancelButton.SetResourceReference(BorderBrushProperty, "Gold");
-        modal.CancelButton.FontWeight = FontWeights.SemiBold;
+        var modal = new ModalContent(title, "Check now", offerScan ? "Close" : "Done", confirmation:offerScan)
+            { PreferredWidth=606, IsUpdatePanel=true };
+        var primary = offerScan ? modal.ConfirmButton : modal.CancelButton;
+        primary.SetResourceReference(BackgroundProperty, "Gold");
+        primary.SetResourceReference(ForegroundProperty, "OnAccent");
+        primary.SetResourceReference(BorderBrushProperty, "Gold");
+        primary.FontWeight = FontWeights.SemiBold;
 
         // Problems come first, but successful installations remain part of the receipt.
         foreach (var (item, display) in outcomes.OrderBy(x => x.Display.Updated)) AddRow(item, display);
@@ -55,7 +67,8 @@ internal sealed partial class ModalContent
         void AddRow(BatchItemOutcome item, OutcomeDisplay display)
         {
             var card = new UpdateAppCard(item, display.Status, display.Message, display.Color, () => OutcomeDetails(item));
-            if (!display.Updated && item.Disposition is (BatchItemDisposition.Failed or BatchItemDisposition.Blocked or BatchItemDisposition.NeedsReview))
+            if (!display.Updated && !MainWindowViewModel.RegistrationRejected(item)
+                && item.Disposition is (BatchItemDisposition.Failed or BatchItemDisposition.Blocked or BatchItemDisposition.NeedsReview))
             {
                 if (reviewOptions is not null && compatibilityResolver?.Invoke(item) is not null)
                 {
@@ -65,12 +78,12 @@ internal sealed partial class ModalContent
                 }
                 else if (recheck is not null)
                 {
-                    var check = LinkButton("Check again");
+                    var check = LinkButton("Check now");
                     check.Click += (_, _) => recheck(item);
                     card.Options.Children.Add(check);
                 }
-                if (open is not null && item.GetOfficialPage(clock.GetUtcNow()) is not null)
-                    card.Options.Children.Add(OfficialPageButton(item, open, clock));
+                if (open is not null && item.GetOfficialPage(clock.GetUtcNow()) is { } page)
+                    card.Options.Children.Add(OfficialPageButton(item, page, open, clock));
             }
             modal.Body.Children.Add(card);
         }
@@ -101,6 +114,8 @@ internal sealed partial class ModalContent
                 new OutcomeDisplay("Canceled", "No installer started.", "Muted", Cancelled:true),
             BatchItemDisposition.Cancelled => new OutcomeDisplay("Check needed", "Cancellation was requested. Check the app before retrying."),
             BatchItemDisposition.NeedsReview => new OutcomeDisplay("Review again", "The update changed. Check for updates again."),
+            BatchItemDisposition.Blocked when MainWindowViewModel.RegistrationRejected(item) =>
+                new OutcomeDisplay("Skipped", item.PreparationFailure!.Message),
             BatchItemDisposition.Blocked => new OutcomeDisplay("Couldn’t start",
                 item.PreparationFailure?.Message ?? "Check for updates again before retrying."),
             BatchItemDisposition.Failed when native?.Status == "NotUpdated" =>

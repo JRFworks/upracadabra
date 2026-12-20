@@ -201,9 +201,9 @@ public sealed class BatchUpdateCoordinator(IAppUpdateBackend backend, TimeProvid
         { Observations = Array.AsReadOnly(row.Catalog.Observations.ToArray()), OfficialPageActions = Array.AsReadOnly(row.Catalog.OfficialPageActions.ToArray()) }
     };
     private static string Key(AppRow row) => Upracadabra.Core.Inventory.InstalledInstanceKey.For(row.Installed);
-    private string BlockedReason(AppRow row) => FirefoxPrivacyPolicy.BlocksNative(row) ? FirefoxPrivacyPolicy.BlockedReason : row.IsStale || AppStatusEvaluator.IsStale(row.Catalog, clock.GetUtcNow()) ? "Refresh is required; this check is stale."
+    private string BlockedReason(AppRow row) => FirefoxPrivacyPolicy.BlocksNative(row) ? FirefoxPrivacyPolicy.BlockedReason : row.IsStale || AppStatusEvaluator.IsStale(row.Catalog, clock.GetUtcNow()) ? "Select Check now to verify this installation."
         : row.Catalog.Confidence != MatchConfidence.High || row.Catalog.Outcome != CheckOutcome.Success ? "Package identity or check is uncertain."
         : row.Installed.ConflictingVersions || row.Installed.HasConflictingKnownChannels || row.Catalog.Relation != VersionRelation.Greater ? "Installed version or channel is uncertain."
-        : "A safe update target could not be established. Use its official page.";
+        : "We couldn’t verify an installer for this app. Select Check now to see the latest options.";
     private sealed class Forward(Action<AppUpdateProgress> action) : IProgress<AppUpdateProgress> { public void Report(AppUpdateProgress value) => action(value); }
 }

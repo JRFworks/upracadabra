@@ -118,6 +118,36 @@ public sealed class InstallationRegistrationTests
     }
 
     [Fact]
+    public async Task MixedReviewKeepsTheSuccessfulCopyAndRetiresOnlyTheRejectedRegistration()
+    {
+        var updated = Offer();
+        var changed = Offer("user");
+        var scan = new Scan();
+        var vm = new MainWindowViewModel(new(scan, scan)) { AllApps = true };
+        var time = DateTimeOffset.UtcNow.AddMinutes(-2);
+        vm.SetSnapshot(new([updated, changed], [], time, time, true));
+        var failure = AppUpdatePreparationFailure.FromException(new InvalidOperationException("Changed"),
+            AppUpdatePreparationStage.InstalledIdentity);
+        var result = new BatchUpdateResult([
+            Outcome(updated, Observe(updated, "2.0.1", VersionRelation.Greater)),
+            new(changed, BatchItemDisposition.Blocked, failure.Message, PreparationFailure:failure)], 1, false);
+        await vm.RefreshAfterCompletedUpdatesAsync(result);
+        vm.ReevaluateFreshness();
+        Assert.Equal(0, scan.Calls);
+        Assert.Equal(0, vm.UpdateCount);
+        Assert.Equal(2, vm.TotalCount);
+        Assert.Equal("2.0.1", Assert.Single(vm.VisibleApps, x => x.Installed.Scope == "machine").Installed.InstalledVersion);
+        var stale = Assert.Single(vm.VisibleApps, x => x.Installed.Scope == "user");
+        Assert.Equal("1.0", stale.Installed.InstalledVersion);
+        Assert.True(stale.IsStale);
+        Assert.Equal("Check needed", RowPresentation.Status(stale, time));
+        var fields = RowDetailsFormatter.Fields(stale, time);
+        Assert.Contains(("Last seen", "1.0"), fields);
+        Assert.DoesNotContain(fields, field => field.Label is "Installed" or "Available");
+        vm.StopDependencyChecks();
+    }
+
+    [Fact]
     public async Task VerifiedCopyReplacesOnlyItsOldOfferWithoutScanningOtherAppsOrAdvancingLastChecked()
     {
         var row = Offer();

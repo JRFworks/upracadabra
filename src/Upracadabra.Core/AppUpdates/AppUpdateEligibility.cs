@@ -39,7 +39,7 @@ public static class AppUpdateEligibility
         if (row.Catalog.Latest is not {} release) return null;
         var copy = row.Catalog.InstalledCopy;
         if (copy is null || copy.UpdateAssessment?.CanOffer(row.Installed, copy, release, DateTimeOffset.UtcNow) != true)
-            return "WinGet has not confirmed an available update for this exact installation. The catalog version is a reference; refresh or use the official page.";
+            return "WinGet has not confirmed an available update for this exact installation. The catalog version is a reference. Select Check now to try again.";
         return null;
     }
     public static bool CanReview(AppRow row, DateTimeOffset now) =>

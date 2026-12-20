@@ -9,8 +9,8 @@ namespace Upracadabra.Tests;
 
 public sealed class FinalRefreshFeedbackTests
 {
-    private const string RefreshRequired = "This installation needs a fresh update check. Refresh to check again.";
-    private const string Expired = "This update information has expired. Refresh to check again.";
+    private const string RefreshRequired = "Select Check now to verify this installation.";
+    private const string Expired = "This update information has expired. Select Check now.";
 
     private sealed class Inventory(Func<CancellationToken, Task<InventorySnapshot>> read) : IInventoryReader
     {
@@ -30,6 +30,94 @@ public sealed class FinalRefreshFeedbackTests
             return Task.FromResult(new DependencyReconciliationState(false, "Activated",
                 [new(Guid.NewGuid(), UpdatePlanningRequest.Fingerprint(row.Installed), "1.29.380", "1.29.380.0")]));
         }
+    }
+
+    [Theory]
+    [InlineData(AppUpdatePreparationStage.InstalledIdentity)]
+    [InlineData(AppUpdatePreparationStage.LocalInstallation)]
+    public async Task ChangedInstallationRetiresOnlyTheOldOfferUntilANewScan(AppUpdatePreparationStage stage)
+    {
+        var first = BatchElevationTests.Review("Fixture.First").Row;
+        var other = BatchElevationTests.Review("Fixture.Second").Row;
+        var now = DateTimeOffset.UtcNow;
+        var snapshot = new AppSnapshot([first, other], [], now, now, true);
+        var reads = 0;
+        var vm = new MainWindowViewModel(new RefreshCoordinator(new Inventory(_ =>
+        {
+            reads++;
+            return Task.FromResult(new InventorySnapshot([], [], now));
+        }), new Resolver(first.Catalog))) { UpdatesOnly = false };
+        vm.SetSnapshot(snapshot);
+        var old = vm.VisibleApps.Single(row => row.Installed == first.Installed);
+        var denied = AppUpdatePreparationFailure.FromException(new InvalidOperationException("A registration changed."), stage);
+        var result = new BatchUpdateResult([new(old, BatchItemDisposition.Blocked, denied.Message, PreparationFailure:denied)], 0, false);
+        Assert.Equal(2, vm.UpdateCount);
+        await vm.RefreshAfterCompletedUpdatesAsync(result);
+        vm.ReevaluateFreshness();
+        Assert.Equal(0, reads);
+        Assert.Equal(now, vm.LastCheckedAt);
+        Assert.Equal(2, vm.TotalCount);
+        Assert.Equal(1, vm.UpdateCount);
+        Assert.False(vm.CanApplyUpdate(old));
+        Assert.Equal(other.Installed, Assert.Single(vm.AutomaticUpdateQueue).Installed);
+        var pending = vm.VisibleApps.Single(row => row.Installed == first.Installed);
+        Assert.True(pending.IsStale);
+        Assert.Equal(AppStatus.NotChecked, pending.Status);
+        Assert.False(vm.IsCompletionPending(pending));
+        Assert.Equal(DetailRoute.Scan, AppDetailsAction.For(pending, now).Route);
+        Assert.True(vm.CanUseDetailsAction(pending, AppDetailsAction.For(pending, now)));
+        Assert.Null(AppDetailsAction.ProductPage(pending, now));
+        vm.SetSnapshot(snapshot);
+        Assert.Equal(2, vm.UpdateCount);
+        // A late result cannot invalidate a newer offer for the same installation.
+        vm.SetSnapshot(snapshot with { Rows = [first with { Catalog = first.Catalog with { CheckedAt = now.AddSeconds(1) } }, other] });
+        await vm.RefreshAfterCompletedUpdatesAsync(result);
+        Assert.Equal(2, vm.UpdateCount);
+    }
+
+    [Theory]
+    [InlineData(AppUpdatePreparationStage.SourceConnection, false)]
+    [InlineData(AppUpdatePreparationStage.InstalledIdentity, true)]
+    [InlineData(AppUpdatePreparationStage.ManifestBinding, false)]
+    public async Task UnrelatedFailuresDoNotDiscardAValidOffer(AppUpdatePreparationStage stage, bool timeout)
+    {
+        var row = BatchElevationTests.Review().Row;
+        var now = DateTimeOffset.UtcNow;
+        var vm = new MainWindowViewModel(new RefreshCoordinator(new Inventory(_ => throw new InvalidOperationException()), new Resolver(row.Catalog)));
+        vm.SetSnapshot(new([row], [], now, now, true));
+        var failure = AppUpdatePreparationFailure.FromException(timeout ? new TimeoutException() : new InvalidOperationException(), stage);
+        await vm.RefreshAfterCompletedUpdatesAsync(new([new(row, BatchItemDisposition.Blocked, failure.Message, PreparationFailure:failure)], 0, false));
+        Assert.Equal(1, vm.UpdateCount);
+        Assert.Single(vm.AutomaticUpdateQueue);
+    }
+
+    [Fact]
+    public async Task CancelledRecheckDoesNotRestoreTheRejectedOffer()
+    {
+        var row = BatchElevationTests.Review().Row;
+        var now = DateTimeOffset.UtcNow;
+        var snapshot = new AppSnapshot([row], [], now, now, true);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var coordinator = new RefreshCoordinator(new Inventory(async token =>
+        {
+            entered.TrySetResult();
+            await Task.Delay(Timeout.Infinite, token);
+            return new([], [], now);
+        }), new Resolver(row.Catalog));
+        coordinator.RestoreSnapshot(snapshot);
+        var vm = new MainWindowViewModel(coordinator) { AllApps = true };
+        vm.SetSnapshot(snapshot);
+        var failure = AppUpdatePreparationFailure.FromException(new InvalidOperationException(), AppUpdatePreparationStage.InstalledIdentity);
+        await vm.RefreshAfterCompletedUpdatesAsync(new([new(row, BatchItemDisposition.Blocked, failure.Message, PreparationFailure:failure)], 0, false));
+        var scan = vm.RefreshAsync();
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        vm.CancelRefresh();
+        await scan.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(now, vm.LastCheckedAt);
+        Assert.True(Assert.Single(vm.VisibleApps).IsStale);
+        Assert.Empty(vm.AutomaticUpdateQueue);
+        Assert.Equal(0, vm.UpdateCount);
+        vm.StopDependencyChecks();
     }
 
     [Theory]
@@ -113,7 +201,7 @@ public sealed class FinalRefreshFeedbackTests
     [InlineData("assessment", Expired)]
     [InlineData("invalidated", RefreshRequired)]
     [InlineData("future", RefreshRequired)]
-    [InlineData("failed", "The installed update check failed. Refresh to try again.")]
+    [InlineData("failed", "The installed update check failed. Select Check now to try again.")]
     public void OnlyDemonstratedAgeExpiryGetsExpiryWording(string kind, string expected)
     {
         var row = BatchElevationTests.Review().Row;

@@ -45,7 +45,12 @@ public sealed class SharedReviewCorrectionTests
   Assert.False(modal.ConfirmButton.IsEnabled);Assert.Null(modal.SourceButton);
   Assert.Contains(modal.Body.Children.OfType<TextBlock>(),x=>x.Text.Contains(failure.Message));
   var details=Assert.Single(modal.Body.Children.OfType<Expander>());
-  Assert.Contains("Synthetic native applicability detail",Assert.IsType<TextBlock>(details.Content).Text);
+  var diagnosis=Assert.IsType<TextBlock>(details.Content).Text;
+  Assert.Contains("Stage: NativeApplicability",diagnosis);
+  Assert.Contains("Origin: ManagedPolicy",diagnosis);
+  Assert.Contains("Managed code: 0x80131509",diagnosis);
+  Assert.DoesNotContain("Synthetic native applicability detail",diagnosis);
+  Assert.Contains("Synthetic native applicability detail",failure.Detail);
  });
  [Theory][InlineData(false)][InlineData(true)]
  public async Task CancellationDuringPrecedingAwaitDoesNotAdmitInventory(bool dependencyHeld)

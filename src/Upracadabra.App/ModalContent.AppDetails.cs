@@ -62,7 +62,7 @@ internal sealed partial class ModalContent
         var versions = new Grid();
         versions.ColumnDefinitions.Add(new());
         versions.ColumnDefinitions.Add(new());
-        versions.Children.Add(Version("Installed", RowPresentation.InstalledVersion(row), false));
+        versions.Children.Add(Version(row.IsStale ? "Last seen" : "Installed", RowPresentation.InstalledVersion(row), false));
         var offer = !row.IsStale && RowPresentation.HasVisibleAvailableVersion(row, now);
         var reference = RowPresentation.IsIndependentReference(row, now) && !RowPresentation.CanReviewHere(row, now);
         var status = row.IsStale ? "Check needed" : RowPresentation.Status(row, now);

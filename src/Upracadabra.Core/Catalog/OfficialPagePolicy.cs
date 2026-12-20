@@ -19,5 +19,5 @@ public static class OfficialPagePolicy
         && row.Catalog.Link.Kind is DownloadKind.OfficialPage or DownloadKind.StorePage && IsPageUri(row.Catalog.Link.Uri);
 
     public static DownloadLink Sanitize(AppRow row) => IsActionable(row) ? row.Catalog.Link
-        : new(DownloadKind.Unavailable,null,row.IsStale ? "Refresh to verify the official vendor page." : "An official vendor page has not been verified for this record.");
+        : new(DownloadKind.Unavailable,null,row.IsStale ? "Select Check now to verify the publisher website." : "An official vendor page has not been verified for this record.");
 }

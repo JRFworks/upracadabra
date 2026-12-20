@@ -117,7 +117,7 @@ public sealed class ProviderCatalogResolver : IProgressCatalogResolver
                 {
                     if (retainedMetadata?.InstalledCopy is { } pending)
                     {
-                        var reason = $"Installed-copy targeting check failed or exceeded its budget (0x{error.HResult:X8}). Refresh or use the official page.";
+                        var reason = $"Installed-copy targeting check failed or exceeded its budget (0x{error.HResult:X8}). Select Check now to try again.";
                         result = retainedMetadata with { InstalledCopy = pending with { State = InstalledCopyState.Failed, Reason = reason },
                             Link = retainedMetadata.Link with { Reason = reason }, Evidence = retainedMetadata.Evidence + "\nTarget assessment: Failed. " + reason };
                     }

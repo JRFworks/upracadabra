@@ -280,10 +280,17 @@ internal sealed partial class ModalContent : UserControl
         }
         catch(Exception error)when(error is InvalidOperationException or System.Runtime.InteropServices.ExternalException){}
     }
-    private static Button OfficialPageButton(BatchItemOutcome outcome,Action<Uri> open,TimeProvider clock)
+    private static Button OfficialPageButton(BatchItemOutcome outcome,Uri expected,Action<Uri> open,TimeProvider clock)
     {
-        var link=LinkButton("Download");AutomationProperties.SetName(link,$"Download: open the verified official page in your browser for {outcome.Row.Installed.Name}");
-        link.Click+=(_,_)=>{if(outcome.GetOfficialPage(clock.GetUtcNow()) is { } page)open(page);};return link;
+        var link = LinkButton(expected.IdnHost + " ↗");
+        link.ToolTip = expected.AbsoluteUri;
+        AutomationProperties.SetName(link, $"Open {expected.IdnHost} in your browser for {outcome.Row.Installed.Name}");
+        link.Click += (_,_) =>
+        {
+            var current = outcome.GetOfficialPage(clock.GetUtcNow());
+            if (current?.AbsoluteUri == expected.AbsoluteUri) open(expected);
+        };
+        return link;
     }
     private static string OutcomeDetails(BatchItemOutcome outcome)
     {
@@ -341,7 +348,9 @@ internal sealed partial class ModalContent : UserControl
             if(step.NativeUpdateAvailable is { } available)text+=$"\nNative update available: {available}";
             if(step.NativeDefault is { } target)text+=$"\nNative default: {target.Version}\nSource: {target.SourceId}; package: {target.PackageId}; channel: {(target.Channel is null?"unknown":target.Channel.Length==0?"default":target.Channel)}";
         }
-        return text+(string.IsNullOrWhiteSpace(failure.Detail)?"":"\n"+failure.Detail.Trim());
+        // Exceptions can include local paths, internal instructions and stack
+        // traces. Keep them in the diagnostic record, outside the visible card.
+        return text;
     }
     internal static ModalContent Error(string message,string? detail=null)
     {var content=new ModalContent("Couldn’t complete this action",no:"Close",confirmation:false);content.Add(message);if(detail is not null)content.Body.Children.Add(new Expander{Header="Error details",Content=new TextBlock{Text=detail,TextWrapping=TextWrapping.Wrap,FontSize=12}});return content;}

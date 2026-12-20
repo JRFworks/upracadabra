@@ -43,7 +43,7 @@ public sealed class SnapshotCache(string directory)
                 Rows = envelope.Snapshot.Rows.Select(x => x with { IsStale = true,
                 Status = x.Status is AppStatus.NoNewerCatalogVersion or AppStatus.InstalledNewer ? AppStatus.NotChecked : x.Status,
                 Catalog = x.Catalog with { Store = x.Catalog.Store is { } store ? store with { IsCached = true } : null, Latest = x.Catalog.Latest is { } latest ? latest with { InstallerUri = null } : null,
-                    Link = new(DownloadKind.Unavailable, null, "Cached observation; refresh before downloading."),
+                    Link = new(DownloadKind.Unavailable, null, "Saved result. Select Check now to verify available updates."),
                     Observations = x.Catalog.Observations.Select(observation => observation with { State = ObservationState.Stale }).ToArray(),
                     DisplayLatest = x.Catalog.DisplayLatest is { } display ? display with { State = ObservationState.Stale } : null,
                     OfficialPageActions = [] } }).ToList() };

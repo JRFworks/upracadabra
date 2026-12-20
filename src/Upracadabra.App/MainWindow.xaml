@@ -456,7 +456,7 @@
         <DataTrigger Binding="{Binding DataContext.AllApps,RelativeSource={RelativeSource AncestorType=DataGrid}}" Value="True">
          <Setter TargetName="Publisher" Property="Visibility" Value="Visible"/>
         </DataTrigger>
-        <DataTrigger Binding="{Binding DataContext.ShowingSavedList,RelativeSource={RelativeSource AncestorType=DataGrid}}" Value="True">
+        <DataTrigger Binding="{Binding IsStale}" Value="True">
          <Setter TargetName="InstalledCaption" Property="Text" Value="Last seen"/>
         </DataTrigger>
         <DataTrigger Binding="{Binding HeadersVisibility,RelativeSource={RelativeSource AncestorType=DataGrid}}" Value="None">

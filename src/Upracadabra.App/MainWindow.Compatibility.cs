@@ -12,10 +12,20 @@ public partial class MainWindow
     }
     private async Task ShowResultsAsync(BatchUpdateResult result,Action<Uri>? open=null,TimeProvider? timeProvider=null)
     {
-        // Result details never run installers. Only a fresh, validated page can leave the app.
+        // A result can request a new scan, never another installer.
         var results=ModalContent.Results(result,open??OpenUri,timeProvider:timeProvider,
             pending:item=>viewModel.IsCompletionPending(item.Row),approvedKeys:approvedBatchKeys,confirmedAfterCheck:viewModel.ConfirmedAfterCheck);
-        await ShowModalAsync(results);
+        var scan = await ShowModalAsync(results);
+        if (result.Items is [var item] && MainWindowViewModel.RegistrationRejected(item)
+            && ReferenceEquals(result, lastBatchResult))
+        {
+            // No installer ran. Don't replay this preflight warning over a fresh scan.
+            lastBatchResult = null;
+            AppUpdateBanner.Visibility = Visibility.Collapsed;
+        }
+        if (scan && results.ConfirmButton.Visibility == Visibility.Visible && !headerClosing
+            && !IsHarness && !presentationOnly && !viewModel.RefreshOperationActive && viewModel.AreUpdateActionsEnabled)
+            await viewModel.RefreshAsync();
     }
 
     private CompatibilityDecision? CurrentCompatibility(BatchItemOutcome item)
@@ -78,6 +88,7 @@ public partial class MainWindow
                     ? "Update canceled." : "Installation ended. Check this app.",
                 BatchItemDisposition.Failed when item.NativeResult?.Status == "VerificationFailed" => "Update not verified. Open Results.",
                 BatchItemDisposition.Failed => "Update failed. Open Results.",
+                BatchItemDisposition.Blocked when MainWindowViewModel.RegistrationRejected(item) => "Check the installed version with Check now.",
                 _ => "Could not start. Open Results."
             };
             AppUpdateMessage.Text = item.Row.Installed.Name + ": " + summary;
