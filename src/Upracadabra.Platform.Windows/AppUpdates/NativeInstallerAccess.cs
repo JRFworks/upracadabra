@@ -22,6 +22,10 @@ internal static class NativeInstallerAccess
             if (!version.HasApplicableInstaller(options)) return Result(InstallerAccess.Unconfirmed);
             var candidate = version.GetApplicableInstaller(options);
             if (candidate is null) return Result(InstallerAccess.Unconfirmed);
+            if (options.InstallerType != PackageInstallerType.Unknown && candidate.InstallerType != options.InstallerType
+                || options.PackageInstallScope == PackageInstallScope.System && candidate.Scope != PackageInstallerScope.System
+                || options.AllowedArchitectures.Count != 0 && !options.AllowedArchitectures.Contains(candidate.Architecture))
+                return Result(InstallerAccess.Unconfirmed);
             var auth = candidate.AuthenticationInfo?.AuthenticationType ?? AuthenticationType.None;
             return Result(Classify(scope, candidate.InstallerType, candidate.Scope, auth, candidate.ElevationRequirement));
         }

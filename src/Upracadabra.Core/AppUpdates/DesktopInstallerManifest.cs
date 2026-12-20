@@ -1,5 +1,6 @@
 using Upracadabra.Core.Catalog;
 using Upracadabra.Core.Providers;
+using Upracadabra.Core.Inventory;
 using YamlDotNet.Core;
 using YamlDotNet.RepresentationModel;
 using static Upracadabra.Core.Providers.DesktopProductIndex;
@@ -8,6 +9,41 @@ namespace Upracadabra.Core.AppUpdates;
 
 public static partial class AppUpdateGuards
 {
+    // Only the tested stable NSIS x64 upgrade qualifies for this shortcut.
+    // Other releases retain normal interactive review. Never execute a URL
+    // or supply switches from the independent manifest.
+    public static bool IsReviewedNotepadUpgrade(InstalledApp app, ReleaseMetadata release, string? architecture, string yaml)
+    {
+        if (release is not { SourceId: ManifestResolver.PublicSourceId, PackageId: "Notepad++.Notepad++",
+                Version: "8.9.9.1", Channel: "" } || architecture != "x64"
+            || app is not { Publisher: "Notepad++ Team", Name: "Notepad++ (64-bit x64)", Scope: "machine",
+                InstalledVersion: "8.9.9", Architecture: null or "x64", InstallerType: "exe" or "nullsoft",
+                ProductCode: "Notepad++", PackageFamilyName: null, Channel: "" }
+            || !string.Equals(app.CatalogPackageId, @"ARP\Machine\X64\Notepad++", StringComparison.OrdinalIgnoreCase)
+            || IndependentIdentityRules.Resolve(app).Proof?.NativePackageId != release.PackageId
+            || !app.IdentityEvidence.Any(w => w is { Kind: "registry", View: "64", Key: "Notepad++", Scope: "machine" }
+                && w.Name == app.Name && w.Publisher == app.Publisher && w.Version == app.InstalledVersion)
+            || NativeManifestFingerprint(release, yaml) is null) return false;
+        try
+        {
+            var root = ReadManifest(release, yaml);
+            if (root is null || root.Children.ContainsKey(new YamlScalarNode("InstallerSwitches"))) return false;
+            var matching = Installers(root).Where(i => Scalar(i, "Architecture") == "x64" &&
+                Inherited(i, root, "InstallerType", "") == "nullsoft").ToArray();
+            return matching is [var selected]
+                && !selected.Children.ContainsKey(new YamlScalarNode("InstallerSwitches"))
+                && Inherited(selected, root, "Scope", "") == "machine"
+                && Inherited(selected, root, "UpgradeBehavior", "") == "install"
+                && Inherited(selected, root, "ElevationRequirement", "") == "elevatesSelf"
+                && Inherited(selected, root, "InstallerLocale", "") == ""
+                && Identifiers(selected, root, "ProductCode") is ["Notepad++"]
+                && Scalar(selected, "InstallerUrl") == "https://github.com/notepad-plus-plus/notepad-plus-plus/releases/download/v8.9.9.1/npp.8.9.9.1.Installer.x64.exe"
+                && Scalar(selected, "InstallerSha256").Equals(
+                    "CE3267F5C4E7E42F847E00F4B20234DA6150647203033CDDE34A69593EFC3152", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception e) when (e is YamlException or ArgumentException or InvalidOperationException) { return false; }
+    }
+
     // Additional admission for the three silent upgrades. The manifest is
     // evidence only. WinGet owns download, hash enforcement and execution.
     public static bool ReviewedDesktopInstaller(ReleaseMetadata release, string yaml)

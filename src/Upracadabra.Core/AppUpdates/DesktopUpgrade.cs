@@ -65,6 +65,7 @@ public static class DesktopUpgrade
 
     public static string? Notice(string? id) => id switch
     {
+        "Notepad++.Notepad++" => "Save your files and close Notepad++.",
         Git => "Finish Git operations and close Git Bash.",
         Bitwarden => "Quit Bitwarden from the system tray.",
         VirtualBox => "Shut down your VMs and quit VirtualBox. Your network may briefly disconnect. Windows may need to restart.",

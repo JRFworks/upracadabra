@@ -219,7 +219,20 @@ public sealed class WinGetAppUpdateBackend(INativeProductIdentityGuard? identity
         if (NativeElevationPolicy.NeedsExternalUpdate(inspected, release, latestManifest!))
             throw new InvalidOperationException("This update needs administrator access. Use the publisher’s update instructions.");
 #endif
+        var reviewedNotepad = release.PackageId == "Notepad++.Notepad++" && installedScope == "machine"
+            && installedType is "exe" or "nullsoft" && installed.Version == expected.InstalledVersion
+            && AppUpdateGuards.IsReviewedNotepadUpgrade(expected, release,
+                ReadDeclaredNotepadArchitecture(release.PackageId, expected.ProductCode, installedScope, installed.Version,
+                    installed.GetMetadata(PackageVersionMetadataField.InstalledLocation)), latestManifest!);
+        if (reviewedNotepad)
+        {
+            NativeUpdateOptions.SetNotepadMode(options, installedScope);
+            DesktopUpgradeGuard.RequireReady(release.PackageId, expected, null);
+            manifestFingerprint = "silent-notepad-x64-v1:" + manifestFingerprint;
+        }
         var access = NativeInstallerAccess.Inspect(version, release, installedScope, options).Access;
+        if (reviewedNotepad && access != InstallerAccess.SelfElevating)
+            throw new InvalidOperationException("WinGet could not confirm this Notepad++ installer. Use the publisher’s update page.");
         var previousAccess = row.Catalog.InstalledCopy?.UpdateAssessment?.Access;
         if (previousAccess is not (null or InstallerAccess.Unconfirmed) && previousAccess != access)
             throw new InvalidOperationException("Installer requirements changed. Check for updates again.");

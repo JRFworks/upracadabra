@@ -51,7 +51,7 @@ internal static class NativeUpdateOptions
         options.PackageInstallScope = PackageInstallScope.System;
         options.PackageInstallMode = PackageInstallMode.Silent;
     }
-    // Private comparison for one reviewed x64 all-users installer only.
+    // Only after a fresh check of the reviewed x64 all-users installer.
     internal static void SetNotepadMode(INativeUpdateOptions options, string scope)
     {
         if (scope != "machine") throw new InvalidOperationException("Machine scope required.");
