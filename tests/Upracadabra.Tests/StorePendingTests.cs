@@ -56,14 +56,116 @@ public sealed class StorePendingTests
             return Task.FromResult(new StoreCliResult(0, text) { InputClosed = Closed });
         }
     }
-    private sealed class Inventory(InstalledApp app) : IInventoryReader
+    private sealed class Inventory(params InstalledApp[] apps) : IInventoryReader
     {
-        public Task<InventorySnapshot> ReadAsync(CancellationToken ct) => Task.FromResult(new InventorySnapshot([app], [], DateTimeOffset.UtcNow));
+        public Task<InventorySnapshot> ReadAsync(CancellationToken ct) => Task.FromResult(new InventorySnapshot(apps, [], DateTimeOffset.UtcNow));
     }
     private sealed class Catalog : ICatalogResolver
     {
         public Task<CatalogResult> ResolveAsync(InstalledApp app, CancellationToken token) =>
             Task.FromResult(new CatalogResult(MatchConfidence.None, CheckOutcome.Unmatched, null, VersionRelation.Unknown, DateTimeOffset.UtcNow, "No native match"));
+    }
+
+    private sealed class ControlledRunner(Runner inner) : IStoreCliRunner
+    {
+        public TaskCompletionSource Requested = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public bool Overlap;
+        public async Task<StoreCliResult> RunAsync(StoreCliRequest request, CancellationToken token)
+        {
+            if (request.Operation == StoreCliOperation.Pending)
+            {
+                Requested.TrySetResult();
+                await Release.Task.WaitAsync(token);
+            }
+            else if (request.Operation == StoreCliOperation.Query && !Release.Task.IsCompleted) Overlap = true;
+            return await inner.RunAsync(request, token);
+        }
+    }
+
+    [Fact]
+    public async Task ListRunsAlongsideOtherSourcesThenOnlyMissingIdentitiesNeedAQuery()
+    {
+        var runner = new Runner { Name = ClipName, Offer = true };
+        var control = new ControlledRunner(runner);
+        var provider = new StoreUpdateProvider(control, new Reader());
+        var native = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var coordinator = new RefreshCoordinator(new Inventory(
+            Package(StorePrecedenceTests.Family, "Microsoft Store"), Package(Clipchamp, ClipName)),
+            new StoreSupplementingResolver(new Catalog(), provider),
+            refreshCatalog: _ => { native.TrySetResult(); return Task.CompletedTask; });
+        var task = coordinator.RefreshAsync(default);
+        try
+        {
+            await Task.WhenAll(native.Task, control.Requested.Task).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(task.IsCompleted);
+            Assert.DoesNotContain(runner.Requests, r => r.Operation == StoreCliOperation.Query);
+        }
+        finally { control.Release.TrySetResult(); }
+        var scan = await task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(control.Overlap);
+        Assert.Single(runner.Requests, r => r.Operation == StoreCliOperation.Pending);
+        Assert.Equal([Clipchamp, StoreCliProtocol.ClipchampId],
+            runner.Requests.Where(r => r.Operation == StoreCliOperation.Query).Select(r => r.Identity));
+        Assert.Equal(2, scan.Rows.Count);
+        Assert.Equal(new StoreListSummary(2, 1), scan.StoreList);
+        Assert.All(scan.Rows, r => Assert.True(RowPresentation.OpensStore(r, DateTimeOffset.UtcNow)));
+    }
+
+    [Fact]
+    public async Task CancellationWhileListIsRunningCannotReleaseLateQueries()
+    {
+        var runner = new Runner();
+        var control = new ControlledRunner(runner);
+        var provider = new StoreUpdateProvider(control, new Reader());
+        var coordinator = new RefreshCoordinator(new Inventory(Package(StorePrecedenceTests.Family, runner.Name)),
+            new StoreSupplementingResolver(new Catalog(), provider));
+        using var stop = new CancellationTokenSource();
+        var task = coordinator.RefreshAsync(stop.Token);
+        await control.Requested.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        stop.Cancel();
+        control.Release.TrySetResult();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task);
+        Assert.Null(coordinator.CommittedSnapshot);
+        Assert.DoesNotContain(runner.Requests, r => r.Operation == StoreCliOperation.Query);
+    }
+
+    [Theory]
+    [InlineData("invalid")]
+    [InlineData("empty")]
+    [InlineData("ambiguous")]
+    public async Task AnUnusableListNeverSuppressesIndividualChecks(string issue)
+    {
+        var runner = new Runner();
+        if (issue == "invalid") runner.List = "Truncated output";
+        if (issue == "empty") runner.List = "Checking for updates…\nNo updates found.";
+        var provider = new StoreUpdateProvider(runner, new Reader());
+        var scan = await new RefreshCoordinator(new Inventory(
+            Package(StorePrecedenceTests.Family, runner.Name), Package("Other.App_0123456789abc", runner.Name)),
+            new StoreSupplementingResolver(new Catalog(), provider)).RefreshAsync(default);
+        Assert.Equal(2, runner.Requests.Count(r => r.Operation == StoreCliOperation.Query));
+        Assert.Equal(0, scan.StoreList?.Matched);
+        Assert.Equal(issue == "invalid" ? null : issue == "empty" ? 0 : 2, scan.StoreList?.Listed);
+        Assert.All(scan.Rows, r => Assert.Equal(StoreCheckOutcome.Current, r.Catalog.Store?.Outcome));
+    }
+
+    [Fact]
+    public async Task ChangedRegistrationWithdrawsAnEarlierListOffer()
+    {
+        var reader = new Reader();
+        var runner = new Runner();
+        var provider = new StoreUpdateProvider(runner, reader);
+        var scan = await new RefreshCoordinator(new Inventory(Package(StorePrecedenceTests.Family, runner.Name)),
+            new StoreSupplementingResolver(new Catalog(), provider)).RefreshAsync(default);
+        Assert.True(Assert.Single(scan.Rows).Catalog.Store!.FromPendingList);
+        reader.Current = false;
+        var changed = await provider.RevalidateAsync(scan, default);
+        var row = Assert.Single(changed.Rows);
+        Assert.Equal(0, changed.StoreList!.Matched);
+        Assert.False(changed.Complete);
+        Assert.True(row.IsStale);
+        Assert.False(RowPresentation.OpensStore(row, DateTimeOffset.UtcNow));
+        Assert.False(AppUpdateEligibility.CanReview(row, DateTimeOffset.UtcNow));
     }
 
     [Fact]

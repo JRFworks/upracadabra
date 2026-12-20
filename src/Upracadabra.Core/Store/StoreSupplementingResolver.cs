@@ -5,6 +5,8 @@ using Upracadabra.Core.Providers;
 namespace Upracadabra.Core.Store;
 public sealed class StoreSupplementingResolver(ICatalogResolver inner, IStoreUpdateProvider store) : IProgressCatalogResolver, ICatalogRefreshLifecycle
 {
+    internal ICatalogResolver OtherSources => inner;
+    internal IStoreInventoryScan? InventoryScan => store as IStoreInventoryScan;
     internal IStoreListReader? Pending => store as IStoreListReader;
     internal ICatalogResolver ForScan(Refresh.ScanOptions options)
     {

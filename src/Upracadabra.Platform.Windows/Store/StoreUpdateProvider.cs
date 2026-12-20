@@ -6,7 +6,7 @@ using System.Collections.Concurrent;
 
 namespace Upracadabra.Platform.Windows.Store;
 
-public sealed partial class StoreUpdateProvider : IStoreUpdateProvider, IStoreListReader
+public sealed partial class StoreUpdateProvider : IStoreUpdateProvider, IStoreListReader, IStoreInventoryScan
 {
     private readonly IStoreCliRunner runner;
     private readonly IStoreInstalledIdentityReader identities;
@@ -22,6 +22,7 @@ public sealed partial class StoreUpdateProvider : IStoreUpdateProvider, IStoreLi
         public readonly ConcurrentDictionary<string, Lazy<Task<StoreAssessment>>> Checks = new();
         public Lazy<Task<Capability>>? Capability;
         public Lazy<Task<PendingPackage[]?>>? Pending;
+        public readonly ConcurrentDictionary<string, StoreInstalledIdentity> Registrations = new();
         public readonly ConcurrentDictionary<string, StoreInstalledIdentity> Signed = new();
         public IStoreCliRunner Runner { get; }
     }
@@ -72,28 +73,59 @@ public sealed partial class StoreUpdateProvider : IStoreUpdateProvider, IStoreLi
         { return new(StoreCheckOutcome.Unsupported, "unknown", "The consumer Microsoft Store CLI is not available."); }
         catch (Exception error) { return new(StoreCheckOutcome.Failed, "unknown", $"Microsoft Store capability check failed (0x{error.HResult:X8})."); }
     }
+    private sealed record Probe(InstalledApp App, StoreInstalledIdentity? Identity, StoreAssessment Proof);
+
     private async Task<StoreAssessment> CheckCoreAsync(InstalledApp app, Session current)
+    {
+        var probe = await ReadProbeAsync(app, current);
+        if (probe.Identity is null) return probe.Proof;
+        if (current.Pending!.IsValueCreated) await current.Pending.Value.WaitAsync(current.Token);
+        return await QueryAsync(probe, current.Token);
+    }
+
+    private async Task<Probe> ReadProbeAsync(InstalledApp app, Session current)
     {
         var token = current.Token; var version = "unknown";
         try
         {
             var capability = await current.Capability!.Value; token.ThrowIfCancellationRequested(); version = capability.Version;
-            if (capability.Outcome != StoreCheckOutcome.Current) return Unresolved(app, capability.Outcome, version, capability.Reason);
+            if (capability.Outcome != StoreCheckOutcome.Current) return new(app, null, Unresolved(app, capability.Outcome, version, capability.Reason));
             if (app.ConflictingVersions || app.IdentityEvidenceIncomplete || app.HasConflictingKnownChannels || string.IsNullOrWhiteSpace(app.InstalledVersion))
-                return Unresolved(app, StoreCheckOutcome.Unknown, version, "Installed identity evidence is incomplete or conflicting.");
+                return new(app, null, Unresolved(app, StoreCheckOutcome.Unknown, version, "Installed identity evidence is incomplete or conflicting."));
             var identity = await identities.ReadAsync(app, token); token.ThrowIfCancellationRequested();
-            if (identity is null) return Unresolved(app, StoreCheckOutcome.Unknown, version, "This installation has no proven exact Store query identity.");
+            if (identity is null) return new(app, null, Unresolved(app, StoreCheckOutcome.Unknown, version, "This installation has no proven exact Store query identity."));
             var proof = Assessment(app, identity, StoreCheckOutcome.Current, version, "Exact identity check pending.");
             if (identity.QueryIdentity == PowerToysStore.Sku && (!PowerToysStore.IsSupported(app) || identity.DisplayName != PowerToysStore.StoreName)
                 || PowerToysStore.IsSupported(app) && identity.QueryIdentity != PowerToysStore.Sku
                 || StorePreferencePolicy.GetOpinion(app, ProbeCatalog(proof), clock.GetUtcNow()) != StoreCheckOutcome.Current
                 || string.IsNullOrWhiteSpace(identity.DisplayName) || identity.DisplayName.Length > 512 || identity.DisplayName.Any(char.IsControl))
-                return proof with { Outcome = StoreCheckOutcome.Unknown, Reason = "The Store identity did not bind this exact installation." };
+                return new(app, null, proof with { Outcome = StoreCheckOutcome.Unknown, Reason = "The Store identity did not bind this exact installation." });
+            if (identity.Kind == StoreIdentityKind.MsixFamily)
+                current.Registrations[proof.InstalledFingerprint] = identity;
             if (identity.Kind == StoreIdentityKind.MsixFamily && !string.IsNullOrWhiteSpace(identity.StorePublisher))
             {
                 current.Signed[proof.InstalledFingerprint] = identity;
                 _ = current.Pending!.Value;
             }
+            return new(app, identity, proof);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch (DesktopCatalogException error) when (app.PackageFamilyName is null && app.InstallerType != "msix")
+        {
+            token.ThrowIfCancellationRequested();
+            return new(app, null, Unresolved(app, StoreCheckOutcome.Failed, version, error.Message) with
+                { DesktopIssue = error.Issue, QueryIdentity = "" });
+        }
+        catch (Exception error) { return new(app, null, Unresolved(app, StoreCheckOutcome.Failed, version, $"Microsoft Store check failed (0x{error.HResult:X8}).")); }
+    }
+    private async Task<StoreAssessment> QueryAsync(Probe probe, CancellationToken token)
+    {
+        var (app, _, proof) = probe;
+        var identity = probe.Identity!;
+        var version = proof.CliVersion;
+        try
+        {
+            token.ThrowIfCancellationRequested();
             var response = await runner.RunAsync(new(StoreCliOperation.Query, identity.QueryIdentity), token); token.ThrowIfCancellationRequested();
             var opinion = StoreCliProtocol.ParseScoped(identity.QueryIdentity, identity.DisplayName, response,
                 verifiedDesktop: identity.Kind == StoreIdentityKind.DesktopProduct);
@@ -105,13 +137,10 @@ public sealed partial class StoreUpdateProvider : IStoreUpdateProvider, IStoreLi
             return Assessment(app, identity, opinion.Outcome, version, opinion.Reason);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
-        catch (DesktopCatalogException error) when (app.PackageFamilyName is null && app.InstallerType != "msix")
+        catch (Exception error)
         {
-            token.ThrowIfCancellationRequested();
-            return Unresolved(app, StoreCheckOutcome.Failed, version, error.Message) with
-                { DesktopIssue = error.Issue, QueryIdentity = "" };
+            return proof with { Outcome = StoreCheckOutcome.Failed, Reason = $"Microsoft Store check failed (0x{error.HResult:X8})." };
         }
-        catch (Exception error) { return Unresolved(app, StoreCheckOutcome.Failed, version, $"Microsoft Store check failed (0x{error.HResult:X8})."); }
     }
     private StoreAssessment Assessment(InstalledApp app, StoreInstalledIdentity identity, StoreCheckOutcome outcome, string version, string reason)
         => new(outcome, StorePreferencePolicy.RuleId, version, UpdatePlanningRequest.Fingerprint(app), identity.Kind,

@@ -17,8 +17,8 @@ public sealed class WindowsStoreCliRunner : IStoreCliRunner
     private readonly TimeSpan scopedBudget;
     private readonly TimeSpan pendingBudget;
     private const int Limit = 65536;
-    // The one inventory-wide read starts alongside per-app checks. It can take
-    // substantially longer, even on a healthy guest. Keep the same slot limit.
+    // Only the inventory-wide request gets the longer budget. The scheduler
+    // completes it before releasing any per-app work to the limited process slots.
     public WindowsStoreCliRunner(int maxConcurrent = 2) : this(start => new OwnedProcess(start), TimeSpan.FromSeconds(8), maxConcurrent)
         => pendingBudget = TimeSpan.FromSeconds(55);
     internal WindowsStoreCliRunner(Func<ProcessStartInfo, IStoreCliProcess> create, TimeSpan budget, int maxConcurrent = 2)

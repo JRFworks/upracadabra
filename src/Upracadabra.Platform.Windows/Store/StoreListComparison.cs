@@ -54,6 +54,15 @@ public sealed partial class StoreUpdateProvider
             var row = matches[0];
             if (row.Catalog.Store is not { IsCached: false, IdentityKind: StoreIdentityKind.MsixFamily } proof
                 || proof.RegistrationIdentity != identity.RegistrationIdentity || proof.QueryIdentity != identity.QueryIdentity) continue;
+            if (proof.FromPendingList)
+            {
+                // A coordinated scan already verified this positive. The final
+                // registration pass covers it again just before publication.
+                if (StorePreferencePolicy.GetOpinion(row, clock.GetUtcNow()) == StoreCheckOutcome.UpdateAvailable)
+                    offers.Add(row);
+                continue;
+            }
+            if (proof.Outcome == StoreCheckOutcome.Unknown) continue;
             try
             {
                 if (!await identities.IsCurrentAsync(row.Installed, identity, token)) continue;
@@ -63,7 +72,7 @@ public sealed partial class StoreUpdateProvider
             var now = clock.GetUtcNow();
             var offer = proof with
             {
-                Outcome = StoreCheckOutcome.UpdateAvailable, OfferedVersion = null,
+                Outcome = StoreCheckOutcome.UpdateAvailable, OfferedVersion = null, FromPendingList = true,
                 Reason = "Store pending list matched the installed name, publisher and version. " + proof.Reason
             };
             var updated = AppStatusEvaluator.Evaluate(row.Installed, row.Catalog with { Store = offer }, now);

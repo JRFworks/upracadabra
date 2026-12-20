@@ -98,6 +98,7 @@ internal sealed class RefreshContent : UserControl
         {
             "Reading installed applications..." => "Finding installed apps…",
             "Refreshing public catalog metadata..." => "Checking update sources…",
+            "Checking Microsoft Store updates..." => "Checking Microsoft Store updates…",
             "Comparing installed and available versions..." => "Comparing app versions…",
             "Checking desktop apps with Microsoft Store..." => "Checking desktop apps in Store…",
             "Updating the application list..." => "Updating your list…",

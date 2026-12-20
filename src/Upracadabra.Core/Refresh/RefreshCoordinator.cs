@@ -6,7 +6,7 @@ using Upracadabra.Core.Store;
 namespace Upracadabra.Core.Refresh;
 
 public sealed record RefreshOptions(int Concurrency = 4, TimeSpan? OperationBudget = null, TimeSpan? TotalBudget = null);
-public enum RefreshPhase { Inventory, CatalogSource, CatalogComparison, DesktopStore }
+public enum RefreshPhase { Inventory, CatalogSource, CatalogComparison, DesktopStore, PackagedStore }
 public sealed record ScanTally(int Completed, int Total, string? CurrentApp = null);
 
 // Each comparison phase owns its tracker. Out-of-order completions remove
@@ -56,6 +56,8 @@ public sealed class RefreshCoordinator(IInventoryReader inventory, ICatalogResol
 {
     public ScanPreferences Preferences { get; } = preferences ?? new();
     private volatile ScanActivity? tally;
+    private volatile ScanActivity? storeTally;
+    public ScanTally? StoreTally => storeTally?.Read();
     public ScanTally? Tally => tally?.Read();
     public ScanTally? RegistrationTally => tally?.Read(separately:true);
     public ScanTimings? LastTimings { get; private set; }
@@ -103,7 +105,7 @@ public sealed class RefreshCoordinator(IInventoryReader inventory, ICatalogResol
         CancellationTokenSource run; long id; AppSnapshot? previous;
         lock (gate)
         {
-            active?.Cancel(); preparedPublication=null; tally=null; run = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            active?.Cancel(); preparedPublication=null; tally=null; storeTally=null; run = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             active = run; id = ++generation; previous = CommittedSnapshot;
         }
         return Task.Run(async () => { try { return await RunAsync(id, run, previous, progress, deferPublication, cancellationToken); } finally { lock (gate) { if (ReferenceEquals(active, run)) active = null; } run.Dispose(); } }, CancellationToken.None);
@@ -122,6 +124,16 @@ public sealed class RefreshCoordinator(IInventoryReader inventory, ICatalogResol
         int? sourceRecords = null;
         IReadOnlyList<InventoryLink> links = [];
         StoreListSummary? storeList = null;
+        var storeResults = new System.Collections.Concurrent.ConcurrentDictionary<string, StoreAssessment>();
+        IStoreInventoryScan? storeScan = null;
+        void MergeStoreResults()
+        {
+            foreach (var (key, observation) in storeResults)
+            {
+                if (rows.TryGetValue(key, out var row) && apps.TryGetValue(key, out var app) && ReferenceEquals(row.Installed, app))
+                    rows[key] = AppStatusEvaluator.Evaluate(app, row.Catalog with { Store = observation }, clock.GetUtcNow());
+            }
+        }
         try
         {
             InventorySnapshot found;
@@ -166,6 +178,23 @@ public sealed class RefreshCoordinator(IInventoryReader inventory, ICatalogResol
                 _ => resolver
             };
             if (activeResolver is ICatalogRefreshLifecycle lifecycle) lifecycle.BeginRefresh(token);
+            var combinedResolver = activeResolver as StoreSupplementingResolver;
+            Task? storeWork = null;
+            storeScan = combinedResolver?.InventoryScan;
+            if (storeScan is not null && apps.Count != 0)
+            {
+                var checks = new ScanActivity(apps.Count, links);
+                lock (gate) if (id == generation) storeTally = checks;
+                // Store has its own bounded process slots. A slow list should not
+                // occupy a WinGet worker or consume an individual app's deadline.
+                storeWork = storeScan.ScanAsync(apps.Values.ToArray(), (app, assessment) =>
+                {
+                    if (!token.IsCancellationRequested) storeResults[InstalledInstanceKey.For(app)] = assessment;
+                }, app => checks.Start(app, token), token);
+                _ = storeWork.ContinueWith(work => _ = work.Exception, CancellationToken.None,
+                    TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                activeResolver = combinedResolver!.OtherSources;
+            }
             var catalogFailed = false;
             if (refreshCatalog is not null)
             {
@@ -211,7 +240,15 @@ public sealed class RefreshCoordinator(IInventoryReader inventory, ICatalogResol
                 }
                 iterationToken.ThrowIfCancellationRequested(); rows[key] = row;
             });
-            if (activeResolver is StoreSupplementingResolver { Pending: { } pending })
+            if (storeWork is not null)
+            {
+                if (!storeWork.IsCompleted) progress?.Report(RefreshPhase.PackagedStore);
+                try { await storeWork.WaitAsync(token); }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+                catch (Exception) { warnings.Add("Microsoft Store checking was interrupted. Completed checks were retained."); }
+                MergeStoreResults();
+            }
+            if (combinedResolver?.Pending is { } pending)
             {
                 try
                 {
@@ -239,11 +276,12 @@ public sealed class RefreshCoordinator(IInventoryReader inventory, ICatalogResol
         catch (OperationCanceledException) when (total.IsCancellationRequested && !run.IsCancellationRequested)
         {
             warnings.Add("Refresh budget exceeded; results are partial.");
-            AddStoreWarnings(rows.Values, warnings);
             if (sourceRecords is null && previous is not null)
                 foreach (var old in previous.Rows) rows[InstalledInstanceKey.For(old.Installed)] = Failed(old.Installed, "Inventory did not finish before the refresh budget expired.");
             foreach (var (key, app) in apps)
                 rows.TryAdd(key, AppStatusEvaluator.Evaluate(app, new(MatchConfidence.None, CheckOutcome.NotChecked, null, VersionRelation.Unknown, clock.GetUtcNow(), "Refresh budget expired."), clock.GetUtcNow()));
+            MergeStoreResults();
+            AddStoreWarnings(rows.Values, warnings);
         }
         run.Token.ThrowIfCancellationRequested();
         var snapshot = new AppSnapshot(rows.OrderBy(x => x.Value.Installed.Name, StringComparer.CurrentCultureIgnoreCase)
@@ -255,6 +293,18 @@ public sealed class RefreshCoordinator(IInventoryReader inventory, ICatalogResol
             progress?.Report(RefreshPhase.DesktopStore);
             snapshot = await desktopStore.CheckAsync(snapshot, run.Token);
             snapshot = snapshot with { CompletedAt = clock.GetUtcNow() };
+        }
+        if (storeScan is not null && snapshot.Rows.Any(StoreScanValidation.IsPackagedOffer))
+        {
+            try
+            {
+                snapshot = await InvokeProviderAsync(ct => storeScan.RevalidateAsync(snapshot, ct), run.Token);
+            }
+            catch (OperationCanceledException) when (run.IsCancellationRequested) { throw; }
+            catch (Exception)
+            {
+                snapshot = StoreScanValidation.WithdrawOffers(snapshot, clock.GetUtcNow());
+            }
         }
         lock (gate)
         {

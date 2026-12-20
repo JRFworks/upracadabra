@@ -10,6 +10,7 @@ public sealed record StoreAssessment(StoreCheckOutcome Outcome, string RuleId, s
     string RegistrationIdentity, string InstalledVersion, string Scope, string Architecture,
     DateTimeOffset CheckedAt, string Reason)
 {
+    public bool FromPendingList { get; init; }
     public bool IsCached { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public DesktopCatalogIssue? DesktopIssue { get; init; }

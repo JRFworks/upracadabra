@@ -7,6 +7,14 @@ public sealed record StoreInstalledIdentity(StoreIdentityKind Kind, string Query
     string? StorePublisher = null);
 public sealed record StoreListSummary(int? Listed, int Matched);
 public sealed record StoreListReview(StoreListSummary Summary, IReadOnlyList<Catalog.AppRow> Offers);
+// Check a complete inventory once. The inventory-wide request has a separate
+// lifetime from individual native catalog lookups.
+public interface IStoreInventoryScan
+{
+    Task ScanAsync(IReadOnlyList<InstalledApp> apps, Action<InstalledApp, StoreAssessment> publish,
+        Func<InstalledApp, IDisposable> track, CancellationToken token);
+    Task<Catalog.AppSnapshot> RevalidateAsync(Catalog.AppSnapshot snapshot, CancellationToken token);
+}
 public interface IStoreListReader
 {
     Task<StoreListReview?> CompareAsync(IReadOnlyList<Catalog.AppRow> rows, CancellationToken token);
