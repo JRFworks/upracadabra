@@ -527,7 +527,7 @@
     <Button DockPanel.Dock="Right" Style="{StaticResource ToolButton}" Margin="10,0,0,0" Click="OnSortMenu" ToolTip="Sort and group apps" AutomationProperties.Name="Sort and group apps">
      <Path Stroke="{DynamicResource Muted}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M1,2 H11 M1,7 H8 M1,12 H5 M15,2 V15 M11,11 L15,15 19,11"/>
     </Button>
-    <Button DockPanel.Dock="Right" Style="{StaticResource FlatLink}" Foreground="{DynamicResource Gold}" FontSize="13" Margin="16,0,0,0" Padding="4" Click="OnScanDetails" Content="Scan details"/>
+    <Button x:Name="ScanDetailsButton" DockPanel.Dock="Right" Style="{StaticResource FlatLink}" Foreground="{DynamicResource Gold}" FontSize="13" Margin="16,0,0,0" Padding="4" Click="OnScanDetails" Content="Scan details"/>
     <TextBlock x:Name="FooterText" TextAlignment="Right" TextTrimming="CharacterEllipsis" FontSize="13" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
    </DockPanel>
   </Grid>

@@ -12,7 +12,8 @@ public sealed record StoreListReview(StoreListSummary Summary, IReadOnlyList<Cat
 public interface IStoreInventoryScan
 {
     Task ScanAsync(IReadOnlyList<InstalledApp> apps, Action<InstalledApp, StoreAssessment> publish,
-        Func<InstalledApp, IDisposable> track, CancellationToken token, Action<bool>? readingList = null);
+        Func<InstalledApp, IDisposable> track, CancellationToken token, Action<bool>? readingList = null,
+        Action<string?>? retrying = null, IReadOnlySet<string>? previousOffers = null);
     Task<Catalog.AppSnapshot> RevalidateAsync(Catalog.AppSnapshot snapshot, CancellationToken token);
 }
 public interface IStoreListReader

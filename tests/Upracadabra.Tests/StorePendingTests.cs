@@ -26,9 +26,11 @@ public sealed class StorePendingTests
     {
         public bool Current = true;
         public string? Publisher = "Microsoft Corporation";
+        public string? WithoutStoreSignature;
         public Task<StoreInstalledIdentity?> ReadAsync(InstalledApp app, CancellationToken ct)
             => Task.FromResult<StoreInstalledIdentity?>(app.PackageFamilyName is { } family
-                ? new(StoreIdentityKind.MsixFamily, family, FullName(family), "1.0.0.0", "user", "x64", app.Name, StorePublisher: Publisher)
+                ? new(StoreIdentityKind.MsixFamily, family, FullName(family), "1.0.0.0", "user", "x64", app.Name,
+                    StorePublisher: family == WithoutStoreSignature ? null : Publisher)
                 : null);
         public Func<InstalledApp, CancellationToken, Task<bool>>? OnRead;
         public Task<bool> IsCurrentAsync(InstalledApp app, StoreInstalledIdentity identity, CancellationToken ct)
@@ -41,9 +43,12 @@ public sealed class StorePendingTests
         public string List = Fixture("list").Replace("2.0.0.0", "1.0.0.0");
         public string Name = "Microsoft Store";
         public bool Offer, Closed = true;
+        public Func<string, CancellationToken, Task<StoreCliResult>>? Answer;
         public Task<StoreCliResult> RunAsync(StoreCliRequest request, CancellationToken ct)
         {
             Requests.Enqueue(request);
+            if (request.Operation == StoreCliOperation.Query && Answer is not null)
+                return Answer(request.Identity!, ct);
             var text = request.Operation switch
             {
                 StoreCliOperation.Help => Fixture("help"),
@@ -217,6 +222,186 @@ public sealed class StorePendingTests
         Assert.Equal(0, scan.StoreList?.Matched);
         Assert.Equal(issue == "invalid" ? null : issue == "empty" ? 0 : 2, scan.StoreList?.Listed);
         Assert.All(scan.Rows, r => Assert.Equal(StoreCheckOutcome.Current, r.Catalog.Store?.Outcome));
+    }
+
+    [Fact]
+    public async Task ATimeoutGetsOneFreshFamilyCheckWithoutRepeatingTheListOrProductQuery()
+    {
+        var calls = 0;
+        var runner = new Runner
+        {
+            Answer = (id, _) => Task.FromResult(id != Clipchamp ? new StoreCliResult(0, "No evidence")
+                : Interlocked.Increment(ref calls) == 1 ? new StoreCliResult(-1, "", TimedOut: true)
+                : new StoreCliResult(0, $"Checking updates…\nChecking updates for {ClipName}…\n🔄 Update available for '{ClipName}'\n" +
+                    "Would you like to apply the update? [y/n] (y):\nFailed to read input in non-interactive mode.") { InputClosed = true })
+        };
+        var coordinator = new RefreshCoordinator(new Inventory(
+            Package(StorePrecedenceTests.Family, "Microsoft Store"), Package(Clipchamp, ClipName)),
+            new StoreSupplementingResolver(new Catalog(), new StoreUpdateProvider(runner, new Reader())));
+        var scan = await coordinator.RefreshAsync(default);
+        Assert.Equal(2, calls);
+        Assert.Single(runner.Requests, r => r.Operation == StoreCliOperation.Pending);
+        Assert.Single(runner.Requests, r => r.Identity == "9P1J8S7CCWWT");
+        Assert.Equal(new ScanTally(2, 2), coordinator.StoreTally);
+        Assert.All(scan.Rows, r => Assert.True(RowPresentation.OpensStore(r, DateTimeOffset.UtcNow)));
+        Assert.Single(scan.Rows, r => r.Catalog.Store!.FromPendingList);
+        var vm = new MainWindowViewModel(coordinator);
+        vm.SetSnapshot(scan);
+        Assert.Contains("1 found individually", vm.StoreLimits);
+        Assert.DoesNotContain("timed out", vm.StoreLimits);
+        Assert.False(vm.PartialStoreScan);
+    }
+
+    [Fact]
+    public async Task UnlistedStorePackagesGoFirstWithAtMostTwoScopedCallsAndEveryRegistrationIsKept()
+    {
+        const string other = "Other.Component_0123456789abc";
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var active = 0;
+        var runner = new Runner { Answer = async (_, token) =>
+        {
+            if (Interlocked.Increment(ref active) >= 2) entered.TrySetResult();
+            await release.Task.WaitAsync(token);
+            Interlocked.Decrement(ref active);
+            return new(0, "Unknown");
+        } };
+        var apps = new[] { Package(other, "Component"), Package("Contoso.A_0123456789abc", "A"),
+            Package("Contoso.B_0123456789abc", "B"), Package("Contoso.C_0123456789abc", "C") };
+        var scan = new RefreshCoordinator(new Inventory(apps),
+            new StoreSupplementingResolver(new Catalog(), new StoreUpdateProvider(runner, new Reader { WithoutStoreSignature = other })))
+            .RefreshAsync(default);
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(SpinWait.SpinUntil(() => Volatile.Read(ref active) > 2, TimeSpan.FromMilliseconds(150)));
+        }
+        finally { release.TrySetResult(); }
+        Assert.Equal(4, (await scan).Rows.Count);
+        var queries = runner.Requests.Where(x => x.Operation == StoreCliOperation.Query).ToArray();
+        Assert.Equal(4, queries.Length);
+        Assert.DoesNotContain(queries.Take(2), r => r.Identity == other);
+    }
+
+    [Theory]
+    [InlineData("timeout", 2)]
+    [InlineData("changed", 1)]
+    [InlineData("unconfirmed", 1)]
+    [InlineData("malformed", 1)]
+    [InlineData("failed", 1)]
+    public async Task OnlyTransientTimeoutsForUnchangedSignedRegistrationsCanRetry(string problem, int expected)
+    {
+        var runner = new Runner { Answer = (_, _) => Task.FromResult(problem switch
+        {
+            "malformed" => new StoreCliResult(0, "unknown text"),
+            "failed" => new StoreCliResult(-1, ""),
+            _ => new StoreCliResult(-1, "", TimedOut: true)
+        }) };
+        var reader = new Reader { Current = problem != "changed" };
+        if (problem == "unconfirmed") reader.Publisher = null;
+        var coordinator = new RefreshCoordinator(new Inventory(Package("Contoso.App_0123456789abc", "Sample")),
+            new StoreSupplementingResolver(new Catalog(), new StoreUpdateProvider(runner, reader)));
+        var scan = await coordinator.RefreshAsync(default);
+        var row = Assert.Single(scan.Rows);
+        Assert.Equal(expected, runner.Requests.Count(x => x.Operation == StoreCliOperation.Query));
+        Assert.False(RowPresentation.OpensStore(row, DateTimeOffset.UtcNow));
+        Assert.False(RowPresentation.CanReviewHere(row, DateTimeOffset.UtcNow));
+        if (problem == "timeout")
+        {
+            var vm = new MainWindowViewModel(coordinator);
+            vm.SetSnapshot(scan);
+            Assert.Contains("1 Store check timed out", vm.StoreLimits);
+            Assert.Contains("Check now", vm.StoreLimits);
+            Assert.True(vm.PartialStoreScan);
+            Assert.Contains("Check now", RowDetailsFormatter.NextStep(row, DateTimeOffset.UtcNow));
+            Assert.Equal(DetailRoute.Scan, AppDetailsAction.For(row, DateTimeOffset.UtcNow).Route);
+        }
+    }
+
+    [Fact]
+    public async Task APreviousOfferGetsPriorityForRecoveryButCannotOverrideAFreshResult()
+    {
+        const string family = StorePrecedenceTests.Family;
+        var app = Package(family, "Microsoft Store");
+        var prior = await new RefreshCoordinator(new Inventory(app),
+            new StoreSupplementingResolver(new Catalog(), new StoreUpdateProvider(new Runner(), new Reader())))
+            .RefreshAsync(default);
+        var row = Assert.Single(prior.Rows);
+        Assert.True(row.Catalog.Store!.FromPendingList);
+        var cached = row with { IsStale = true, Catalog = row.Catalog with { Store = row.Catalog.Store with { IsCached = true } } };
+        var others = Enumerable.Range(0, 8).Select(i => Package($"Contoso.Test{i}_0123456789abc", $"Sample {i}")).ToArray();
+        var requests = new ConcurrentDictionary<string, int>();
+        var complete = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var runner = new Runner { List = "Checking for updates…\nNo updates found.", Answer = async (id, ct) =>
+        {
+            int pass = requests.AddOrUpdate(id, 1, (_, count) => count + 1);
+            if (id == family)
+            {
+                if (pass > 1) return new(0, "Checking updates…\n✅ 'Microsoft Store' is already up to date");
+                await complete.Task.WaitAsync(ct);
+            }
+            else if (requests.Count(pair => pair.Key != family) == others.Length) complete.TrySetResult();
+            return new(-1, "", TimedOut: true);
+        } };
+        var coordinator = new RefreshCoordinator(new Inventory([app, .. others]),
+            new StoreSupplementingResolver(new Catalog(), new StoreUpdateProvider(runner, new Reader())));
+        coordinator.RestoreSnapshot(prior with { Rows = [cached] });
+        var scan = await coordinator.RefreshAsync(default).WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(others.Length + 1, scan.Rows.Count);
+        Assert.Equal(6, requests.Count(pair => pair.Value == 2));
+        Assert.Equal(StoreCheckOutcome.Current, scan.Rows.Single(r => r.Catalog.Store?.QueryIdentity == family).Catalog.Store!.Outcome);
+        Assert.DoesNotContain(scan.Rows, r => r.Catalog.Store!.Outcome == StoreCheckOutcome.UpdateAvailable);
+        Assert.Single(runner.Requests, r => r.Operation == StoreCliOperation.Pending);
+        Assert.Contains(runner.Requests.Where(r => r.Operation == StoreCliOperation.Query).Take(2), r => r.Identity == family);
+    }
+
+    [Fact]
+    public async Task TheSharedRetryWindowCannotExtendItselfForEachMissingPackage()
+    {
+        var clock = new ManualClock();
+        var attempts = new ConcurrentDictionary<string, int>();
+        var runner = new Runner { Answer = (id, _) =>
+        {
+            var count = attempts.AddOrUpdate(id, 1, (_, n) => n + 1);
+            if (count > 1) clock.Advance(TimeSpan.FromSeconds(7));
+            return Task.FromResult(new StoreCliResult(-1, "", TimedOut: true));
+        } };
+        var apps = Enumerable.Range(0, 8).Select(i => Package($"Contoso.Test{i}_0123456789abc", $"Sample {i}")).ToArray();
+        var coordinator = new RefreshCoordinator(new Inventory(apps),
+            new StoreSupplementingResolver(new Catalog(), new StoreUpdateProvider(runner, new Reader(), clock)), timeProvider: clock);
+        var result = await coordinator.RefreshAsync(default);
+        Assert.Equal(8, result.Rows.Count);
+        Assert.Equal(8, attempts.Count);
+        Assert.Equal(2, attempts.Count(p => p.Value == 2));
+        Assert.All(result.Rows, r => Assert.True(r.Catalog.Store!.TimedOut));
+        Assert.Equal(new ScanTally(8, 8), coordinator.StoreTally);
+    }
+
+    [Fact]
+    public async Task CancellingDuringTheExtraCheckDiscardsTheEntireRefresh()
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int calls = 0;
+        var runner = new Runner { Answer = async (_, token) =>
+        {
+            if (Interlocked.Increment(ref calls) == 1) return new(-1, "", TimedOut: true);
+            entered.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            throw new InvalidOperationException();
+        } };
+        var coordinator = new RefreshCoordinator(new Inventory(Package("Contoso.App_0123456789abc", "Sample")),
+            new StoreSupplementingResolver(new Catalog(), new StoreUpdateProvider(runner, new Reader())));
+        using var stop = new CancellationTokenSource();
+        var task = coordinator.RefreshAsync(stop.Token);
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal("Sample", coordinator.StoreTally?.RetryingStoreApp);
+        }
+        finally { stop.Cancel(); }
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task);
+        Assert.Null(coordinator.CommittedSnapshot);
+        Assert.Equal(2, calls);
     }
 
     [Fact]

@@ -8,7 +8,8 @@ namespace Upracadabra.Platform.Windows.Store;
 public sealed partial class StoreUpdateProvider
 {
     public async Task ScanAsync(IReadOnlyList<InstalledApp> apps, Action<InstalledApp, StoreAssessment> publish,
-        Func<InstalledApp, IDisposable> track, CancellationToken token, Action<bool>? readingList = null)
+        Func<InstalledApp, IDisposable> track, CancellationToken token, Action<bool>? readingList = null,
+        Action<string?>? retrying = null, IReadOnlySet<string>? previousOffers = null)
     {
         token.ThrowIfCancellationRequested();
         Session current;
@@ -45,9 +46,16 @@ public sealed partial class StoreUpdateProvider
             if (matches.Length == 1) listed.Add(matches[0].Key);
         }
 
-        // Preserve confirmed offers first if the total scan budget runs short.
-        // Absence from a bulk list is never proof that an app is current.
-        await Parallel.ForEachAsync(probes.OrderByDescending(p => listed.Contains(p.Proof.InstalledFingerprint)), options,
+        // Preserve list offers first. Prioritize other Store-signed packages
+        // before the remaining registrations. Check every unlisted identity.
+        // Three simultaneous CLI calls can starve each other on a slow Store.
+        bool PreviouslyOffered(Probe p) => previousOffers?.Contains(p.Proof.InstalledFingerprint) == true;
+        var ordered = probes.OrderByDescending(p => listed.Contains(p.Proof.InstalledFingerprint))
+            .ThenByDescending(p => current.Signed.ContainsKey(p.Proof.InstalledFingerprint))
+            .ThenByDescending(PreviouslyOffered);
+        var timedOut = new ConcurrentQueue<Probe>();
+        var scoped = new ParallelOptions { MaxDegreeOfParallelism = 2, CancellationToken = linked.Token };
+        await Parallel.ForEachAsync(ordered, scoped,
             async (probe, ct) =>
             {
                 using var item = track(probe.App);
@@ -65,7 +73,39 @@ public sealed partial class StoreUpdateProvider
                 else result = await QueryAsync(probe, ct);
                 ct.ThrowIfCancellationRequested();
                 publish(probe.App, result);
+                if (result.TimedOut && current.Signed.ContainsKey(probe.Proof.InstalledFingerprint))
+                    timedOut.Enqueue(probe);
             });
+        if (!timedOut.IsEmpty)
+            await RetryTimeoutsAsync(timedOut.OrderByDescending(PreviouslyOffered), publish, retrying, linked.Token);
+    }
+
+    private async Task RetryTimeoutsAsync(IEnumerable<Probe> timedOut, Action<InstalledApp, StoreAssessment> publish,
+        Action<string?>? retrying, CancellationToken token)
+    {
+        // Finish every first attempt before spending any time on recovery.
+        // One shared deadline, no overlapping retries and no second bulk request.
+        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(12), clock);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, budget.Token);
+        var ct = linked.Token;
+        try
+        {
+            foreach (var probe in timedOut.Take(6))
+            {
+                ct.ThrowIfCancellationRequested();
+                retrying?.Invoke(probe.App.Name);
+                if (!await StillInstalledAsync(probe.App, probe.Identity!, ct)) continue;
+                var answer = await QueryAsync(probe, ct, retry: true);
+                ct.ThrowIfCancellationRequested();
+                // Keep the original failure unless the new query and its
+                // subsequent Windows registration read both succeeded.
+                if (answer.Outcome is StoreCheckOutcome.Current or StoreCheckOutcome.UpdateAvailable)
+                    publish(probe.App, answer);
+            }
+        }
+        catch (OperationCanceledException) when (budget.IsCancellationRequested && !token.IsCancellationRequested) { }
+        finally { retrying?.Invoke(null); }
+        token.ThrowIfCancellationRequested();
     }
 
     public async Task<AppSnapshot> RevalidateAsync(AppSnapshot snapshot, CancellationToken token)

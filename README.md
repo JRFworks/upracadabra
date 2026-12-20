@@ -22,6 +22,8 @@ The batch button counts only updates that can run together. Store and publisher 
 
 Store checks run alongside other sources. The scan shows the current step and elapsed time. Results appear after Upracadabra has matched the records and checked for duplicates.
 
+The Store can leave an update off its list. Upracadabra checks unlisted apps individually when Windows can identify them. A previous offer moves an app up the queue. Only a fresh result can put it in **Updates**. Open **Scan details (partial)** to see how many checks timed out or whether the list was unavailable. Use **Check now** to try again.
+
 **Scan details** explains which apps have no version result. An unknown version does not mean the app is current. Expand the timing breakdown to see how much extra time the Store took. A Store match is only one way to check an app. WinGet or a publisher may have a result for the same installation.
 
 ## Confirm an update

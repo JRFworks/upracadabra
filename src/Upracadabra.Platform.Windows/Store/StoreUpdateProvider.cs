@@ -118,7 +118,7 @@ public sealed partial class StoreUpdateProvider : IStoreUpdateProvider, IStoreLi
         }
         catch (Exception error) { return new(app, null, Unresolved(app, StoreCheckOutcome.Failed, version, $"Microsoft Store check failed (0x{error.HResult:X8}).")); }
     }
-    private async Task<StoreAssessment> QueryAsync(Probe probe, CancellationToken token)
+    private async Task<StoreAssessment> QueryAsync(Probe probe, CancellationToken token, bool retry = false)
     {
         var (app, _, proof) = probe;
         var identity = probe.Identity!;
@@ -129,12 +129,15 @@ public sealed partial class StoreUpdateProvider : IStoreUpdateProvider, IStoreLi
             var response = await runner.RunAsync(new(StoreCliOperation.Query, identity.QueryIdentity), token); token.ThrowIfCancellationRequested();
             var opinion = StoreCliProtocol.ParseScoped(identity.QueryIdentity, identity.DisplayName, response,
                 verifiedDesktop: identity.Kind == StoreIdentityKind.DesktopProduct);
-            if (opinion.Outcome != StoreCheckOutcome.UpdateAvailable && StoreCliProtocol.IsClipchamp(identity))
+            if (!retry && opinion.Outcome != StoreCheckOutcome.UpdateAvailable && StoreCliProtocol.IsClipchamp(identity))
                 opinion = await CrossCheckClipchampAsync(identity, opinion, token);
             if (opinion.Outcome is StoreCheckOutcome.Current or StoreCheckOutcome.UpdateAvailable && !await identities.IsCurrentAsync(app, identity, token))
                 return proof with { Outcome = StoreCheckOutcome.Unknown, Reason = "The installed registration changed during the Store check." };
             token.ThrowIfCancellationRequested();
-            return Assessment(app, identity, opinion.Outcome, version, opinion.Reason);
+            return Assessment(app, identity, opinion.Outcome, version, opinion.Reason) with
+            {
+                TimedOut = response.TimedOut && opinion.Outcome == StoreCheckOutcome.Failed
+            };
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch (Exception error)

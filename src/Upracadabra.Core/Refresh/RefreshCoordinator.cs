@@ -10,6 +10,7 @@ public enum RefreshPhase { Inventory, CatalogSource, CatalogComparison, DesktopS
 public sealed record ScanTally(int Completed, int Total, string? CurrentApp = null)
 {
     public bool ReadingStoreList { get; init; }
+    public string? RetryingStoreApp { get; init; }
 }
 
 // Each comparison phase owns its tracker. Out-of-order completions remove
@@ -22,11 +23,13 @@ public sealed class ScanActivity(int total, IReadOnlyList<InventoryLink>? links 
         .ToDictionary(g => g.Key, g => g.Count() + 1);
     private int completed, registrations;
     private bool readingList;
+    private string? retrying;
     public void SetReadingList(bool value) { lock (active) readingList = value; }
+    public void SetRetryingStoreApp(string? name) { lock (active) retrying = name; }
     public ScanTally Read(bool separately = false)
     {
         lock (active) return separately ? new(registrations, total, active.Last?.Value)
-            : new(completed, total - owners.Count, active.Last?.Value) { ReadingStoreList = readingList };
+            : new(completed, total - owners.Count, active.Last?.Value) { ReadingStoreList = readingList, RetryingStoreApp = retrying };
     }
     public IDisposable Start(InstalledApp app, CancellationToken token)
     {
@@ -195,12 +198,17 @@ public sealed class RefreshCoordinator(IInventoryReader inventory, ICatalogResol
             {
                 var checks = new ScanActivity(apps.Count, links);
                 lock (gate) if (id == generation) storeTally = checks;
+                // A prior offer can move the same installation up the queue.
+                // It cannot provide a query identity or answer this scan.
+                var previousOffers = previous?.Rows.Select(row => row.Catalog.Store).OfType<StoreAssessment>()
+                    .Where(s => s.IdentityKind == StoreIdentityKind.MsixFamily && s.Outcome == StoreCheckOutcome.UpdateAvailable)
+                    .Select(s => s.InstalledFingerprint).ToHashSet(StringComparer.Ordinal);
                 // Store has its own bounded process slots. A slow list should not
                 // occupy a WinGet worker or consume an individual app's deadline.
                 storeWork = storeScan.ScanAsync(apps.Values.ToArray(), (app, assessment) =>
                 {
                     if (!token.IsCancellationRequested) storeResults[InstalledInstanceKey.For(app)] = assessment;
-                }, app => checks.Start(app, token), token, checks.SetReadingList);
+                }, app => checks.Start(app, token), token, checks.SetReadingList, checks.SetRetryingStoreApp, previousOffers);
                 _ = storeWork.ContinueWith(work => _ = work.Exception, CancellationToken.None,
                     TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
                 activeResolver = combinedResolver!.OtherSources;

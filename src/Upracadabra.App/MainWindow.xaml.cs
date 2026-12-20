@@ -115,6 +115,10 @@ public partial class MainWindow:Window
   FooterText.Text=checking?"Checking Microsoft Store…":viewModel.ShowRefreshCancelledNotice?MainWindowViewModel.RefreshCancelledMessage:
    viewModel.LastCheckedAt is { } date?(viewModel.ShowingSavedList?"Saved list · ":"Last checked ")+date.ToLocalTime().ToString(date.LocalDateTime.Date==DateTime.Today?"t":"g"):"";
   FooterText.ToolTip=viewModel.InventorySummary;
+  var partialStore=viewModel.PartialStoreScan;
+  ScanDetailsButton.Content=partialStore?"Scan details (partial)":"Scan details";
+  ScanDetailsButton.ToolTip=partialStore?"Some Store checks didn’t finish. Select Check now to try again.":null;
+  ScanDetailsButton.SetResourceReference(ForegroundProperty,partialStore?"Concern":"Gold");
   UpdateDetailsVisibility();
  }
  private void OnSortMenu(object sender,RoutedEventArgs e)

@@ -59,6 +59,7 @@ public static class RowDetailsFormatter
             {
                 Core.Store.StoreCheckOutcome.UpdateAvailable => "Update available",
                 Core.Store.StoreCheckOutcome.Current => "Up to date",
+                _ when store.TimedOut => "Timed out",
                 _ when store.Outcome == Core.Store.StoreCheckOutcome.Failed => "Check unavailable",
                 _ => "No confirmed result"
             });
@@ -165,6 +166,9 @@ public static class RowDetailsFormatter
             return "Review Microsoft’s terms to check this app in the Store.";
         if (row.Status == AppStatus.Unmatched && row.Catalog.Store is { IsCached: false, DesktopIssue: not null })
             return "The Store couldn’t check this app. No other source confirmed its version.";
+        if (row.Status is AppStatus.Unmatched or AppStatus.CheckFailed or AppStatus.NotChecked &&
+            row.Catalog.Store is { IsCached: false, TimedOut: true })
+            return "The Store took too long to respond. Select Check now to try again.";
         if (RowPresentation.CanSayUpToDate(row, now)) return "This version matches the latest release we could verify.";
         return row.Status switch
         {

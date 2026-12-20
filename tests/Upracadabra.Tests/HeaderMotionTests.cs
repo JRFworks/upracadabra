@@ -172,6 +172,12 @@ public class HeaderMotionTests
             Assert.Contains("Waiting for the Store’s update list…", waiting);
             Assert.DoesNotContain("Checking Example", waiting);
             Assert.Contains("3 of 7", waiting);
+            tally = new ScanTally(7, 7) { RetryingStoreApp = "Example" };
+            scan.Update("Checking Microsoft Store updates...", true, false);
+            var retry = Descendants(scan).OfType<TextBlock>().Select(b => b.Text).ToArray();
+            Assert.Contains("Checking Example again…", retry);
+            Assert.DoesNotContain("7 of 7", retry);
+            Assert.True(scan.CancelButton.IsEnabled);
             var beam = Assert.Single(Descendants(scan).OfType<Border>(),
                 b => b.RenderTransform is TranslateTransform && b.Background is LinearGradientBrush);
             Assert.Equal(Visibility.Collapsed, beam.Visibility);

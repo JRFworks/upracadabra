@@ -220,6 +220,9 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
     }
     private string? storeWarning;
     public IReadOnlyList<string> MainWarnings => CoverageWarnings.Where(w => w != storeWarning).ToArray();
+    public bool PartialStoreScan => Options.CheckStore && !ShowingSavedList && snapshot is { } scan &&
+        (scan.StoreList is { Listed: null } || scan.Rows.Any(row =>
+            row.Catalog.Store is { IsCached: false, Outcome: StoreCheckOutcome.Failed, TimedOut: true }));
     public string StoreLimits
     {
         get
@@ -228,7 +231,8 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
             var missing = snapshot.Rows.Select(row => row.Catalog.Store)
                 .Where(s => s is { IsCached: false, Outcome: StoreCheckOutcome.Unsupported or StoreCheckOutcome.Failed }).ToArray();
             var skipped = missing.Count(s => s!.DesktopIssue == DesktopCatalogIssue.TermsRequired);
-            var unavailable = missing.Length - skipped;
+            var timedOut = missing.Count(s => s!.TimedOut);
+            var unavailable = missing.Length - skipped - timedOut;
             var lines = new List<string>();
             if (Options.CheckStore && snapshot.StoreList is { } list)
             {
@@ -249,6 +253,8 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
             }
             if (skipped > 0) lines.Add($"Skipped {skipped} desktop {(skipped == 1 ? "app" : "apps")}. Microsoft Store needs approval.");
             if (unavailable > 0) lines.Add($"{unavailable} Store {(unavailable == 1 ? "check" : "checks")} unavailable.");
+            if (timedOut > 0) lines.Add($"{timedOut} Store {(timedOut == 1 ? "check" : "checks")} timed out. Select Check now to try again.");
+            else if (PartialStoreScan) lines.Add("Select Check now to retry the Store list.");
             return string.Join("\n", lines);
         }
     }

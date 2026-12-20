@@ -12,6 +12,9 @@ public sealed record StoreAssessment(StoreCheckOutcome Outcome, string RuleId, s
 {
     public bool FromPendingList { get; init; }
     public bool IsCached { get; init; }
+    // Only a timeout observed in this run can trigger a second lookup.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool TimedOut { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public DesktopCatalogIssue? DesktopIssue { get; init; }
     public string? CatalogSourceId { get; init; }

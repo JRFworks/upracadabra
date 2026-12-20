@@ -79,7 +79,13 @@ internal sealed class RefreshContent : UserControl
         var time = watch.Elapsed;
         elapsed.Text = $"{(int)time.TotalMinutes}:{time.Seconds:00} elapsed";
         var progress = read();
-        if (progress is { Total: > 0 })
+        if (progress?.RetryingStoreApp is { Length: > 0 } retrying)
+        {
+            count.Text = "";
+            fill.Width = 0;
+            activity.Text = $"Checking {retrying} again…";
+        }
+        else if (progress is { Total: > 0 })
         {
             count.Text = $"{progress.Completed} of {progress.Total}";
             fill.Width = track.ActualWidth * Math.Clamp((double)progress.Completed / progress.Total, 0, 1);
