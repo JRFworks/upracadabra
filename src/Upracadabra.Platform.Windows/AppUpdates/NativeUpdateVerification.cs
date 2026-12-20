@@ -33,7 +33,8 @@ public static class NativeUpdateVerification
     }
 
     public static AppUpdateResult Complete(AppRow reviewed,NativeInstallOutcome native,bool verified,
-        FreshInstalledUpdateFacts? observed,VersionRelation relation,AppUpdatePreparationFailure? failure)
+        FreshInstalledUpdateFacts? observed,VersionRelation relation,AppUpdatePreparationFailure? failure,
+        bool supportsMsiCodes = false)
     {
         var belowTarget=observed is {} factsAtEnd && relation==VersionRelation.Less
             && !string.IsNullOrWhiteSpace(factsAtEnd.Version) && !factsAtEnd.Version.Equals("unknown",StringComparison.OrdinalIgnoreCase)
@@ -53,7 +54,7 @@ public static class NativeUpdateVerification
         var status=verified || native.Status!="Ok" ? native.Status : belowTarget ? "NotUpdated" : "VerificationFailed";
         // Only interpret Windows Installer codes for a reviewed MSI. Other
         // installer formats can assign the same numbers different meanings.
-        var msiRestart = reviewed.Catalog.Latest?.InstallerType is "msi" or "wix"
+        var msiRestart = supportsMsiCodes
             && native is { Status: "Ok", HResult: null or 0, InstallerCode: 3010 or 1641 };
         return new(verified,message,status,native.HResult,native.InstallerCode,native.RebootRequired || msiRestart,failure)
         {

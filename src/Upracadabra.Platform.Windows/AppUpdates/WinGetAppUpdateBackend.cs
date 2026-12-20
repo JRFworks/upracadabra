@@ -30,7 +30,8 @@ public sealed class WinGetAppUpdateBackend(INativeProductIdentityGuard? identity
     }
     private readonly INativeProductIdentityGuard identityGuard = identityGuard ?? new NativeProductIdentityGuard();
     private sealed record Resolved(PackageManager Manager, CatalogPackage? Package, PackageVersionId? Key,
-        InstallOptions? Options, AppUpdateReview Review, MsiUpgradeIdentity? OriginalMsi = null, PackageCatalog? Catalog = null);
+        InstallOptions? Options, AppUpdateReview Review, MsiUpgradeIdentity? OriginalMsi = null, PackageCatalog? Catalog = null,
+        bool SupportsMsiCodes = false);
     private sealed record LocalInstalledSnapshot(string Id,string Version,string Channel,string InstallerType,string Scope);
     private sealed record MsixFacts(string Version, string Architecture);
     private readonly ConditionalWeakTable<AppUpdateReview, InitialSelectionIssuance> initialSelections = new();
@@ -208,7 +209,9 @@ public sealed class WinGetAppUpdateBackend(INativeProductIdentityGuard? identity
         var options = NativeUpdateOptions.Create(installedScope, desktop);
         options.PackageVersionId = key;
         var latestManifest=await PublicManifestClient.TryReadAsync(release,ct);
-        var manifestFingerprint=latestManifest is null?null:AppUpdateGuards.NativeManifestFingerprint(release,latestManifest);
+        var onlyWindowsInstaller = false;
+        var manifestFingerprint = latestManifest is null ? null :
+            AppUpdateGuards.NativeManifestFingerprint(release, latestManifest, out onlyWindowsInstaller);
         if(manifestFingerprint is null)
             throw new InvalidOperationException("Release metadata cannot be bound safely for native selection. Use the official page.");
 #if STORE_PACKAGE
@@ -230,7 +233,9 @@ public sealed class WinGetAppUpdateBackend(INativeProductIdentityGuard? identity
             DesktopUpgradeGuard.RequireReady(release.PackageId, expected, null);
             manifestFingerprint = "silent-notepad-x64-v1:" + manifestFingerprint;
         }
-        var access = NativeInstallerAccess.Inspect(version, release, installedScope, options).Access;
+        var selection = NativeInstallerAccess.Inspect(version, release, installedScope, options);
+        var access = selection.Check.Access;
+        var supportsMsiCodes = selection.SupportsMsiCodes(onlyWindowsInstaller);
         if (reviewedNotepad && access != InstallerAccess.SelfElevating)
             throw new InvalidOperationException("WinGet could not confirm this Notepad++ installer. Use the publisher’s update page.");
         var previousAccess = row.Catalog.InstalledCopy?.UpdateAssessment?.Access;
@@ -283,10 +288,10 @@ public sealed class WinGetAppUpdateBackend(INativeProductIdentityGuard? identity
             sourceTerms, terms, false, DateTimeOffset.UtcNow) {
             SelectionMode=NativeSelectionMode.NativeInstalledAwareV1,
             RequiresAdministratorApproval=!UpdateDistribution.IsStore && manifestElevation,
-            InstallerSignature = $"{key.PackageCatalogId}|native-installed-aware-v1|access:{access}|manifest:{manifestFingerprint}|installed:{currentFacts.Version}:{mappedVersion}:{currentFacts.Architecture}:{currentFacts.Scope}:{currentFacts.InstallerType}:{installedPublisher}"
+            InstallerSignature = $"{key.PackageCatalogId}|native-installed-aware-v1|access:{access}|type:{selection.Type}|manifest:{manifestFingerprint}|installed:{currentFacts.Version}:{mappedVersion}:{currentFacts.Architecture}:{currentFacts.Scope}:{currentFacts.InstallerType}:{installedPublisher}"
         };
         trace.Complete($"Issued review={review.Fingerprint}; native-installed-aware-v1");
-        return new(manager, package, key, options, review, originalMsi, connected.PackageCatalog);
+        return new(manager, package, key, options, review, originalMsi, connected.PackageCatalog, supportsMsiCodes);
     }
     public async Task<AppUpdateResult> ApplyAsync(AppUpdateReview review, IProgress<AppUpdateProgress> progress, CancellationToken ct)
     {
@@ -451,7 +456,8 @@ public sealed class WinGetAppUpdateBackend(INativeProductIdentityGuard? identity
         }
         catch (Exception error) { verificationFailure = AppUpdatePreparationFailure.FromException(error, AppUpdatePreparationStage.PostVerification); }
         finally { GC.KeepAlive(verificationCatalog); }
-        return NativeUpdateVerification.Complete(review.Row,result,verified,observedFacts,observedRelation,verificationFailure);
+        return NativeUpdateVerification.Complete(review.Row, result, verified, observedFacts, observedRelation,
+            verificationFailure, resolved.SupportsMsiCodes);
     }
 
     private static async Task<string?> ProveClassicArchitectureAsync(CatalogPackage package,PackageVersionInfo installed,string? productCode,string installedType,string scope,CancellationToken ct)

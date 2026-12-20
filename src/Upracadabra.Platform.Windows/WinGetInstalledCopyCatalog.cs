@@ -123,7 +123,7 @@ internal sealed class WinGetInstalledCopyCatalog : IInstalledCopyCatalog
                                 {
                                     Installer = available && selected is not null && release is not null && release.PackageId == package.Id
                                         && release.SourceId == sourceId && release.Channel == version.Channel
-                                        ? NativeInstallerAccess.Inspect(selected, release, scope!) : null
+                                        ? NativeInstallerAccess.Inspect(selected, release, scope!).Check : null
                                 } };
                             }
                             finally { GC.KeepAlive(selected); }

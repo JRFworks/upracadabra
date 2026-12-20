@@ -12,8 +12,12 @@ public static partial class AppUpdateGuards
         => (!string.IsNullOrWhiteSpace(code) || !string.IsNullOrWhiteSpace(family))
             && (code is null || codes.Count==1 && code.Equals(codes[0],StringComparison.OrdinalIgnoreCase))
             && (family is null || families.Count==1 && family.Equals(families[0],StringComparison.OrdinalIgnoreCase));
-    public static string? NativeManifestFingerprint(ReleaseMetadata release,string yaml)
+    public static string? NativeManifestFingerprint(ReleaseMetadata release, string yaml)
+        => NativeManifestFingerprint(release, yaml, out _);
+
+    public static string? NativeManifestFingerprint(ReleaseMetadata release, string yaml, out bool onlyWindowsInstaller)
     {
+        onlyWindowsInstaller = false;
         try
         {
             var root=ReadManifest(release,yaml);
@@ -29,6 +33,11 @@ public static partial class AppUpdateGuards
                     || !Uri.TryCreate(Scalar(installer,"InstallerUrl"),UriKind.Absolute,out var uri)
                     || !InstallerLinkPolicy.IsSafeHttps(uri) || hash.Length!=64 || hash.Any(c=>!Uri.IsHexDigit(c)))return null;
             }
+            // A mixed manifest could select a bootstrapper with different exit
+            // codes. Do not infer Windows Installer semantics for those releases.
+            onlyWindowsInstaller = root.Children[new YamlScalarNode("Installers")] is YamlSequenceNode all
+                && all.Children.Count == installers.Length
+                && installers.All(node => Inherited(node, root, "InstallerType", "") is "msi" or "wix");
             return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(yaml)));
         }
         catch(Exception error)when(error is YamlException or ArgumentException){return null;}

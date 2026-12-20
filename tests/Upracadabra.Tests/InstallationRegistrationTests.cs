@@ -223,15 +223,43 @@ public sealed class InstallationRegistrationTests
         int code, bool flag, string type, bool restart, bool stopBatch)
     {
         var row = Offer();
-        row = row with { Catalog = row.Catalog with { Latest = row.Catalog.Latest! with { InstallerType = type } } };
+        var release = NativeUpdatePolicy.ForNativeSelection(row.Catalog.Latest!, "machine");
+        Assert.Equal("unknown", release.InstallerType);
+        row = row with { Catalog = row.Catalog with { Latest = release } };
+        var proof = new NativeInstallerAccess.Inspection(
+            new(release.PackageId, release.Version, release.Channel, InstallerAccess.Standard), type);
+        Assert.NotNull(AppUpdateGuards.NativeManifestFingerprint(release, Manifest(type), out var msi));
         var result = NativeUpdateVerification.Complete(row, new("Ok", 0, (uint)code, flag), false,
-            new("1.0", "", "machine", "unknown", "exe", true), VersionRelation.Less, null);
+            new("1.0", "", "machine", "unknown", "exe", true), VersionRelation.Less, null, proof.SupportsMsiCodes(msi));
         Assert.Equal(restart, result.RestartReported);
         Assert.Equal(stopBatch, result.BatchStopRequested);
         Assert.Equal(restart, BatchItemOutcome.Classify(result) == BatchItemDisposition.RestartRequired);
         Assert.False(result.VerifiedUpdated);
         Assert.Null(result.Installation);
         Assert.NotEqual(BatchItemDisposition.PendingActivation, BatchItemOutcome.Classify(result));
+    }
+
+    private static string Manifest(string type) =>
+        $"PackageIdentifier: Fixture.Editor\nPackageVersion: 2.0\nManifestType: installer\nInstallerType: {type}\nInstallers:\n"
+        + $"- Architecture: x64\n  InstallerSha256: {new string('A',64)}\n  InstallerUrl: https://downloads.example.org/editor.msi\n";
+
+    [Fact]
+    public void MixedOrUnknownInstallersDoNotInferRebootFromAnExitCode()
+    {
+        var release = Offer().Catalog.Latest!;
+        var mixed = Manifest("msi") + "- Architecture: x86\n  InstallerType: exe\n"
+            + $"  InstallerSha256: {new string('1',64)}\n  InstallerUrl: https://downloads.example.org/setup.exe\n";
+        Assert.NotNull(AppUpdateGuards.NativeManifestFingerprint(release, mixed, out var msi));
+        Assert.False(msi);
+        var preview = new NativeInstallerAccess.Inspection(
+            new(release.PackageId, release.Version, release.Channel, InstallerAccess.Standard), "msi");
+        Assert.False(preview.SupportsMsiCodes(msi));
+        Assert.False((preview with { Type = "exe" }).SupportsMsiCodes(true));
+        Assert.False((preview with { Check = preview.Check with { Access = InstallerAccess.Unconfirmed } }).SupportsMsiCodes(true));
+        var old = Offer();
+        old = old with { Catalog = old.Catalog with { Latest = release with { InstallerType = "msi" } } };
+        Assert.False(NativeUpdateVerification.Complete(old, new("Ok", 0, 3010), false, null,
+            VersionRelation.Unknown, null).RestartReported);
     }
 
     [Fact]

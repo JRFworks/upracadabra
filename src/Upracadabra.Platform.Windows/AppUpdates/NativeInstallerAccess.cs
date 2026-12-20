@@ -8,10 +8,21 @@ namespace Upracadabra.Platform.Windows.AppUpdates;
 // alive. No installer is downloaded, started or authorized by this check.
 internal static class NativeInstallerAccess
 {
-    internal static InstallerCheck Inspect(PackageVersionInfo version, ReleaseMetadata target,
+    internal readonly record struct Inspection(InstallerCheck Check, string? Type)
+    {
+        // The installed product may itself be MSI-based while the reviewed
+        // update runs an EXE. Never guess from the previous registration.
+        internal bool SupportsMsiCodes(bool onlyWindowsInstaller) =>
+            onlyWindowsInstaller && Type is "msi" or "wix"
+            && Check.Access is InstallerAccess.Standard or InstallerAccess.SelfElevating
+                or InstallerAccess.CallerElevation or InstallerAccess.ProhibitedElevation;
+    }
+
+    internal static Inspection Inspect(PackageVersionInfo version, ReleaseMetadata target,
         string scope, InstallOptions? preparedOptions = null)
     {
-        InstallerCheck Result(InstallerAccess access) => new(target.PackageId, target.Version, target.Channel, access);
+        Inspection Result(InstallerAccess access, string? type = null) =>
+            new(new(target.PackageId, target.Version, target.Channel, access), type);
         try
         {
             if (target.SourceId != ManifestResolver.PublicSourceId || version.PackageCatalog.Info.Id != target.SourceId
@@ -27,7 +38,9 @@ internal static class NativeInstallerAccess
                 || options.AllowedArchitectures.Count != 0 && !options.AllowedArchitectures.Contains(candidate.Architecture))
                 return Result(InstallerAccess.Unconfirmed);
             var auth = candidate.AuthenticationInfo?.AuthenticationType ?? AuthenticationType.None;
-            return Result(Classify(scope, candidate.InstallerType, candidate.Scope, auth, candidate.ElevationRequirement));
+            var type = candidate.InstallerType;
+            return Result(Classify(scope, type, candidate.Scope, auth, candidate.ElevationRequirement),
+                type.ToString().ToLowerInvariant());
         }
         catch (Exception)
         {
