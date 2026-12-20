@@ -79,6 +79,16 @@ public sealed class ProviderCatalogResolver : IProgressCatalogResolver
                     Evidence = sourceAvailable ? "Exact identity proven; native metadata observation pending." : "Public source refresh failed; native target unavailable." };
                 Publish();
             }
+            // These fallback feeds observe only unbound products. Never redirect a
+            // native update, or interpret an ambiguous native match as a new one.
+            if (binding is null && !conflict && proof.Proof is null && identity.Outcome == CheckOutcome.Unmatched
+                && registered.ContainsKey(WindowsPublisherReleases.Id)
+                && WindowsPublisherReleases.Mapping(app) is { } feedMapping)
+            {
+                var feedProof = new IndependentProductProof(feedMapping.NativePackageId, feedMapping.NativeChannel, true,
+                    "Publisher, product and release line matched.");
+                await CheckMetadataAsync(feedMapping, IndependentIdentityRules.Bind(app, feedProof, feedMapping), feedProof.Evidence);
+            }
             if (binding is null || !binding.Binds(app) || conflict) return;
             // A reviewed independent rule owns its product's channel semantics, including unresolved stable/Beta.
             var mappedTasks = proof.Proof is null ? reviewed.Where(x => x.NativeSourceId == binding.SourceId && x.NativePackageId == binding.PackageId && x.NativeChannel == binding.Channel)
@@ -134,7 +144,10 @@ public sealed class ProviderCatalogResolver : IProgressCatalogResolver
                     throw new InvalidOperationException("Metadata provider changed its binding or reviewed official page.");
                 observation = observation with { Relation = app.ConflictingVersions || (mapped.IndependentIdentity ? !mapped.ComparisonSupported : app.Channel is null)
                     || mapping.ProviderId == DesktopReleases.Id && !DesktopReleases.Comparable(mapping.PackageId, observation.Version, app.InstalledVersion)
-                    ? VersionRelation.Unknown : NumericReleaseVersion.Compare(observation.Version, app.InstalledVersion, mapping.PackageId == "firefox-esr"),
+                    ? VersionRelation.Unknown : NumericReleaseVersion.Compare(observation.Version,
+                        mapping is { ProviderId: WindowsPublisherReleases.Id, PackageId: WindowsPublisherReleases.Python }
+                            ? WindowsPublisherReleases.PythonVersion(app.Name, app.InstalledVersion) : app.InstalledVersion,
+                        mapping.PackageId == "firefox-esr"),
                     Evidence = identityEvidence + " " + observation.Evidence };
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
@@ -144,8 +157,7 @@ public sealed class ProviderCatalogResolver : IProgressCatalogResolver
                 token.ThrowIfCancellationRequested();
                 // A valid Adobe page can omit a supported prior major entirely.
                 // In that case leave native evidence and the Creative Cloud action alone.
-                if (mapping.ProviderId == AdobeReleases.Id && observation.Version is null) observations.Remove(key);
-                else observations[key] = observation;
+                observations[key] = observation;
                 Publish();
             }
         }
@@ -156,7 +168,7 @@ public sealed class ProviderCatalogResolver : IProgressCatalogResolver
     {
         // A failed optional feed must not make a freshly observed registry entry
         // stale and thereby remove it from the next approved desktop Store lookup.
-        if (native.Outcome == CheckOutcome.Unmatched && observations is [{ Binding.ProviderId: DesktopReleases.Id,
+        if (native.Outcome == CheckOutcome.Unmatched && observations is [{ Binding.ProviderId: DesktopReleases.Id or AdobeReleases.Id or WindowsPublisherReleases.Id,
                 Version: null } unavailable])
         {
             native = native with { Evidence = native.Evidence + " Publisher check unavailable. " + unavailable.Evidence };

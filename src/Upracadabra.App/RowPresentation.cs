@@ -123,7 +123,10 @@ public static class RowPresentation
     public static string InstalledVersion(AppRow row) =>
         !row.SharedRuntimeListedSeparately && row.Status is AppStatus.UpdateAvailable or AppStatus.NoNewerDownload && !row.IsStale
         && VCRuntimeServicingPolicy.ComparisonVersion(row.Installed, row.Catalog.Latest, row.Catalog.Servicing, DateTimeOffset.UtcNow) is { } floor
-        ? floor : string.IsNullOrWhiteSpace(row.Installed.InstalledVersion) ? "Unknown" : row.Installed.InstalledVersion;
+        ? floor : row.Catalog.DisplayLatest is { Binding.ProviderId: WindowsPublisherReleases.Id,
+            Binding.PackageId: WindowsPublisherReleases.Python } publisher && publisher.Binding.Binds(row.Installed)
+            && WindowsPublisherReleases.PythonVersion(row.Installed.Name, row.Installed.InstalledVersion) is { } version
+        ? version : string.IsNullOrWhiteSpace(row.Installed.InstalledVersion) ? "Unknown" : row.Installed.InstalledVersion;
     public static bool IsIndependentReference(AppRow row) => IsIndependentReference(row, DateTimeOffset.UtcNow);
     public static bool IsIndependentReference(AppRow row, DateTimeOffset now) => !row.IsStale && row.Catalog.VendorTarget is null && !row.Catalog.IdentityConflict && CurrentDisplay(row, now) is { Relation: VersionRelation.Unknown, Binding.IndependentIdentity: true } display
         && !string.IsNullOrWhiteSpace(display.Version) && display.Binding.Binds(row.Installed);
@@ -148,7 +151,9 @@ public static class RowPresentation
                 && !AppStatusEvaluator.IsStale(row.Catalog, now) && GetPageUri(row, now) is null);
 
     public static string? PublisherAction(AppRow row, DateTimeOffset now) =>
-        CurrentDisplay(row, now) is { Binding.ProviderId: DesktopReleases.Id } &&
+        GetPageAction(row, now) is { Binding.ProviderId: WindowsPublisherReleases.Id } publisher
+            ? publisher.Binding.PackageId == WindowsPublisherReleases.Office ? "Update guide" : "Python site"
+        : CurrentDisplay(row, now) is { Binding.ProviderId: DesktopReleases.Id } &&
         GetPageAction(row, now) is { Binding.ProviderId: DesktopReleases.Id } page
             ? page.Binding.PackageId switch
             {
@@ -192,6 +197,7 @@ public static class RowPresentation
     }
     public static OfficialPageAction? GetPageAction(AppRow row, DateTimeOffset now)
     {
+        if (row.SharedOfficeUpdate) return null;
         if (StorePreferencePolicy.GetOpinion(row, now) is StoreCheckOutcome.Current or StoreCheckOutcome.UpdateAvailable) return null;
         if (RowPresentation.CanReviewHere(row, now)
             || !(HasNewerObservation(row, now) || IsIndependentReference(row, now))) return null;
@@ -225,9 +231,11 @@ public static class RowPresentation
         var store = StorePreferencePolicy.GetOpinion(row, now);
         if (store == StoreCheckOutcome.Current) return "Up to date";
         if (store == StoreCheckOutcome.UpdateAvailable) return "Update in Store";
+        if (row.SharedOfficeUpdate) return "Included in Office update";
         if (row.Status == AppStatus.NoNewerDownload) return "No newer download";
         if (!RowPresentation.CanReviewHere(row, now) && (row.Catalog.Observations.Count > 0 || row.Catalog.NativeBinding is not null))
             row = AppStatusEvaluator.Evaluate(row.Installed, row.Catalog, now);
+        if (row.Status == AppStatus.Unmatched && AdobeReleases.ProductCode(row.Installed) is not null) return "Creative Cloud";
         if (row.Status == AppStatus.Unmatched && InstalledComponent.Identify(row.Installed) is { } part) return part.Owner;
         if (row.Status == AppStatus.NoNewerCatalogVersion &&
             CurrentDisplay(row, now) is { Binding.ProviderId: DesktopReleases.Id, Relation: VersionRelation.Equal })

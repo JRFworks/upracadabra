@@ -15,6 +15,8 @@ Upracadabra stores your settings, consent choices, last scan and update recovery
 | Publishers | Checks supported release feeds and GitHub projects. A request can reveal which product you’re checking. |
 | GitHub | Provides public package information and selected publisher releases. The standalone edition may also check this repository for Upracadabra releases. Microsoft Store manages updates to the Store edition. |
 
+For supported Office and Python installations, Upracadabra reads public release lists. It compares versions and channels locally. Neither lookup sends your product codes or installed versions.
+
 For supported Visual C++ runtimes, Upracadabra may read up to 512 KB of a Microsoft installer in memory to check the version. That check doesn’t save or run the installer.
 
 You can turn off **Check the Microsoft Store** and **Check publishers for updates** in **Settings**. Turning off **Check for updates at startup** lets you start scans manually.

@@ -139,7 +139,7 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
         or AppStatus.UnknownVersion or AppStatus.CheckFailed or AppStatus.NotChecked;
     public int UnresolvedCount => overview.Count(IsUnverified);
     public int UpdateCount => snapshot?.Rows.Count(IsListedUpdate) ?? 0;
-    private bool IsListedUpdate(AppRow row) => !row.SharedRuntimeListedSeparately && row.Status == AppStatus.UpdateAvailable
+    private bool IsListedUpdate(AppRow row) => !row.SharedOfficeUpdate && !row.SharedRuntimeListedSeparately && row.Status == AppStatus.UpdateAvailable
         && (row.Catalog.Observations.Count == 0 && row.Catalog.NativeBinding is null && row.Catalog.Store is null
             && row.Catalog.RuntimeDownload is null || RowPresentation.HasNewerObservation(row, clock.GetUtcNow()));
     public int TotalCount => overview.Count;
@@ -322,7 +322,8 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
                 row.Installed.PackageFamilyName, row.Installed.InstalledVersion }
                 .Any(value => value?.Contains(query, StringComparison.CurrentCultureIgnoreCase) == true);
             var rows = (UpdatesOnly ? DetectedUpdates : overview)
-                .Where(row => query.Length == 0 || Matches(row) || !UpdatesOnly && row.Related.Any(x => Matches(x.Row))).ToList();
+                .Where(row => query.Length == 0 || Matches(row) || !UpdatesOnly && row.Related.Any(x => Matches(x.Row))
+                    || UpdatesOnly && row.OfficeProducts.Any(name => name.Contains(query, StringComparison.CurrentCultureIgnoreCase))).ToList();
             rows.Sort((left, right) =>
             {
                 var a = SortValue(left); var b = SortValue(right);
@@ -353,7 +354,7 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
     {
         var now = clock.GetUtcNow();
         var rows = value.Rows.Select(ProtectCompletedRow).Select(ProtectActivatedRow)
-            .Select(row => row with { SharedRuntimeReason = null, InstallationLabel = null, Related = [], Catalog = row.Catalog with {
+            .Select(row => row with { SharedRuntimeReason = null, SharedOfficeUpdate = false, OfficeProducts = [], InstallationLabel = null, Related = [], Catalog = row.Catalog with {
                 Link = OfficialPagePolicy.Sanitize(row), ProductPage = ProductPagePolicy.Sanitize(row,now),
                 Latest = row.Catalog.Latest is { } latest ? latest with { InstallerUri = null } : null } }).ToArray();
         var runtimes = rows.Where(row => row.Status == AppStatus.UpdateAvailable && row.Catalog.Latest is { } release
@@ -370,6 +371,7 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
                     SharedRuntimeReason = "This older entry shares the runtime listed in Updates. It needs no separate download." };
         }
         GroupFrameworkOffers(rows, now);
+        GroupOfficeOffers(rows, now);
         overview = ProjectInventory(rows, showSeparateRecords ? [] : value.InventoryLinks, now);
         snapshot = value with { Rows = rows };
         storeWarning = RefreshCoordinator.StoreWarning(rows);
@@ -411,6 +413,28 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
         RowPresentation.LabelCopies(result);
         for (var i = 0; i < visible.Length; i++) rows[visible[i]] = result[i];
         return result;
+    }
+
+    private static void GroupOfficeOffers(AppRow[] rows, DateTimeOffset now)
+    {
+        // One Click-to-Run configuration services the suite. Keep every registration
+        // and every distinct installation route. Group only the exact same guide.
+        var offers = Enumerable.Range(0, rows.Length)
+            .Where(i => rows[i] is { IsStale: false, Status: AppStatus.UpdateAvailable,
+                Catalog: { NativeBinding: null, IdentityConflict: false, DisplayLatest.Binding: {
+                    ProviderId: WindowsPublisherReleases.Id, PackageId: WindowsPublisherReleases.Office } } }
+                && RowPresentation.GetPageUri(rows[i], now) == WindowsPublisherReleases.OfficeGuide
+                && !RowPresentation.CanReviewHere(rows[i], now))
+            .GroupBy(i => (rows[i].Installed.Scope, rows[i].Installed.InstalledVersion,
+                rows[i].Catalog.DisplayLatest!.Version, rows[i].Catalog.DisplayLatest!.Binding.ReleaseChannel));
+        foreach (var group in offers)
+        {
+            int[] members = group.OrderBy(i => rows[i].Installed.Name, StringComparer.OrdinalIgnoreCase).ToArray();
+            if (members.Length < 2) continue;
+            var products = members.Select(i => rows[i].Installed.Name).ToArray();
+            foreach (int i in members)
+                rows[i] = rows[i] with { SharedOfficeUpdate = i != members[0], OfficeProducts = products };
+        }
     }
 
     private static void GroupFrameworkOffers(AppRow[] rows, DateTimeOffset now)

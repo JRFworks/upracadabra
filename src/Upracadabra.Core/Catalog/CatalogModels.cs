@@ -60,6 +60,10 @@ public sealed record AppRow(InstalledApp Installed, CatalogResult Catalog, AppSt
     public bool SharedRuntimeListedSeparately => SharedRuntimeReason is not null;
     [System.Text.Json.Serialization.JsonIgnore]
     public string? InstallationLabel { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool SharedOfficeUpdate { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<string> OfficeProducts { get; init; } = [];
     public bool NoCompatibleInstaller => Catalog.Latest?.IsApplicable == false;
 }
 public sealed record RelatedRegistration(AppRow Row, bool OtherVersion);

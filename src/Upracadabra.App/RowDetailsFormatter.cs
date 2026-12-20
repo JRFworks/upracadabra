@@ -119,6 +119,8 @@ public static class RowDetailsFormatter
                 text.Append($"\nComponent provider: {component.Provider} | ProductCode: {component.ProductCode} | MSI version: {component.InstalledVersion} | Provider version: {component.ProviderVersion} | Scope: {component.Scope} | Product state: {component.ProductState} | Owner registered: {component.OwnerRegistered}\n{component.Name} | {component.Publisher}");
         }
         if (row.Catalog.VendorTarget is {} vendor) text.Append($"\nSelected execution: Mozilla {vendor.Version}; independently proven Release / x64 / en-US at {row.Installed.FirefoxInstallation!.Root}. The original native channel and catalog reference remain above.");
+        if (row.OfficeProducts.Count > 1)
+            text.Append("\nOne Office update covers " + string.Join(", ", row.OfficeProducts) + ".");
         if (RowPresentation.BlockReasonHere(row) is {} reason) text.Append("\n" + reason);
         if (RowPresentation.IsIndependentReference(row)) text.Append("\n" + RowPresentation.ComparisonLimit(row));
         if (latest?.IsApplicable == false) text.Append("\n" + RowPresentation.GenericPreviewAdvisory);

@@ -11,7 +11,7 @@ public sealed class BoundedMetadataClient : IDisposable
         "https://api.github.com/repos/notepad-plus-plus/notepad-plus-plus/releases/latest",
         "https://api.github.com/repos/keepassxreboot/keepassxc/releases/latest",
         "https://api.github.com/repos/PowerShell/PowerShell/releases/latest", .. AdobeReleases.Endpoints,
-        .. DesktopReleases.Endpoints];
+        .. DesktopReleases.Endpoints, WindowsPublisherReleases.PythonFeed.AbsoluteUri, WindowsPublisherReleases.OfficeFeed.AbsoluteUri];
     private readonly HttpClient http;
     private readonly TimeProvider clock;
     private readonly TimeSpan budget, lifetime;
