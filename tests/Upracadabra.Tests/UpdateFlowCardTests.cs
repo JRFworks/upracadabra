@@ -95,6 +95,12 @@ public class UpdateFlowCardTests
             panel.CheckWait(TimeSpan.FromSeconds(15));
             Assert.Equal(1, hints);
             Assert.True(panel.ShowingHint);
+            Report(AppUpdatePhase.Installing, 100);
+            Assert.Equal("Installing…", panel.Status.Text);
+            Assert.True(panel.Progress.IsIndeterminate);
+            Assert.Empty(panel.Percent.Text);
+            Assert.Null(UpdateProgressContent.VisiblePercent(new(AppUpdatePhase.Installing, 100)));
+            Assert.Equal(99d, UpdateProgressContent.VisiblePercent(new(AppUpdatePhase.Installing, 99.99)));
             Report(AppUpdatePhase.Installing, 25);
             Assert.False(panel.ShowingHint);
             Assert.Equal("25%", panel.Percent.Text);

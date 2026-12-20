@@ -8,7 +8,7 @@ namespace Upracadabra.Platform.Windows.Store;
 public sealed partial class StoreUpdateProvider
 {
     public async Task ScanAsync(IReadOnlyList<InstalledApp> apps, Action<InstalledApp, StoreAssessment> publish,
-        Func<InstalledApp, IDisposable> track, CancellationToken token)
+        Func<InstalledApp, IDisposable> track, CancellationToken token, Action<bool>? readingList = null)
     {
         token.ThrowIfCancellationRequested();
         Session current;
@@ -31,8 +31,13 @@ public sealed partial class StoreUpdateProvider
             else probes.Add(probe);
         });
 
-        var list = current.Pending is { IsValueCreated: true } pending
-            ? await pending.Value.WaitAsync(linked.Token) : null;
+        PendingPackage[]? list = null;
+        if (current.Pending is { IsValueCreated: true } pending)
+        {
+            readingList?.Invoke(true);
+            try { list = await pending.Value.WaitAsync(linked.Token); }
+            finally { readingList?.Invoke(false); }
+        }
         var listed = new HashSet<string>(StringComparer.Ordinal);
         foreach (var entry in list ?? [])
         {
@@ -67,20 +72,22 @@ public sealed partial class StoreUpdateProvider
     {
         Session current;
         lock (gate) current = session;
-        var changed = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var row in snapshot.Rows.Where(StoreScanValidation.IsPackagedOffer))
-        {
-            token.ThrowIfCancellationRequested();
-            current.Token.ThrowIfCancellationRequested();
-            var proof = row.Catalog.Store!;
-            if (!current.Registrations.TryGetValue(proof.InstalledFingerprint, out var identity) ||
-                proof.RegistrationIdentity != identity.RegistrationIdentity || proof.QueryIdentity != identity.QueryIdentity ||
-                !await StillInstalledAsync(row.Installed, identity, token))
-                changed.Add(proof.InstalledFingerprint);
-        }
-        token.ThrowIfCancellationRequested();
-        current.Token.ThrowIfCancellationRequested();
-        return changed.Count == 0 ? snapshot : StoreScanValidation.WithdrawOffers(snapshot, clock.GetUtcNow(), changed);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, current.Token);
+        var changed = new ConcurrentDictionary<string, byte>(StringComparer.Ordinal);
+        // These are local, independent Windows registration reads. Use the same
+        // bound as initial inventory and never run another Store query here.
+        await Parallel.ForEachAsync(snapshot.Rows.Where(StoreScanValidation.IsPackagedOffer),
+            new ParallelOptions { MaxDegreeOfParallelism = 3, CancellationToken = linked.Token }, async (row, ct) =>
+            {
+                var proof = row.Catalog.Store!;
+                if (!current.Registrations.TryGetValue(proof.InstalledFingerprint, out var identity) ||
+                    proof.RegistrationIdentity != identity.RegistrationIdentity || proof.QueryIdentity != identity.QueryIdentity ||
+                    !await StillInstalledAsync(row.Installed, identity, ct))
+                    changed.TryAdd(proof.InstalledFingerprint, 0);
+            });
+        linked.Token.ThrowIfCancellationRequested();
+        return changed.IsEmpty ? snapshot : StoreScanValidation.WithdrawOffers(snapshot, clock.GetUtcNow(),
+            changed.Keys.ToHashSet(StringComparer.Ordinal));
     }
 
     private async Task<bool> StillInstalledAsync(InstalledApp app, StoreInstalledIdentity identity, CancellationToken token)

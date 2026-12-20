@@ -381,6 +381,10 @@
            <TextBlock Text="{Binding Converter={StaticResource Row},ConverterParameter=Available}" Foreground="{DynamicResource Good}" FontWeight="SemiBold"
                       Visibility="{Binding Converter={StaticResource Row},ConverterParameter=AvailableVisible}" TextWrapping="Wrap"
                       AutomationProperties.HelpText="{Binding Converter={StaticResource Row},ConverterParameter=VersionTip}"/>
+           <TextBlock x:Name="StoreVersionNote" Text="Not listed" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"
+                      Visibility="{Binding Converter={StaticResource Row},ConverterParameter=StoreVersionMissing}"
+                      ToolTip="Microsoft Store confirmed the update without listing its version."
+                      AutomationProperties.Name="Microsoft Store confirmed the update without listing its version."/>
            <TextBlock Text="{Binding Converter={StaticResource Row},ConverterParameter=SecondaryVersion}" Visibility="{Binding Converter={StaticResource Row},ConverterParameter=SecondaryVisible}" Foreground="{DynamicResource Muted}" FontSize="12" TextWrapping="Wrap" Margin="6,1,0,0"/>
           </WrapPanel>
          </Grid>
@@ -402,6 +406,7 @@
          <Setter TargetName="InstalledColumn" Property="Width" Value="Auto"/>
          <Setter TargetName="ArrowSpace" Property="Width" Value="22"/>
          <Setter TargetName="InstalledCaption" Property="Visibility" Value="Visible"/>
+         <Setter TargetName="StoreVersionNote" Property="Text" Value="Version not listed"/>
         </DataTrigger>
         <DataTrigger Binding="{Binding Converter={StaticResource Row},ConverterParameter=Publisher}" Value="">
          <Setter TargetName="Publisher" Property="Visibility" Value="Collapsed"/>

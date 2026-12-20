@@ -65,6 +65,13 @@ internal partial class UpdateProgressContent : UserControl
         UIElementAutomationPeer.CreatePeerForElement(Guidance)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 
+    // WinGet can report 100% before the installer even receives consent.
+    // A terminal fraction is not a completion signal. Use the same display
+    // rule for the modal and the inline banner, including rounded values.
+    internal static double? VisiblePercent(AppUpdateProgress progress) =>
+        progress is { Phase: AppUpdatePhase.Downloading or AppUpdatePhase.Installing, Percent: >= 0 and < 100 }
+            ? Math.Floor(progress.Percent.Value) : null;
+
     internal static string PhaseLabel(AppUpdateProgress progress) => progress.Phase switch
     {
         AppUpdatePhase.Preparing => "Preparing update…",
@@ -102,9 +109,7 @@ internal partial class UpdateProgressContent : UserControl
             : progress.Phase == AppUpdatePhase.ApprovalRequested ? "Review the Windows prompt. Choose No to decline."
             : progress.Phase == AppUpdatePhase.Installing || progress is { Phase: AppUpdatePhase.Downloading, Percent: 100 }
                 ? "Windows may ask for permission." : "You can hide this window and keep working.");
-        var percent = progress.Phase is AppUpdatePhase.Downloading or AppUpdatePhase.Installing
-            && progress.Percent is >= 0 and <= 100 ? progress.Percent : null;
-        if (progress is { Phase: AppUpdatePhase.Downloading, Percent: 100 }) percent = null;
+        var percent = VisiblePercent(progress);
         ShowPhase(cancelRequested ? progress.CanCancel ? "Canceling…" : "Stopping after this app…" : phase, percent, motion);
     }
 

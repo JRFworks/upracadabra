@@ -26,6 +26,8 @@ public sealed class RowConverter:IValueConverter
    "Installed"=>RowPresentation.InstalledVersion(row),"Available"=>RowPresentation.AvailableVersion(row,now),
    "SecondaryVersion"=>RowPresentation.SecondaryVersion(row,now),"SecondaryVisible"=>RowPresentation.SecondaryVersion(row,now).Length>0?Visibility.Visible:Visibility.Collapsed,
    "AvailableVisible"=>RowPresentation.HasVisibleAvailableVersion(row,now)?Visibility.Visible:Visibility.Collapsed,
+   "StoreVersionMissing"=>row.Catalog.Store is { } store && string.IsNullOrWhiteSpace(store.OfferedVersion)
+       && RowPresentation.OpensStore(row,now) ? Visibility.Visible : Visibility.Collapsed,
    "ReferenceVisible"=>!Newer()&&RowPresentation.HasVisibleAvailableVersion(row,now)?Visibility.Visible:Visibility.Collapsed,
    "NewerVisible"=>Newer()&&RowPresentation.HasVisibleAvailableVersion(row,now)?Visibility.Visible:Visibility.Collapsed,"ApplyVisible"=>CanApply()?Visibility.Visible:Visibility.Collapsed,"StatusNoApplyVisible"=>(CanApply()||PageAction())&&!row.IsStale&&row.Status!=AppStatus.CheckFailed?Visibility.Collapsed:Visibility.Visible,"ApplyName"=>$"Review {(row.Catalog.VendorTarget is null?"Microsoft WinGet":"Mozilla")} update to {SelectedExecutionTarget.For(row)?.Version} for {row.Installed.Name}","ApplyLabel"=>RowPresentation.NativeActionLabel(row),
    "PageActionVisible"=>PageAction()?Visibility.Visible:Visibility.Collapsed,"PageActionName"=>RowPresentation.PageActionName(row,now),"PageActionLabel"=>RowPresentation.PageActionLabel(row,now),

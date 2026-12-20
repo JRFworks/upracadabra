@@ -15,16 +15,23 @@ Select **Check now**. The **Updates** tab lists available updates. Use **All app
 | Action | What happens |
 | --- | --- |
 | **Update** | Review the version change and any apps you need to close. Confirm to start the WinGet update. |
-| **Update in Store** | Microsoft Store opens so you can finish the update there. The Store sometimes reports an update without a version number. |
+| **Update in Store** | Microsoft Store opens so you can finish the update there. If the Store confirms an update without giving its version, the **Available** column says **Not listed**. |
 | **Update guide** or **Release page** | Follow the publisher’s instructions for that app. |
 
-The batch button counts only updates Upracadabra can run directly. For example, if three apps have **Update** and one has **Update in Store**, the batch includes three apps.
+The batch button counts only updates that can run together. Store and publisher actions stay separate. If WinGet cannot confirm the installer during the scan, you can still review the update individually.
+
+**Scan details** shows how long each step took. Store checks run alongside other sources. **Store wait** shows only the extra time spent waiting for Store results.
 
 ## Confirm an update
 
+You can hide the progress window. If an installer seems to have stopped, check the taskbar or press **Alt+Tab** for a prompt. Approve it only if you recognize the app and publisher.
+
 After a WinGet update, Upracadabra checks the installation you approved. If Windows needs time to register the new version, Upracadabra retries the check without running the installer again.
 
-If you see **Not active yet** or **Check needed**, follow any restart instructions, then select **Check now** before trying again. Use **Check now** after updating through the Store or a publisher, too.
+- **Not active yet** or **Check needed** means the installed version still needs confirmation. Close the app and select **Check now** before retrying.
+- **Restart required** means you should save your work and restart Windows. Then select **Check now**.
+
+Unresolved updates stay out of the batch. Use **Check now** after updating through the Store or a publisher, too.
 
 ## Settings and privacy
 

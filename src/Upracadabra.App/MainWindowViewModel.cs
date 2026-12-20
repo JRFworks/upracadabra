@@ -866,7 +866,7 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
             var progress=new Progress<RefreshPhase>(phase=>
             {
                 if(!IsRefreshing||generation!=refreshGeneration||token.IsCancellationRequested||refreshPublishing)return;
-                RefreshMessage=phase switch{RefreshPhase.Inventory=>"Reading installed applications...",RefreshPhase.CatalogSource=>"Refreshing public catalog metadata...",RefreshPhase.PackagedStore=>"Checking Microsoft Store updates...",RefreshPhase.DesktopStore=>"Checking desktop apps with Microsoft Store...",_=>"Comparing installed and available versions..."};
+                RefreshMessage=phase switch{RefreshPhase.Inventory=>"Reading installed applications...",RefreshPhase.CatalogSource=>"Refreshing public catalog metadata...",RefreshPhase.PackagedStore=>"Checking Microsoft Store updates...",RefreshPhase.RecheckingStore=>"Confirming installed Store versions…",RefreshPhase.DesktopStore=>"Checking desktop apps with Microsoft Store...",_=>"Comparing installed and available versions..."};
                 SetRefreshPhase(RefreshMessage);Changed(nameof(RefreshMessage));
             });
             var fresh=await coordinator.PrepareRefreshAsync(token,progress);

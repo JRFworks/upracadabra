@@ -6,8 +6,11 @@ using Upracadabra.Core.Store;
 namespace Upracadabra.Core.Refresh;
 
 public sealed record RefreshOptions(int Concurrency = 4, TimeSpan? OperationBudget = null, TimeSpan? TotalBudget = null);
-public enum RefreshPhase { Inventory, CatalogSource, CatalogComparison, DesktopStore, PackagedStore }
-public sealed record ScanTally(int Completed, int Total, string? CurrentApp = null);
+public enum RefreshPhase { Inventory, CatalogSource, CatalogComparison, DesktopStore, PackagedStore, RecheckingStore }
+public sealed record ScanTally(int Completed, int Total, string? CurrentApp = null)
+{
+    public bool ReadingStoreList { get; init; }
+}
 
 // Each comparison phase owns its tracker. Out-of-order completions remove
 // only their own work, including when two registrations have the same name.
@@ -18,10 +21,12 @@ public sealed class ScanActivity(int total, IReadOnlyList<InventoryLink>? links 
     private readonly Dictionary<string,int> remaining = (links ?? []).GroupBy(x => x.OwnerKey)
         .ToDictionary(g => g.Key, g => g.Count() + 1);
     private int completed, registrations;
+    private bool readingList;
+    public void SetReadingList(bool value) { lock (active) readingList = value; }
     public ScanTally Read(bool separately = false)
     {
         lock (active) return separately ? new(registrations, total, active.Last?.Value)
-            : new(completed, total - owners.Count, active.Last?.Value);
+            : new(completed, total - owners.Count, active.Last?.Value) { ReadingStoreList = readingList };
     }
     public IDisposable Start(InstalledApp app, CancellationToken token)
     {
@@ -46,6 +51,9 @@ public sealed class ScanActivity(int total, IReadOnlyList<InventoryLink>? links 
 }
 public sealed record ScanTimings(DateTimeOffset StartedAt, TimeSpan Inventory, TimeSpan Source, TimeSpan Comparison, TimeSpan Desktop)
 {
+    // Only clock time that did not overlap other comparisons, so timings add up.
+    public TimeSpan StoreWait { get; init; }
+    public TimeSpan Revalidation { get; init; }
     public int SourceRecords { get; init; }
     public int Installations { get; init; }
 }
@@ -117,7 +125,7 @@ public sealed class RefreshCoordinator(IInventoryReader inventory, ICatalogResol
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(run.Token, total.Token);
         var token = linked.Token; var started = clock.GetUtcNow();
         var watch = System.Diagnostics.Stopwatch.StartNew();
-        TimeSpan? inventoryEnd = null, sourceEnd = null;
+        TimeSpan? inventoryEnd = null, sourceEnd = null, storeWaitStart = null;
         var rows = new System.Collections.Concurrent.ConcurrentDictionary<string, AppRow>();
         var warnings = new List<string>();
         IReadOnlyDictionary<string, InstalledApp> apps = new Dictionary<string, InstalledApp>();
@@ -190,7 +198,7 @@ public sealed class RefreshCoordinator(IInventoryReader inventory, ICatalogResol
                 storeWork = storeScan.ScanAsync(apps.Values.ToArray(), (app, assessment) =>
                 {
                     if (!token.IsCancellationRequested) storeResults[InstalledInstanceKey.For(app)] = assessment;
-                }, app => checks.Start(app, token), token);
+                }, app => checks.Start(app, token), token, checks.SetReadingList);
                 _ = storeWork.ContinueWith(work => _ = work.Exception, CancellationToken.None,
                     TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
                 activeResolver = combinedResolver!.OtherSources;
@@ -242,6 +250,7 @@ public sealed class RefreshCoordinator(IInventoryReader inventory, ICatalogResol
             });
             if (storeWork is not null)
             {
+                storeWaitStart = watch.Elapsed;
                 if (!storeWork.IsCompleted) progress?.Report(RefreshPhase.PackagedStore);
                 try { await storeWork.WaitAsync(token); }
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
@@ -294,8 +303,10 @@ public sealed class RefreshCoordinator(IInventoryReader inventory, ICatalogResol
             snapshot = await desktopStore.CheckAsync(snapshot, run.Token);
             snapshot = snapshot with { CompletedAt = clock.GetUtcNow() };
         }
+        var desktopEnd = watch.Elapsed;
         if (storeScan is not null && snapshot.Rows.Any(StoreScanValidation.IsPackagedOffer))
         {
+            progress?.Report(RefreshPhase.RecheckingStore);
             try
             {
                 snapshot = await InvokeProviderAsync(ct => storeScan.RevalidateAsync(snapshot, ct), run.Token);
@@ -305,6 +316,7 @@ public sealed class RefreshCoordinator(IInventoryReader inventory, ICatalogResol
             {
                 snapshot = StoreScanValidation.WithdrawOffers(snapshot, clock.GetUtcNow());
             }
+            snapshot = snapshot with { CompletedAt = clock.GetUtcNow() };
         }
         lock (gate)
         {
@@ -312,9 +324,13 @@ public sealed class RefreshCoordinator(IInventoryReader inventory, ICatalogResol
             run.Token.ThrowIfCancellationRequested();
             inventoryEnd ??= comparisonEnd;
             sourceEnd ??= comparisonEnd;
+            var compareOnlyEnd = storeWaitStart ?? comparisonEnd;
             LastTimings = new(started, inventoryEnd.Value, sourceEnd.Value - inventoryEnd.Value,
-                comparisonEnd - sourceEnd.Value, watch.Elapsed - comparisonEnd)
-                { SourceRecords = sourceRecords ?? 0, Installations = apps.Count };
+                compareOnlyEnd - sourceEnd.Value, desktopEnd - comparisonEnd)
+            {
+                SourceRecords = sourceRecords ?? 0, Installations = apps.Count,
+                StoreWait = comparisonEnd - compareOnlyEnd, Revalidation = watch.Elapsed - desktopEnd
+            };
             if(deferPublication)preparedPublication=(snapshot,id,callerCancellation);else CommittedSnapshot = snapshot;
         }
         return snapshot;

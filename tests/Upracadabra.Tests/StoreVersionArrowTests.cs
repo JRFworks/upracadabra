@@ -19,6 +19,10 @@ public sealed class StoreVersionArrowTests
         Assert.Equal(Visibility.Collapsed, Present(row, "NewerVisible"));
         Assert.Equal(Visibility.Collapsed, Present(row, "AvailableVisible"));
         Assert.Equal("Unknown", Present(row, "Available"));
+        Assert.Equal(Visibility.Visible, Present(row, "StoreVersionMissing"));
+        Assert.Equal(Visibility.Collapsed, Present(row with { IsStale = true }, "StoreVersionMissing"));
+        Assert.Equal(Visibility.Collapsed, Present(StorePrecedenceTests.NativeRow(), "StoreVersionMissing"));
+        Assert.Equal(Visibility.Collapsed, Present(StorePrecedenceTests.WithStore(row, 2), "StoreVersionMissing"));
         Assert.Equal("Update in Store", Present(row, "Status"));
         Assert.True(RowPresentation.HasNewerObservation(row, DateTimeOffset.UtcNow));
         Assert.False(AppUpdateEligibility.CanReview(row, DateTimeOffset.UtcNow));
@@ -33,6 +37,7 @@ public sealed class StoreVersionArrowTests
         Assert.Equal(Visibility.Visible, Present(row, "NewerVisible"));
         Assert.Equal(Visibility.Visible, Present(row, "AvailableVisible"));
         Assert.Equal("2.1.0.0", Present(row, "Available"));
+        Assert.Equal(Visibility.Collapsed, Present(row, "StoreVersionMissing"));
         Assert.Equal("Update in Store", Present(row, "Status"));
         Assert.False(AppUpdateEligibility.CanReview(row, DateTimeOffset.UtcNow));
     }

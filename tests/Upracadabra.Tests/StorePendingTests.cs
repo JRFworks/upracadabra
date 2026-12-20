@@ -29,7 +29,9 @@ public sealed class StorePendingTests
         public Task<StoreInstalledIdentity?> ReadAsync(InstalledApp app, CancellationToken ct)
             => Task.FromResult<StoreInstalledIdentity?>(new(StoreIdentityKind.MsixFamily, app.PackageFamilyName!,
                 FullName(app.PackageFamilyName!), "1.0.0.0", "user", "x64", app.Name, StorePublisher: Publisher));
-        public Task<bool> IsCurrentAsync(InstalledApp app, StoreInstalledIdentity identity, CancellationToken ct) => Task.FromResult(Current);
+        public Func<InstalledApp, CancellationToken, Task<bool>>? OnRead;
+        public Task<bool> IsCurrentAsync(InstalledApp app, StoreInstalledIdentity identity, CancellationToken ct)
+            => OnRead?.Invoke(app, ct) ?? Task.FromResult(Current);
     }
     private sealed class Runner : IStoreCliRunner
     {
@@ -99,11 +101,17 @@ public sealed class StorePendingTests
         {
             await Task.WhenAll(native.Task, control.Requested.Task).WaitAsync(TimeSpan.FromSeconds(5));
             Assert.False(task.IsCompleted);
+            Assert.True(SpinWait.SpinUntil(() => coordinator.StoreTally?.ReadingStoreList == true, TimeSpan.FromSeconds(5)));
+            Assert.Null(coordinator.StoreTally!.CurrentApp);
             Assert.DoesNotContain(runner.Requests, r => r.Operation == StoreCliOperation.Query);
         }
         finally { control.Release.TrySetResult(); }
         var scan = await task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.False(control.Overlap);
+        Assert.False(coordinator.StoreTally!.ReadingStoreList);
+        Assert.Equal(2, coordinator.StoreTally.Completed);
+        Assert.True(coordinator.LastTimings!.StoreWait >= TimeSpan.Zero);
+        Assert.True(coordinator.LastTimings.Revalidation >= TimeSpan.Zero);
         Assert.Single(runner.Requests, r => r.Operation == StoreCliOperation.Pending);
         Assert.Equal([Clipchamp, StoreCliProtocol.ClipchampId],
             runner.Requests.Where(r => r.Operation == StoreCliOperation.Query).Select(r => r.Identity));
@@ -147,6 +155,46 @@ public sealed class StorePendingTests
         Assert.Equal(0, scan.StoreList?.Matched);
         Assert.Equal(issue == "invalid" ? null : issue == "empty" ? 0 : 2, scan.StoreList?.Listed);
         Assert.All(scan.Rows, r => Assert.Equal(StoreCheckOutcome.Current, r.Catalog.Store?.Outcome));
+    }
+
+    [Fact]
+    public async Task FinalRegistrationReadsAreIndependentAndDoNotStartNewStoreQueries()
+    {
+        var reader = new Reader();
+        var runner = new Runner { Name = ClipName, Offer = true };
+        var provider = new StoreUpdateProvider(runner, reader);
+        var scan = await new RefreshCoordinator(new Inventory(
+            Package(StorePrecedenceTests.Family, "Microsoft Store"), Package(Clipchamp, ClipName)),
+            new StoreSupplementingResolver(new Catalog(), provider)).RefreshAsync(default);
+        Assert.Equal(2, scan.Rows.Count(StoreScanValidation.IsPackagedOffer));
+        runner.Requests.Clear();
+        var pair = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var started = 0;
+        reader.OnRead = async (app, token) =>
+        {
+            if (Interlocked.Increment(ref started) == 2) pair.TrySetResult();
+            await pair.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+            return app.PackageFamilyName == Clipchamp;
+        };
+        var checkedAgain = await provider.RevalidateAsync(scan, default);
+        Assert.Equal(Clipchamp, Assert.Single(checkedAgain.Rows, StoreScanValidation.IsPackagedOffer).Installed.PackageFamilyName);
+        Assert.Equal(0, checkedAgain.StoreList!.Matched);
+        Assert.Empty(runner.Requests);
+
+        var checking = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        reader.OnRead = async (_, token) =>
+        {
+            checking.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            return true;
+        };
+        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var validation = provider.RevalidateAsync(scan, cancel.Token);
+        await checking.Task.WaitAsync(cancel.Token);
+        cancel.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => validation);
+        Assert.Equal(2, scan.Rows.Count(StoreScanValidation.IsPackagedOffer));
+        Assert.Empty(runner.Requests);
     }
 
     [Fact]

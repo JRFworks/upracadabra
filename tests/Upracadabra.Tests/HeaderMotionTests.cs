@@ -166,6 +166,12 @@ public class HeaderMotionTests
             var blocks = Descendants(scan).OfType<TextBlock>().Select(b => b.Text).ToList();
             Assert.Contains("Checking Example", blocks);
             Assert.Contains("3 of 7", blocks);
+            tally = new ScanTally(3, 7) { ReadingStoreList = true };
+            scan.Update("Checking Microsoft Store updates...", true, false);
+            var waiting = Descendants(scan).OfType<TextBlock>().Select(b => b.Text).ToArray();
+            Assert.Contains("Waiting for the Store’s update list…", waiting);
+            Assert.DoesNotContain("Checking Example", waiting);
+            Assert.Contains("3 of 7", waiting);
             var beam = Assert.Single(Descendants(scan).OfType<Border>(),
                 b => b.RenderTransform is TranslateTransform && b.Background is LinearGradientBrush);
             Assert.Equal(Visibility.Collapsed, beam.Visibility);

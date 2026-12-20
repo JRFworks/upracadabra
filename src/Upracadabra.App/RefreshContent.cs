@@ -83,7 +83,8 @@ internal sealed class RefreshContent : UserControl
         {
             count.Text = $"{progress.Completed} of {progress.Total}";
             fill.Width = track.ActualWidth * Math.Clamp((double)progress.Completed / progress.Total, 0, 1);
-            activity.Text = progress.CurrentApp is { Length: > 0 } app ? "Checking " + app : "";
+            activity.Text = progress.ReadingStoreList ? "Waiting for the Store’s update list…"
+                : progress.CurrentApp is { Length: > 0 } app ? "Checking " + app : "";
         }
         else
         {

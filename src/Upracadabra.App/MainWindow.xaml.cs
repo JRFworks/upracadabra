@@ -216,7 +216,9 @@ public partial class MainWindow:Window
        +(retained>0?$"  ·  {retained} kept from the previous scan":""),13,true,6);
    var stages=new List<string>{ $"Inventory {times.Inventory.TotalSeconds:0.0}s", $"Sources {times.Source.TotalSeconds:0.0}s",
     $"Comparison {times.Comparison.TotalSeconds:0.0}s" };
+   if(times.StoreWait.TotalSeconds>=.05)stages.Add($"Store wait {times.StoreWait.TotalSeconds:0.0}s");
    if(times.Desktop.TotalSeconds>=.05)stages.Add($"Store desktop {times.Desktop.TotalSeconds:0.0}s");
+   if(times.Revalidation.TotalSeconds>=.05)stages.Add($"Version check {times.Revalidation.TotalSeconds:0.0}s");
    details.Add(string.Join("  ·  ",stages),13,true,6);
   }
   if(viewModel.UnresolvedCount>0)details.Add($"Couldn’t verify {viewModel.UnresolvedCount} of {viewModel.TotalCount} apps.",14,true);
