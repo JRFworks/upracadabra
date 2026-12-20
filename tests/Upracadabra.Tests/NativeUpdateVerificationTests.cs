@@ -22,6 +22,7 @@ public sealed class NativeUpdateVerificationTests
     {
         var result=Complete(Facts(version),VersionRelation.Less);
         Assert.False(result.VerifiedUpdated);Assert.Equal("NotUpdated",result.Status);
+        Assert.Null(result.PreparationFailure);
         Assert.Equal(BatchItemDisposition.PendingActivation,BatchItemOutcome.Classify(result));
         Assert.Contains(version,result.Message);Assert.Contains("Close the app",result.Message);
         Assert.DoesNotContain("Installed;",result.Message);
@@ -41,6 +42,7 @@ public sealed class NativeUpdateVerificationTests
             "architecture"=>facts with{Architecture="x86"},_=>facts with{Channel="preview"}};
         var result=Complete(facts,VersionRelation.Less);
         Assert.False(result.VerifiedUpdated);Assert.Equal("VerificationFailed",result.Status);
+        Assert.NotNull(result.PreparationFailure);
     }
     [Theory][InlineData("2.0.0.0",VersionRelation.Equal)][InlineData("3.0.0.0",VersionRelation.Greater)]
     public void ProvenActiveTargetOrNewerVersionCanReportSuccess(string version,VersionRelation relation)

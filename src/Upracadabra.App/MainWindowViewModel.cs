@@ -76,8 +76,8 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
     public bool HasUpdateCommand=>Volatile.Read(ref updateCommandActive)!=0;
     public bool AreUpdateActionsEnabled=>(!RefreshOperationActive||refreshPublishing)&&!IsRefreshing&&!IsUpdatingApp&&!HasUpdateCommand&&!ownUpdateBusy&&!dependencyChecking&&!completionRefreshRunning;
     public IReadOnlyList<AppRow> AutomaticUpdateQueue => snapshot?.Rows.Where(row =>
-        row.FollowUp == PreviousUpdate.None && !row.SharedRuntimeListedSeparately && (!NativeReadsPaused || row.Catalog.VendorTarget is not null)
-        && RowPresentation.CanReviewHere(row,clock.GetUtcNow())).ToArray() ?? [];
+        !row.SharedRuntimeListedSeparately && (!NativeReadsPaused || row.Catalog.VendorTarget is not null)
+        && AppUpdateEligibility.CanBatch(row,clock.GetUtcNow())).ToArray() ?? [];
     public int AutomaticUpdateCount => AutomaticUpdateQueue.Count;
     public bool CanStartBatch=>AutomaticUpdateCount>=2 && AreUpdateActionsEnabled;
     public IDisposable? TryBeginUpdateCommand()

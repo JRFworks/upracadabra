@@ -219,6 +219,10 @@ public sealed class WinGetAppUpdateBackend(INativeProductIdentityGuard? identity
         if (NativeElevationPolicy.NeedsExternalUpdate(inspected, release, latestManifest!))
             throw new InvalidOperationException("This update needs administrator access. Use the publisher’s update instructions.");
 #endif
+        var access = NativeInstallerAccess.Inspect(version, release, installedScope, options).Access;
+        var previousAccess = row.Catalog.InstalledCopy?.UpdateAssessment?.Access;
+        if (previousAccess is not (null or InstallerAccess.Unconfirmed) && previousAccess != access)
+            throw new InvalidOperationException("Installer requirements changed. Check for updates again.");
         var originalMsi = MsiUpgradeIdentityReader.Read(expected.ProductCode, installedScope);
         if (desktop is not null)
         {
@@ -235,6 +239,9 @@ public sealed class WinGetAppUpdateBackend(INativeProductIdentityGuard? identity
             Installed = expected with { Scope=installedScope, Architecture=currentFacts.Architecture=="unknown"?null:currentFacts.Architecture, InstallerType=installedType },
             Catalog = row.Catalog with { Latest=boundRelease }
         };
+        var manifestElevation = NativeElevationPolicy.RequiresAdministrator(boundRow.Installed, boundRelease, latestManifest!);
+        if (!NativeElevationPolicy.ConsistentAccess(access, manifestElevation, UpdateDistribution.IsStore))
+            throw new InvalidOperationException("This installer needs a separate update. Use the publisher’s update instructions.");
         var metadata = version.GetCatalogPackageMetadata();
         Uri.TryCreate(metadata.PackageUrl, UriKind.Absolute, out var selectedPage);
         boundRelease = boundRelease with { OfficialPage = OfficialPagePolicy.IsPageUri(selectedPage) ? selectedPage : null };
@@ -262,8 +269,8 @@ public sealed class WinGetAppUpdateBackend(INativeProductIdentityGuard? identity
         var review = new AppUpdateReview(boundRow, string.IsNullOrWhiteSpace(metadata.Publisher) ? "Publisher not supplied by catalog" : metadata.Publisher,
             sourceTerms, terms, false, DateTimeOffset.UtcNow) {
             SelectionMode=NativeSelectionMode.NativeInstalledAwareV1,
-            RequiresAdministratorApproval=!UpdateDistribution.IsStore && NativeElevationPolicy.RequiresAdministrator(boundRow.Installed,boundRelease,latestManifest!),
-            InstallerSignature = $"{key.PackageCatalogId}|native-installed-aware-v1|manifest:{manifestFingerprint}|installed:{currentFacts.Version}:{mappedVersion}:{currentFacts.Architecture}:{currentFacts.Scope}:{currentFacts.InstallerType}:{installedPublisher}"
+            RequiresAdministratorApproval=!UpdateDistribution.IsStore && manifestElevation,
+            InstallerSignature = $"{key.PackageCatalogId}|native-installed-aware-v1|access:{access}|manifest:{manifestFingerprint}|installed:{currentFacts.Version}:{mappedVersion}:{currentFacts.Architecture}:{currentFacts.Scope}:{currentFacts.InstallerType}:{installedPublisher}"
         };
         trace.Complete($"Issued review={review.Fingerprint}; native-installed-aware-v1");
         return new(manager, package, key, options, review, originalMsi, connected.PackageCatalog);
@@ -431,8 +438,6 @@ public sealed class WinGetAppUpdateBackend(INativeProductIdentityGuard? identity
         }
         catch (Exception error) { verificationFailure = AppUpdatePreparationFailure.FromException(error, AppUpdatePreparationStage.PostVerification); }
         finally { GC.KeepAlive(verificationCatalog); }
-        if (!verified && verificationFailure is null)
-            verificationFailure = AppUpdatePreparationFailure.FromException(new InvalidOperationException("The exact original installation was not verified at the reviewed target."), AppUpdatePreparationStage.PostVerification);
         return NativeUpdateVerification.Complete(review.Row,result,verified,observedFacts,observedRelation,verificationFailure);
     }
 

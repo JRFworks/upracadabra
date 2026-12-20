@@ -5,11 +5,35 @@ namespace Upracadabra.Core.AppUpdates;
 
 public static class AppUpdateEligibility
 {
+    public static bool CanBatch(AppRow row, DateTimeOffset now)
+    {
+        if (row.FollowUp != PreviousUpdate.None || !CanReview(row, now)) return false;
+        if (row.Catalog.VendorTarget is not null) return !UpdateDistribution.IsStore;
+        var assessed = row.Catalog.InstalledCopy?.UpdateAssessment;
+        if (assessed is null || assessed.Access is InstallerAccess.Unconfirmed or InstallerAccess.SignIn) return false;
+        return !UpdateDistribution.IsStore || (assessed.Access != InstallerAccess.CallerElevation
+            && !NativeElevationPolicy.NeedsWindowsServicing(assessed.DefaultRelease));
+    }
+
+    public static string? InstallerRestriction(AppRow row)
+    {
+        if (row.FollowUp == PreviousUpdate.Restart) return "Restart Windows before retrying this installation.";
+        if (row.Catalog.VendorTarget is not null) return null;
+        return row.Catalog.InstalledCopy?.UpdateAssessment?.Access switch
+        {
+            InstallerAccess.SignIn => "This installer needs a sign-in. Use the publisher’s update instructions.",
+            InstallerAccess.CallerElevation when UpdateDistribution.IsStore =>
+                "This installer needs an administrator to start it. Use the publisher’s update instructions.",
+            _ => null
+        };
+    }
+
     public static string? ReviewBlockReason(AppRow row)
     {
         var store = Upracadabra.Core.Store.StorePreferencePolicy.GetOpinion(row, DateTimeOffset.UtcNow);
         if (store == Upracadabra.Core.Store.StoreCheckOutcome.Current) return Upracadabra.Core.Store.StorePreferencePolicy.CurrentReason;
         if (store == Upracadabra.Core.Store.StoreCheckOutcome.UpdateAvailable) return Upracadabra.Core.Store.StorePreferencePolicy.OfferReason;
+        if (InstallerRestriction(row) is { } restriction) return restriction;
         if (row.Catalog.VendorTarget is not null) return null;
         if (FirefoxPrivacyPolicy.BlocksNative(row)) return FirefoxPrivacyPolicy.BlockedReason;
         if (row.Catalog.Latest is not {} release) return null;
@@ -18,7 +42,9 @@ public static class AppUpdateEligibility
             return "WinGet has not confirmed an available update for this exact installation. The catalog version is a reference; refresh or use the official page.";
         return null;
     }
-    public static bool CanReview(AppRow row, DateTimeOffset now)
+    public static bool CanReview(AppRow row, DateTimeOffset now) =>
+        InstallerRestriction(row) is null && HasReviewEvidence(row, now);
+    public static bool HasReviewEvidence(AppRow row, DateTimeOffset now)
     {
         if (Upracadabra.Core.Store.StorePreferencePolicy.GetOpinion(row, now) is Upracadabra.Core.Store.StoreCheckOutcome.Current or Upracadabra.Core.Store.StoreCheckOutcome.UpdateAvailable) return false;
         if (row.Catalog.VendorTarget is { } vendor) return !row.IsStale && !row.Catalog.IdentityConflict && vendor.Binds(row.Installed, now);

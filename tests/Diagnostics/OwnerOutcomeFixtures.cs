@@ -16,7 +16,8 @@ internal static class OwnerOutcomeFixtures
         return new(InstalledCopyState.Exact,app.Identity,target.SourceId,target.PackageId,mapped,mapped,mapped,"Synthetic installed-aware scan")
         {UpdateAssessment=new(UpdatePlanningRequest.Fingerprint(app),target.SourceId,target.PackageId,mapped,app.Scope??"user",app.Channel!,true,target,
             NumericReleaseVersion.Compare(target.Version,mapped),now,target.SourceUpdatedAt??now)
-            {VersionComparisons=[new(target.Version,NumericReleaseVersion.Compare(mapped,target.Version))]}};
+            {Installer=new(target.PackageId,target.Version,target.Channel,InstallerAccess.Standard),
+             VersionComparisons=[new(target.Version,NumericReleaseVersion.Compare(mapped,target.Version))]}};
     }
     internal static AppUpdateReview VendorReview(FirefoxLauncherTelemetryState launcher=FirefoxLauncherTelemetryState.Enabled)
     {

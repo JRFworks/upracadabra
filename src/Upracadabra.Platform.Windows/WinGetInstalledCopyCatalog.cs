@@ -1,6 +1,7 @@
 using Microsoft.Management.Deployment;
 using Upracadabra.Core.Catalog;
 using Upracadabra.Core.Inventory;
+using Upracadabra.Platform.Windows.AppUpdates;
 
 namespace Upracadabra.Platform.Windows;
 
@@ -118,7 +119,12 @@ internal sealed class WinGetInstalledCopyCatalog : IInstalledCopyCatalog
                                     selected.Id, selected.Version, selected.Channel, "unknown", "unknown", null) { SourceUpdatedAt = sourceUpdatedAt };
                                 snapshot = snapshot with { UpdateAssessment = new(Upracadabra.Core.AppUpdates.UpdatePlanningRequest.Fingerprint(app),
                                     sourceId!, package.Id, version.Version, scope!, version.Channel, available, release,
-                                    selected is null ? VersionRelation.Unknown : Relation(selected.CompareToVersion(version.Version)), DateTimeOffset.UtcNow, sourceUpdatedAt) };
+                                    selected is null ? VersionRelation.Unknown : Relation(selected.CompareToVersion(version.Version)), DateTimeOffset.UtcNow, sourceUpdatedAt)
+                                {
+                                    Installer = available && selected is not null && release is not null && release.PackageId == package.Id
+                                        && release.SourceId == sourceId && release.Channel == version.Channel
+                                        ? NativeInstallerAccess.Inspect(selected, release, scope!) : null
+                                } };
                             }
                             finally { GC.KeepAlive(selected); }
                         }

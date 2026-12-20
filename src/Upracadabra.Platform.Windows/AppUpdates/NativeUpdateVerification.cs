@@ -40,6 +40,12 @@ public static class NativeUpdateVerification
             && AppUpdateGuards.MatchesReviewedInstallation(reviewed with {
                 Installed=reviewed.Installed with {InstalledVersion=factsAtEnd.Version}
             },factsAtEnd);
+        // Seeing the exact older installation is a successful observation.
+        // A generic verification failure would hide that distinction.
+        if (!verified && !belowTarget && failure is null)
+            failure = AppUpdatePreparationFailure.FromException(
+                new InvalidOperationException("The exact original installation was not verified at the reviewed target."),
+                AppUpdatePreparationStage.PostVerification);
         var message=verified ? "Updated version verified. Follow any restart guidance from the installer."
             : belowTarget ? $"The active installed version is {observed!.Version}; the reviewed update is not active. "
                 +(observed.InstallerType=="msix"?"Close the app, then Refresh to check again. Package registration may be deferred.":"Refresh to check again before retrying.")

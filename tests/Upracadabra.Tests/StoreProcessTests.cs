@@ -83,8 +83,13 @@ public sealed class StoreProcessTests
         var runner = new WindowsStoreCliRunner(_ => { var process = new Process { IgnoreKill = true }; processes.Enqueue(process); return process; }, TimeSpan.FromMilliseconds(20));
         var first = runner.RunAsync(new(StoreCliOperation.Help), default); var second = runner.RunAsync(new(StoreCliOperation.Help), default);
         await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(3));
-        using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(10));
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => runner.RunAsync(new(StoreCliOperation.Help), cancellation.Token));
+        // Both actual processes are still alive. Cancel an admitted waiter
+        // explicitly instead of racing a 10 ms timer against a 20 ms timeout.
+        using var cancellation = new CancellationTokenSource();
+        var queued = runner.RunAsync(new(StoreCliOperation.Help), cancellation.Token);
+        Assert.False(queued.IsCompleted);
+        cancellation.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => queued);
         Assert.Equal(2, processes.Count); Assert.All(processes, process => { Assert.True(process.Killed); Assert.False(process.Disposed); process.Exit.TrySetResult(); });
     }
     [Fact]

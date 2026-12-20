@@ -20,6 +20,15 @@ public sealed class NativeElevationPolicyTests
      Assert.True(NativeElevationPolicy.NeedsWindowsServicing(r.Row.Catalog.Latest! with { PackageId="Microsoft.WSL" }));
      Assert.False(NativeElevationPolicy.NeedsWindowsServicing(r.Row.Catalog.Latest! with { PackageId="Microsoft.WSL",SourceId="untrusted" }));
  }
+ [Fact]
+ public void AmbiguousVariantsCannotGrantAnElevatedReviewOrStartFromStore()
+ {
+     var review = Review();
+     var release = review.Row.Catalog.Latest!;
+     var mixed = Manifest() + Manifest("runFullTrust").Split("Installers:\n")[1];
+     Assert.False(NativeElevationPolicy.RequiresAdministrator(review.Row.Installed, release, mixed));
+     Assert.True(NativeElevationPolicy.NeedsExternalUpdate(review.Row.Installed, release, mixed));
+ }
  private static string Manifest(string caps="packagedServices",string family="Fixture_family",string version="2.0",string architecture="x64",string requirement="")=>$"PackageIdentifier: Fixture.A\nPackageVersion: {version}\nManifestType: installer\nInstallers:\n- Architecture: {architecture}\n  InstallerType: msix\n  PackageFamilyName: {family}\n  ElevationRequirement: {requirement}\n  RestrictedCapabilities:\n  - {caps}\n";
  private static AppUpdateReview Review()=>BatchElevationTests.Review()with{Row=BatchElevationTests.Review().Row with{Installed=BatchElevationTests.Review().Row.Installed with{ProductCode=null,InstallerType="msix",PackageFamilyName="Fixture_family"}}};
  [Theory][InlineData("packagedServices")][InlineData("localSystemServices")]public void BoundMsixServiceRequestsElevation(string capability){var r=Review();Assert.True(NativeElevationPolicy.RequiresAdministrator(r.Row.Installed,r.Row.Catalog.Latest!,Manifest(capability)));}

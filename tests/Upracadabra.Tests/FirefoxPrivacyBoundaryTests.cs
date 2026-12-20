@@ -22,7 +22,14 @@ public class FirefoxPrivacyBoundaryTests
  [Theory][InlineData(false)][InlineData(true)] public async Task MissingEffectsConsentRejectsWholeConfirmationBeforeAnyScope(bool mixed)
  {
   var h=new Harness();var c=new BatchUpdateCoordinator(h);var rows=mixed?new[]{FirefoxVendorExecutionTests.Row(),BatchElevationTests.Review().Row}:new[]{FirefoxVendorExecutionTests.Row()};
-  var prepared=await c.PrepareAsync(rows,default);await Assert.ThrowsAsync<InvalidOperationException>(()=>c.ConfirmAsync(prepared,prepared.CreateConfirmation(),new Sink(),default));
+  var prepared=await c.PrepareAsync(rows,default);
+#if STORE_PACKAGE
+  Assert.Null(prepared.Items[0].Review);
+  Assert.NotNull(prepared.Items[0].BlockedReason);
+  Assert.Equal(mixed?1:0,prepared.ReadyCount);
+#else
+  await Assert.ThrowsAsync<InvalidOperationException>(()=>c.ConfirmAsync(prepared,prepared.CreateConfirmation(),new Sink(),default));
+#endif
   Assert.Equal(0,h.Scopes);Assert.Empty(h.Members);Assert.Equal(0,h.Env.Executions);Assert.Equal(0,h.Applies);
  }
  [Theory][InlineData("accepted")][InlineData("copied")][InlineData("digest")][InlineData("stale")][InlineData("state")][InlineData("task")][InlineData("target")]
@@ -36,6 +43,19 @@ public class FirefoxPrivacyBoundaryTests
   else{await Assert.ThrowsAnyAsync<Exception>(()=>c.ConfirmAsync(review,review.Fingerprint,new FirefoxVendorExecutionTests.Sink(),default,choice));Assert.Equal(0,h.Scopes);Assert.Equal(0,h.Env.Executions);}
   Assert.DoesNotContain(h.Http.Requests,x=>x.Method=="GET"&&x.Url.EndsWith(".exe",StringComparison.Ordinal));
  }
+#if STORE_PACKAGE
+ [Fact] public async Task AStoreQueueCannotStartTheMozillaInstallerOrRequestItsEffects()
+ {
+  var h=new Harness();
+  var c=new BatchUpdateCoordinator(h);
+  var p=await c.PrepareAsync([FirefoxVendorExecutionTests.Row(), BatchElevationTests.Review().Row], default);
+  var result=await c.ConfirmAsync(p,p.CreateConfirmation(),new Sink(),default);
+  Assert.Equal(1,result.AttemptedCount);
+  Assert.Null(Assert.Single(h.Members).VendorReceipt);
+  Assert.Equal(0,h.Env.Executions);
+  Assert.Empty(h.Http.Requests);
+ }
+#else
  [Fact] public async Task MixedAcceptedGrantSurvivesSealedClaimAndCannotMoveToAnotherQueue()
  {
   var h=new Harness();var c=new BatchUpdateCoordinator(h);var p=await c.PrepareAsync([FirefoxVendorExecutionTests.Row(),BatchElevationTests.Review().Row],default);var item=p.Items[0];var choice=FirefoxVendorExecutionTests.Choice(item.Review!);
@@ -45,6 +65,7 @@ public class FirefoxPrivacyBoundaryTests
   var result=await c.ConfirmAsync(p,p.CreateConfirmation(),new Sink(),default,effectsConsents:new Dictionary<string,DisplayedEffectsConsent>{{item.Key,FirefoxVendorExecutionTests.Choice(item.Review!)}});
   Assert.Equal(2,result.AttemptedCount);Assert.Equal(1,h.Env.Executions);var granted=h.Members.Single(x=>x.VendorReceipt is not null);Assert.Equal(p.Fingerprint,granted.MaterialConsent!.QueueFingerprint);Assert.NotEqual(granted.CanonicalFingerprint,granted.Fingerprint);
  }
+#endif
  [Theory][InlineData("missing")][InlineData("digest")][InlineData("member")][InlineData("review")][InlineData("nonce")][InlineData("recipe")][InlineData("effect")]
  public async Task HelperRejectsStrippedOrForgedGrantBeforeMetadataOrBody(string fault)
  {

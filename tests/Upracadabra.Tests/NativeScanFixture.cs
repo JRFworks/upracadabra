@@ -17,6 +17,7 @@ internal static class NativeScanFixture
         return new(InstalledCopyState.Exact, app.Identity, greatest.SourceId, greatest.PackageId, app.InstalledVersion, app.InstalledVersion, mapped, "Synthetic exact installed-aware observation")
         { UpdateAssessment = new(UpdatePlanningRequest.Fingerprint(app), greatest.SourceId, greatest.PackageId, mapped, app.Scope ?? "user", app.Channel!, true,
             selected, NumericReleaseVersion.Compare(selected.Version, mapped), now, greatest.SourceUpdatedAt ?? now)
-            { VersionComparisons = new[] { "2.0", selected.Version, greatest.Version }.Distinct().Select(v => new InstalledVersionComparison(v, NumericReleaseVersion.Compare(mapped,v))).ToArray() } };
+            { Installer = new(selected.PackageId, selected.Version, selected.Channel, InstallerAccess.Standard),
+                VersionComparisons = new[] { "2.0", selected.Version, greatest.Version }.Distinct().Select(v => new InstalledVersionComparison(v, NumericReleaseVersion.Compare(mapped,v))).ToArray() } };
     }
 }

@@ -17,6 +17,16 @@ public sealed record InstalledCopyAssessment(InstalledCopyState State, string In
         && RawInstalledVersion == app.InstalledVersion && SourceId == release.SourceId && PackageId == release.PackageId;
 }
 
+// Only a restriction on the exact native default. It cannot select a version,
+// grant administrator access, or substitute for a fresh installer review.
+public enum InstallerAccess { Unconfirmed, Standard, SelfElevating, CallerElevation, SignIn, ProhibitedElevation }
+public sealed record InstallerCheck(string PackageId, string Version, string Channel, InstallerAccess Access)
+{
+    public bool Matches(ReleaseMetadata? selected) => selected is { SourceId: ManifestResolver.PublicSourceId }
+        && PackageId == selected.PackageId && Version == selected.Version && Channel == selected.Channel
+        && Enum.IsDefined(Access);
+}
+
 /// <summary>Copied installed-aware observations only. These never authorize execution.</summary>
 public sealed record InstalledUpdateAssessment(string InstalledFingerprint, string SourceId, string PackageId,
     string MappedInstalledVersion, string Scope, string Channel, bool? IsUpdateAvailable,
@@ -24,6 +34,10 @@ public sealed record InstalledUpdateAssessment(string InstalledFingerprint, stri
     DateTimeOffset? SourceUpdatedAt)
 {
     public IReadOnlyList<InstalledVersionComparison> VersionComparisons { get; init; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public InstallerCheck? Installer { get; init; }
+    [JsonIgnore]
+    public InstallerAccess Access => Installer?.Matches(DefaultRelease) == true ? Installer.Access : InstallerAccess.Unconfirmed;
     public bool Binds(InstalledApp app, InstalledCopyAssessment copy, ReleaseMetadata catalog, DateTimeOffset now) =>
         copy.State == InstalledCopyState.Exact && copy.Binds(app, catalog)
         && copy.RawLocalVersion == app.InstalledVersion && copy.MappedInstalledVersion == MappedInstalledVersion

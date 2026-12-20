@@ -18,7 +18,7 @@ public static class RowPresentation
         && string.Equals(row.Installed.PackageFamilyName,
             "MicrosoftCorporationII.WindowsSubsystemForLinux_8wekyb3d8bbwe", StringComparison.OrdinalIgnoreCase)
         && row.Catalog.Confidence == MatchConfidence.High && row.Catalog.Outcome == CheckOutcome.Success
-        && AppUpdateEligibility.CanReview(row, now);
+        && AppUpdateEligibility.HasReviewEvidence(row, now);
     internal static string? BlockReasonHere(AppRow row) => UpdateDistribution.IsStore && row.Catalog.VendorTarget is not null
         ? "Open Firefox and choose Help > About Firefox to update."
         : UseWslGuide(row, DateTimeOffset.UtcNow) ? "Use Microsoft’s instructions to update WSL. Windows may require administrator permission."
@@ -287,7 +287,10 @@ public static class RowPresentation
         if (row.FollowUp == PreviousUpdate.Restart) return "Restart Windows before retrying this installation.";
         if (row.FollowUp == PreviousUpdate.ReviewIndividually)
             return "Check this app before retrying. Its previous update needs individual review.";
-        if (RowPresentation.CanReviewHere(row,now)) return "An automatic update is available for this installation.";
+        if (AppUpdateEligibility.InstallerRestriction(row) is { } restriction) return restriction;
+        if (RowPresentation.CanReviewHere(row,now)) return AppUpdateEligibility.CanBatch(row,now)
+            ? "An automatic update is available for this installation."
+            : "Review this update individually. WinGet could not confirm the installer during the scan.";
         if (row.Status == AppStatus.NoNewerDownload) return "Microsoft’s download is no newer than the installed runtime.";
         if (row.Catalog.RuntimeDownload is not null && row.Status == AppStatus.UnknownVersion)
             return "We couldn’t verify the version available from Microsoft. Refresh to check again.";

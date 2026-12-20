@@ -19,7 +19,7 @@ public sealed class BatchUpdateCoordinator(IAppUpdateBackend backend, TimeProvid
                 var row = snapshot[index];
                 preparationProgress?.Report(new(index + 1, snapshot.Length, row, new(AppUpdatePhase.Preparing)));
                 if (ct.IsCancellationRequested) { items.Add(new(row, null, "Preparation cancelled; no installer started.") { PreparationCancelled = true }); continue; }
-                if (!AppUpdateEligibility.CanReview(row, clock.GetUtcNow())) { items.Add(new(row, null, BlockedReason(row))); continue; }
+                if (!AppUpdateEligibility.CanBatch(row, clock.GetUtcNow())) { items.Add(new(row, null, BlockedReason(row))); continue; }
                 ActiveProgress = new(AppUpdatePhase.Preparing);
                 try { items.Add(new(row, Freeze(await backend.PrepareAsync(row, null, ct)), null)); }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested) { items.Add(new(row, null, "Preparation cancelled; no installer started.") { PreparationCancelled = true }); }
@@ -119,7 +119,7 @@ public sealed class BatchUpdateCoordinator(IAppUpdateBackend backend, TimeProvid
                 ActiveProgress = new(AppUpdatePhase.Preparing);
                 progress.Report(new(position, preparation.DetectedCount, item.Row, ActiveProgress));
                 if (ct.IsCancellationRequested||stopRequested) { var cancelled=new AppUpdateResult(false,"Update canceled. No installer started.","Cancelled"){CompletionEvidence=UpdateCompletionEvidence.NoMutation};outcomes.Add(new(item.Row,BatchItemDisposition.Cancelled,cancelled.Message,cancelled));continue; }
-                if (!AppUpdateEligibility.CanReview(item.Row, clock.GetUtcNow()))
+                if (!AppUpdateEligibility.CanBatch(item.Row, clock.GetUtcNow()))
                 { outcomes.Add(new(item.Row, BatchItemDisposition.Blocked, BlockedReason(item.Row))); continue; }
                 if(effectsFailures.TryGetValue(item.Key,out var effectsFailure))
                 { outcomes.Add(new(item.Row,BatchItemDisposition.NeedsReview,effectsFailure));continue; }
