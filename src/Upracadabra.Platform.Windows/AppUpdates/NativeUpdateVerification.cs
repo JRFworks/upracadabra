@@ -14,8 +14,8 @@ public static class NativeUpdateVerification
         var clock = timeProvider ?? TimeProvider.System;
         var started = clock.GetTimestamp();
         var result = await read();
-        if (native.Status != "Ok" || native.RebootRequired || native.InstallerCode is 1223 or 1602
-            || native.HResult is unchecked((int)0x800704C7) or unchecked((int)0x80004004) or unchecked((int)0x80070642))
+        if (native.Status != "Ok" || native.RebootRequired || native.InstallerCode != 0
+            || native.HResult is not (null or 0))
             return result;
 
         foreach (var milliseconds in new[] { 500, 1500, 3000, 5000 })
@@ -45,8 +45,14 @@ public static class NativeUpdateVerification
                 +(observed.InstallerType=="msix"?"Close the app, then Refresh to check again. Package registration may be deferred.":"Refresh to check again before retrying.")
             : "The installed version could not be verified. Refresh to check again.";
         var status=verified || native.Status!="Ok" ? native.Status : belowTarget ? "NotUpdated" : "VerificationFailed";
-        return new(verified,message,status,native.HResult,native.InstallerCode,native.RebootRequired,failure)
+        // Only interpret Windows Installer codes for a reviewed MSI. Other
+        // installer formats can assign the same numbers different meanings.
+        var msiRestart = reviewed.Catalog.Latest?.InstallerType is "msi" or "wix"
+            && native is { Status: "Ok", HResult: null or 0, InstallerCode: 3010 or 1641 };
+        return new(verified,message,status,native.HResult,native.InstallerCode,native.RebootRequired || msiRestart,failure)
         {
+            NativeStatus = native.Status,
+            BatchStopRequested = msiRestart && native.InstallerCode == 1641,
             CompletionEvidence = UpdateCompletionEvidence.NativeOperationCompleted,
             // A successor MSI has a different registration and needs full reconciliation.
             Installation = verified && observed is not null && reviewed.Catalog.Latest is { } target

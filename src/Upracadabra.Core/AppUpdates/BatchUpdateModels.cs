@@ -34,7 +34,11 @@ public sealed record BatchQueueConfirmation(string QueueFingerprint,IReadOnlyDic
 public sealed record BatchLegalReview(string QueueFingerprint,string ItemKey,string ReviewFingerprint,IReadOnlyList<UpdateAgreement> PackageAgreements)
 { public IReadOnlyList<UpdateAgreement> SourceAgreements { get; init; } = []; }
 public sealed record BatchLegalAcceptance(string QueueFingerprint,string ItemKey,string ReviewFingerprint);
-public enum BatchItemDisposition{Blocked,NeedsReview,Updated,FinishedUnverified,Failed,Cancelled,Uncertain,PendingRegistration}
+public enum BatchItemDisposition
+{
+    Blocked, NeedsReview, Updated, FinishedUnverified, Failed, Cancelled, Uncertain, PendingRegistration,
+    PendingActivation, RestartRequired
+}
 public sealed record BatchItemOutcome(AppRow Row,BatchItemDisposition Disposition,string Message,AppUpdateResult? NativeResult=null,
     AppUpdatePreparationFailure? PreparationFailure=null)
 {
@@ -44,6 +48,12 @@ public sealed record BatchItemOutcome(AppRow Row,BatchItemDisposition Dispositio
             :result.Status=="PendingRegistration"&&result.CompletionEvidence==UpdateCompletionEvidence.NativeOperationCompleted?BatchItemDisposition.PendingRegistration
             :result.ReconciliationRequired&&result.CompletionEvidence is not (UpdateCompletionEvidence.NoMutation or UpdateCompletionEvidence.NativeOperationCompleted)?BatchItemDisposition.Uncertain
             :result.Status=="Cancelled"||result.Status=="InstallError"&&(result.InstallerCode is 1223 or 1602||result.HResult is unchecked((int)0x800704C7) or unchecked((int)0x80070642))?BatchItemDisposition.Cancelled
+            :result is { NativeStatus: "Ok", Status: "NotUpdated" or "VerificationFailed",
+                CompletionEvidence: UpdateCompletionEvidence.NativeOperationCompleted, HResult: null or 0,
+                InstallerCode: null or 0 or 3010 or 1641, RestartReported: true } ? BatchItemDisposition.RestartRequired
+            :result is { NativeStatus: "Ok", Status: "NotUpdated", PreparationFailure: null,
+                CompletionEvidence: UpdateCompletionEvidence.NativeOperationCompleted, HResult: null or 0,
+                InstallerCode: null or 0 } ? BatchItemDisposition.PendingActivation
             :result.Status=="Ok"?BatchItemDisposition.FinishedUnverified:BatchItemDisposition.Failed;
     // Re-evaluate the original evidence at activation time; never infer a vendor URL
     // from a failure string or a later, potentially different inventory row.

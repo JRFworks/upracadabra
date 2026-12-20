@@ -59,9 +59,28 @@ public partial class MainWindow
             ||item.Disposition is not (BatchItemDisposition.Updated or BatchItemDisposition.Cancelled)
             ||item.Disposition==BatchItemDisposition.Cancelled&&item.NativeResult?.CompletionEvidence!=UpdateCompletionEvidence.NoMutation);
         var cancelled=result.Items.Count>0&&result.Items.All(x=>x.Disposition==BatchItemDisposition.Cancelled&&!NeedsChecking(x));
-        var attention=result.Items.Any(NeedsChecking);
+        var attention=result.Items.Any(x=>NeedsChecking(x) || x.NativeResult?.RestartReported==true);
         if(cancelled)AppUpdateMessage.Text=result.Items.Count==1?result.Items[0].Row.Installed.Name+": Update canceled.":"Updates canceled.";
-        else if(result.Items.Count==1){var item=result.Items[0];var summary=ConfirmedLater(item)?"Installed version confirmed.":item.Disposition switch{BatchItemDisposition.Updated=>NeedsChecking(item)?"Update finished. Check the installed version.":"Update complete!",BatchItemDisposition.PendingRegistration=>"Waiting for App Installer registration. Checking automatically.",BatchItemDisposition.FinishedUnverified=>"Update not verified. Open Results.",BatchItemDisposition.Uncertain=>"Update may still be running.",BatchItemDisposition.Cancelled=>item.NativeResult?.CompletionEvidence==UpdateCompletionEvidence.NoMutation?"Update canceled.":"Installation ended; check this app.",BatchItemDisposition.Failed=>item.NativeResult?.Status=="NotUpdated"?"Not updated yet. Open Results.":item.NativeResult?.Status=="VerificationFailed"?"Update not verified. Open Results.":"Update failed. Open Results.",_=>"Could not start. Open Results."};AppUpdateMessage.Text=item.Row.Installed.Name+": "+summary;}
+        else if (result.Items.Count == 1)
+        {
+            var item = result.Items[0];
+            var summary = ConfirmedLater(item) ? "Installed version confirmed." : item.Disposition switch
+            {
+                BatchItemDisposition.Updated when item.NativeResult?.RestartReported == true => "Updated. Restart Windows to finish.",
+                BatchItemDisposition.Updated => NeedsChecking(item) ? "Update finished. Check the installed version." : "Update complete!",
+                BatchItemDisposition.PendingRegistration => "Waiting for App Installer registration. Checking automatically.",
+                BatchItemDisposition.PendingActivation => "Not active yet. Close the app and use Check now.",
+                BatchItemDisposition.RestartRequired => "Restart Windows, then use Check now.",
+                BatchItemDisposition.FinishedUnverified => "Update not verified. Open Results.",
+                BatchItemDisposition.Uncertain => "Update may still be running.",
+                BatchItemDisposition.Cancelled => item.NativeResult?.CompletionEvidence == UpdateCompletionEvidence.NoMutation
+                    ? "Update canceled." : "Installation ended. Check this app.",
+                BatchItemDisposition.Failed when item.NativeResult?.Status == "VerificationFailed" => "Update not verified. Open Results.",
+                BatchItemDisposition.Failed => "Update failed. Open Results.",
+                _ => "Could not start. Open Results."
+            };
+            AppUpdateMessage.Text = item.Row.Installed.Name + ": " + summary;
+        }
         else
         {
             var parts=new List<string>();
@@ -71,9 +90,13 @@ public partial class MainWindow
             if(updated>0)parts.Add($"{updated} updated");
             var stopped=included.Count(x=>x.Disposition==BatchItemDisposition.Cancelled&&!NeedsChecking(x));
             if(stopped>0)parts.Add($"{stopped} canceled");
-            var waiting=included.Count(x=>x.Disposition==BatchItemDisposition.PendingRegistration);
+            var waiting=included.Count(x=>!ConfirmedLater(x) && x.Disposition is
+                BatchItemDisposition.PendingRegistration or BatchItemDisposition.PendingActivation);
+            var restart=included.Count(x=>!ConfirmedLater(x) && x.Disposition==BatchItemDisposition.RestartRequired);
             if(waiting>0)parts.Add($"{waiting} waiting for Windows");
-            var other=included.Length-updated-stopped-waiting;
+            if(restart>0 || included.Any(x=>x.Disposition==BatchItemDisposition.Updated && x.NativeResult?.RestartReported==true))
+                parts.Add("restart required");
+            var other=included.Length-updated-stopped-waiting-restart;
             if(other>0)parts.Add(other==1?"1 needs checking":$"{other} need checking");
             var skipped=result.Items.Count-included.Length;
             if(skipped>0)parts.Add($"{skipped} skipped");

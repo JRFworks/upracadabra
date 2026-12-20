@@ -49,8 +49,11 @@ public interface IReadOnlyCatalog
     Task<Uri?> GetOfficialPageAsync(ReleaseMetadata release, CancellationToken cancellationToken) => Task.FromResult<Uri?>(null);
     Task<Uri?> GetProductPageAsync(ReleaseMetadata release,CancellationToken cancellationToken)=>Task.FromResult<Uri?>(null);
 }
+public enum PreviousUpdate { None, ReviewIndividually, Restart }
 public sealed record AppRow(InstalledApp Installed, CatalogResult Catalog, AppStatus Status, bool IsStale)
 {
+    [System.Text.Json.Serialization.JsonIgnore]
+    public PreviousUpdate FollowUp { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyList<RelatedRegistration> Related { get; init; } = [];
     // Computed for the current inventory view only. Never persisted or used to redirect an update.

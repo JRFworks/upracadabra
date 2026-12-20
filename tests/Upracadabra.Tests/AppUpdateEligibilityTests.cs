@@ -1,4 +1,5 @@
 using Upracadabra.App;
+using Upracadabra.Core.AppUpdates;
 using Upracadabra.Core.Catalog;
 using Upracadabra.Core.Inventory;
 using Upracadabra.Core.Refresh;
@@ -67,6 +68,46 @@ public sealed class AppUpdateEligibilityTests
         Assert.Null(RowPresentation.GetPageUri(row with { Catalog = row.Catalog with { IdentityConflict = true } },now));
     }
 #endif
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnEarlierAttemptCannotSlipBackIntoUpdateAll(bool restart)
+    {
+        var row = Eligible;
+        var other = NativeScanFixture.Available(row with { Installed = row.Installed with {
+            Identity = "product:other:machine", ProductCode = "other", Scope = "machine" },
+            Catalog = row.Catalog with { Latest = row.Catalog.Latest! with { Scope = "machine" } } });
+        var now = DateTimeOffset.UtcNow;
+        var release = row.Catalog.Latest!;
+        var plan = new UpdatePlanCandidate("winget", UpdatePlanningRequest.Fingerprint(row.Installed),
+            new(release.PackageId, release.Version, release.Channel, ReleaseAuthority.CommunityCatalog),
+            release.SourceId, release.PackageId, release.Version, "1.0", "user", "x64", VersionRelation.Greater,
+            UpdateExecutionAuthority.NativeInstalledBinding, now.AddSeconds(-3));
+        var held = new UpdateJournalAttempt(Guid.NewGuid(), row.Installed, plan, now.AddSeconds(-2), now.AddSeconds(-1),
+            UpdateCompletionEvidence.NativeOperationCompleted, new("Ok", 0, 0, restart));
+        var vm = new MainWindowViewModel(new(new EmptyInventory(), new NoResolver()), attempts: new History(held));
+        try
+        {
+            await vm.RefreshAsync();
+            vm.SetSnapshot(new([row, other], [], now, now, true));
+            Assert.Equal(other.Installed.Identity, Assert.Single(vm.AutomaticUpdateQueue).Installed.Identity);
+            Assert.Equal(2, vm.UpdateCount);
+            Assert.Equal(!restart, vm.CanApplyUpdate(row));
+            Assert.True(vm.CanApplyUpdate(other));
+        }
+        finally { vm.StopDependencyChecks(); }
+    }
+
+    private sealed class History(UpdateJournalAttempt held) : IUpdateAttemptJournal
+    {
+        public Task<UpdateJournalReadResult> ReadAsync(CancellationToken token) =>
+            Task.FromResult(new UpdateJournalReadResult(UpdateJournalState.NeedsReconciliation, [held], ""));
+        public Task<UpdateJournalWriteResult> BeginAsync(UpdatePlanningRequest request, UpdatePlanCandidate target,
+            CancellationToken token) => throw new InvalidOperationException();
+        public Task<UpdateJournalWriteResult> RecordTerminalObservationAsync(Guid id, CancellationToken token) =>
+            throw new InvalidOperationException();
+    }
+
     [Fact] public void FreshExactApplicablePublicMatchCanBeReviewed()
     {var row=Eligible;row=NativeScanFixture.Available(row);Assert.True(CanApply(Vm(row),row));}
     [Fact] public void CachedStaleMatchCannotBeApplied()

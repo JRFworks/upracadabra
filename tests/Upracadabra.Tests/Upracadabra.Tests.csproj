@@ -21,6 +21,7 @@
     <Compile Include="../Diagnostics/BatchElevationDiagnostic.cs" Link="BatchElevationDiagnostic.cs" />
     <Compile Include="../../src/Upracadabra.App/MainWindowViewModel.cs" Link="MainWindowViewModel.cs" />
     <Compile Include="../../src/Upracadabra.App/CompletedInstallation.cs" Link="CompletedInstallation.cs" />
+    <Compile Include="../../src/Upracadabra.App/InstallFollowUp.cs" Link="InstallFollowUp.cs" />
     <Compile Include="../../src/Upracadabra.App/HeaderLights.cs" Link="HeaderLights.cs" />
     <Compile Include="../../src/Upracadabra.App/RefreshContent.cs" Link="RefreshContent.cs" />
     <Compile Include="../../src/Upracadabra.App/RowDetailsFormatter.cs" Link="RowDetailsFormatter.cs" />

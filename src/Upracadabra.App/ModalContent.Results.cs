@@ -29,6 +29,8 @@ internal sealed partial class ModalContent
             0 => "Update results",
             1 when updated == 1 => "Update complete",
             1 when allCancelled => "Update canceled",
+            1 when outcomes[0].Item.Disposition == BatchItemDisposition.RestartRequired => "Restart required",
+            1 when outcomes[0].Item.Disposition == BatchItemDisposition.PendingActivation => "Waiting for Windows",
             1 => "Update needs attention",
             _ when allCancelled => "Updates canceled",
             _ when updated == outcomes.Length => $"{updated} apps updated",
@@ -87,6 +89,10 @@ internal sealed partial class ModalContent
                 new OutcomeDisplay("Check needed", "The update finished. Check the installed version before retrying."),
             BatchItemDisposition.Updated => new OutcomeDisplay("Updated",
                 version is null ? "Installation verified." : $"{RowPresentation.InstalledVersion(row)} → {version}", "Good", Updated:true),
+            BatchItemDisposition.PendingActivation => new OutcomeDisplay("Not active yet",
+                "The installer finished. Close the app and use Check now to confirm the new version.", "Gold"),
+            BatchItemDisposition.RestartRequired => new OutcomeDisplay("Restart required",
+                "Save your work. After Windows restarts, use Check now to confirm the new version.", "Gold"),
             BatchItemDisposition.PendingRegistration => new OutcomeDisplay("Waiting for Windows",
                 "App Installer is registering. Upracadabra checks again automatically.", "Gold"),
             BatchItemDisposition.Uncertain => new OutcomeDisplay("May still be running", "Wait for the installer before trying again."),
@@ -103,7 +109,7 @@ internal sealed partial class ModalContent
                 new OutcomeDisplay("Check needed", "The installer finished. Use Check now to confirm the installed version."),
             _ => new OutcomeDisplay("Failed", "The installer couldn’t finish. Check the details before trying again.")
         };
-        if (native?.RestartReported == true)
+        if (native?.RestartReported == true && item.Disposition != BatchItemDisposition.RestartRequired)
             display = display with { Message = display.Message + " A restart was requested." };
         return display;
     }

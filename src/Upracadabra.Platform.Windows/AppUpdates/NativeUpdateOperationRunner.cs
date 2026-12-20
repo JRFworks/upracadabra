@@ -43,7 +43,7 @@ public static class NativeUpdateOperationRunner
    AppUpdateResult observed;
    try{observed=await verify(result);}
    catch(Exception error){observed=new(false,"The installed version could not be verified. Refresh to check again.","VerificationFailed",result.HResult,result.InstallerCode,result.RebootRequired,AppUpdatePreparationFailure.FromException(error,AppUpdatePreparationStage.PostVerification));}
-   if(observed.VerifiedUpdated||result.Status=="Ok")return observed with{
+   if(observed.VerifiedUpdated||result.Status=="Ok"&&!cancelled)return observed with{
        // Keep the installer's outcome separate from a possibly late registration.
        NativeStatus=result.Status,
        Status=!observed.VerifiedUpdated&&observed.Status=="Ok"?"VerificationFailed":observed.Status,

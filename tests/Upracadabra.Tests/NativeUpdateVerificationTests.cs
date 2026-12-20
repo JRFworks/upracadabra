@@ -22,7 +22,7 @@ public sealed class NativeUpdateVerificationTests
     {
         var result=Complete(Facts(version),VersionRelation.Less);
         Assert.False(result.VerifiedUpdated);Assert.Equal("NotUpdated",result.Status);
-        Assert.Equal(BatchItemDisposition.Failed,BatchItemOutcome.Classify(result));
+        Assert.Equal(BatchItemDisposition.PendingActivation,BatchItemOutcome.Classify(result));
         Assert.Contains(version,result.Message);Assert.Contains("Close the app",result.Message);
         Assert.DoesNotContain("Installed;",result.Message);
         Assert.Equal(UpdateCompletionEvidence.NativeOperationCompleted,result.CompletionEvidence);

@@ -8,6 +8,7 @@ public static class RowPresentation
 {
     // The Store package has no administrator worker or custom Mozilla installer.
     internal static bool CanReviewHere(AppRow row, DateTimeOffset now) =>
+        row.FollowUp != PreviousUpdate.Restart &&
         (!UpdateDistribution.IsStore || (row.Catalog.VendorTarget is null
             && !NativeElevationPolicy.NeedsWindowsServicing(row.Catalog.Latest)))
         && AppUpdateEligibility.CanReview(row, now);
@@ -23,7 +24,8 @@ public static class RowPresentation
         : UseWslGuide(row, DateTimeOffset.UtcNow) ? "Use Microsoft’s instructions to update WSL. Windows may require administrator permission."
         : AppUpdateEligibility.ReviewBlockReason(row);
     internal const string GenericPreviewAdvisory = "Generic catalog preview is not installed-aware proof. Native applicability needs review.";
-    public static string NativeActionLabel(AppRow row) => "Update";
+    public static string NativeActionLabel(AppRow row) =>
+        row.FollowUp == PreviousUpdate.ReviewIndividually ? "Review again" : "Update";
     // The primary version is the action's exact target; keep other observations explicitly secondary.
     public static string AvailableVersion(AppRow row) => AvailableVersion(row, DateTimeOffset.UtcNow);
     public static string AvailableVersion(AppRow row, DateTimeOffset now) => StorePreferencePolicy.GetOpinion(row, now) == StoreCheckOutcome.UpdateAvailable
@@ -188,12 +190,14 @@ public static class RowPresentation
         && row.Catalog.Observations.Any(x => x.Binding.ProviderId == MozillaReleaseProvider.Id
             && x.Binding is { PackageId: "firefox-stable", ComparisonSupported: true }
             && x.Binding.Binds(row.Installed) && x.IsFresh(now) && x.Relation == VersionRelation.Greater);
-    public static bool HasPageAction(AppRow row, DateTimeOffset now) => OpensStore(row, now) || UsesCreativeCloud(row, now) || GetPageUri(row, now) is not null;
+    public static bool HasPageAction(AppRow row, DateTimeOffset now) => OpensStore(row, now) ||
+        row.FollowUp != PreviousUpdate.Restart && (UsesCreativeCloud(row, now) || GetPageUri(row, now) is not null);
     public static Uri? GetPageUri(AppRow row, DateTimeOffset now)
     {
         var store = StorePreferencePolicy.GetOpinion(row, now);
         if (store == StoreCheckOutcome.Current) return null;
         if (store == StoreCheckOutcome.UpdateAvailable) return StorePreferencePolicy.StorePage(row.Catalog.Store);
+        if (row.FollowUp == PreviousUpdate.Restart) return null;
         if (UseWslGuide(row, now)) return WslGuide;
         if (UseFirefoxGuide(row, now)) return FirefoxReleaseEvidence.Guide;
         var action = GetPageAction(row, now);
@@ -239,6 +243,7 @@ public static class RowPresentation
         var store = StorePreferencePolicy.GetOpinion(row, now);
         if (store == StoreCheckOutcome.Current) return "Up to date";
         if (store == StoreCheckOutcome.UpdateAvailable) return "Update in Store";
+        if (row.FollowUp == PreviousUpdate.Restart) return "Restart required";
         if (row.SharedOfficeUpdate) return "Included in Office update";
         if (row.Status == AppStatus.NoNewerDownload) return "No newer download";
         if (!RowPresentation.CanReviewHere(row, now) && (row.Catalog.Observations.Count > 0 || row.Catalog.NativeBinding is not null))
@@ -279,6 +284,9 @@ public static class RowPresentation
         var store = StorePreferencePolicy.GetOpinion(row, now);
         if (store == StoreCheckOutcome.Current) return StorePreferencePolicy.CurrentReason;
         if (store == StoreCheckOutcome.UpdateAvailable) return StorePreferencePolicy.OfferReason;
+        if (row.FollowUp == PreviousUpdate.Restart) return "Restart Windows before retrying this installation.";
+        if (row.FollowUp == PreviousUpdate.ReviewIndividually)
+            return "Check this app before retrying. Its previous update needs individual review.";
         if (RowPresentation.CanReviewHere(row,now)) return "An automatic update is available for this installation.";
         if (row.Status == AppStatus.NoNewerDownload) return "Microsoft’s download is no newer than the installed runtime.";
         if (row.Catalog.RuntimeDownload is not null && row.Status == AppStatus.UnknownVersion)

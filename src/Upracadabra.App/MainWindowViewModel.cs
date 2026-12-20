@@ -11,7 +11,8 @@ using Upracadabra.Core.Store;
 namespace Upracadabra.App;
 
 public enum AppSortColumn { Name, Publisher, Status, InstalledVersion, AvailableVersion }
-public sealed class MainWindowViewModel(RefreshCoordinator coordinator, SnapshotCache? cache = null, TimeProvider? timeProvider = null, IDependencyReconciliation? dependency = null, Func<TimeSpan,CancellationToken,Task>? reconciliationDelay = null, IDesktopStoreChecks? desktopStore = null) : INotifyPropertyChanged
+public sealed class MainWindowViewModel(RefreshCoordinator coordinator, SnapshotCache? cache = null, TimeProvider? timeProvider = null, IDependencyReconciliation? dependency = null, Func<TimeSpan,CancellationToken,Task>? reconciliationDelay = null, IDesktopStoreChecks? desktopStore = null,
+    IUpdateAttemptJournal? attempts = null) : INotifyPropertyChanged
 {
     private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
     private AppSnapshot? snapshot;
@@ -75,7 +76,7 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
     public bool HasUpdateCommand=>Volatile.Read(ref updateCommandActive)!=0;
     public bool AreUpdateActionsEnabled=>(!RefreshOperationActive||refreshPublishing)&&!IsRefreshing&&!IsUpdatingApp&&!HasUpdateCommand&&!ownUpdateBusy&&!dependencyChecking&&!completionRefreshRunning;
     public IReadOnlyList<AppRow> AutomaticUpdateQueue => snapshot?.Rows.Where(row =>
-        !row.SharedRuntimeListedSeparately && (!NativeReadsPaused || row.Catalog.VendorTarget is not null)
+        row.FollowUp == PreviousUpdate.None && !row.SharedRuntimeListedSeparately && (!NativeReadsPaused || row.Catalog.VendorTarget is not null)
         && RowPresentation.CanReviewHere(row,clock.GetUtcNow())).ToArray() ?? [];
     public int AutomaticUpdateCount => AutomaticUpdateQueue.Count;
     public bool CanStartBatch=>AutomaticUpdateCount>=2 && AreUpdateActionsEnabled;
@@ -350,11 +351,23 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
         }
     }
 
+    private UpdateJournalReadResult? previousAttempts;
+
+    private async Task ReadAttemptsAsync(CancellationToken token)
+    {
+        if (attempts is null) return;
+        try { previousAttempts = await attempts.ReadAsync(token); }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch (Exception) { previousAttempts = new(UpdateJournalState.Unavailable, [], "Update history unavailable."); }
+    }
+
     public void SetSnapshot(AppSnapshot value)
     {
         var now = clock.GetUtcNow();
+        var uptime = TimeSpan.FromMilliseconds(Environment.TickCount64);
         var rows = value.Rows.Select(ProtectCompletedRow).Select(ProtectActivatedRow)
-            .Select(row => row with { SharedRuntimeReason = null, SharedOfficeUpdate = false, OfficeProducts = [], InstallationLabel = null, Related = [], Catalog = row.Catalog with {
+            .Select(row => row with { FollowUp = InstallFollowUp.For(row, previousAttempts, now, uptime),
+                SharedRuntimeReason = null, SharedOfficeUpdate = false, OfficeProducts = [], InstallationLabel = null, Related = [], Catalog = row.Catalog with {
                 Link = OfficialPagePolicy.Sanitize(row), ProductPage = ProductPagePolicy.Sanitize(row,now),
                 Latest = row.Catalog.Latest is { } latest ? latest with { InstallerUri = null } : null } }).ToArray();
         var runtimes = rows.Where(row => row.Status == AppStatus.UpdateAvailable && row.Catalog.Latest is { } release
@@ -635,7 +648,12 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
         }
         if (cache is not null)
         {
-            if (await cache.LoadAsync(CancellationToken.None) is { } saved) { coordinator.RestoreSnapshot(saved); SetSnapshot(saved); }
+            if (await cache.LoadAsync(CancellationToken.None) is { } saved)
+            {
+                await ReadAttemptsAsync(CancellationToken.None);
+                coordinator.RestoreSnapshot(saved);
+                SetSnapshot(saved);
+            }
             cacheRecoveryIssue = cache.LastLoadIssue; Changed(nameof(CoverageWarnings));
         }
         if (Options.AtStartup) await RefreshAsync();
@@ -852,6 +870,7 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
                 SetRefreshPhase(RefreshMessage);Changed(nameof(RefreshMessage));
             });
             var fresh=await coordinator.PrepareRefreshAsync(token,progress);
+            await ReadAttemptsAsync(token);
             token.ThrowIfCancellationRequested();if(dependencyClosed||generation!=refreshGeneration)return;
             // Saving and publication form the noncancellable commit. Late cancellation cannot
             // claim to roll back cache writes or re-enable a protected completed target.

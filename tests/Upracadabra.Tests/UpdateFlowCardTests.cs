@@ -124,6 +124,8 @@ public class UpdateFlowCardTests
         Assert.Equal("Check needed", Status(BatchItemDisposition.Updated, pending:true));
         Assert.Equal("Check needed", Status(BatchItemDisposition.Updated, new(true,"","Ok"){ReconciliationRequired=true}));
         Assert.Equal("Waiting for Windows", Status(BatchItemDisposition.PendingRegistration));
+        Assert.Equal("Not active yet", Status(BatchItemDisposition.PendingActivation));
+        Assert.Equal("Restart required", Status(BatchItemDisposition.RestartRequired));
         Assert.Equal("Unverified", Status(BatchItemDisposition.FinishedUnverified));
         Assert.Equal("May still be running", Status(BatchItemDisposition.Uncertain));
         Assert.Equal("Check needed", Status(BatchItemDisposition.Cancelled));

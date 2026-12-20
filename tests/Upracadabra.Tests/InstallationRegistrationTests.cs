@@ -213,6 +213,69 @@ public sealed class InstallationRegistrationTests
         vm.StopDependencyChecks();
     }
 
+    [Theory]
+    [InlineData(0, true, "exe", true, false)]
+    [InlineData(3010, false, "msi", true, false)]
+    [InlineData(1641, false, "wix", true, true)]
+    [InlineData(3010, false, "exe", false, false)]
+    [InlineData(1602, false, "msi", false, false)]
+    public void RestartNeedsNativeEvidenceAndNeverCountsAsAnActiveVersion(
+        int code, bool flag, string type, bool restart, bool stopBatch)
+    {
+        var row = Offer();
+        row = row with { Catalog = row.Catalog with { Latest = row.Catalog.Latest! with { InstallerType = type } } };
+        var result = NativeUpdateVerification.Complete(row, new("Ok", 0, (uint)code, flag), false,
+            new("1.0", "", "machine", "unknown", "exe", true), VersionRelation.Less, null);
+        Assert.Equal(restart, result.RestartReported);
+        Assert.Equal(stopBatch, result.BatchStopRequested);
+        Assert.Equal(restart, BatchItemOutcome.Classify(result) == BatchItemDisposition.RestartRequired);
+        Assert.False(result.VerifiedUpdated);
+        Assert.Null(result.Installation);
+        Assert.NotEqual(BatchItemDisposition.PendingActivation, BatchItemOutcome.Classify(result));
+    }
+
+    [Fact]
+    public void UnknownAndFailedEvidenceCannotLookLikePendingActivation()
+    {
+        var result = Observe(Offer(), "1.0", VersionRelation.Less);
+        Assert.Equal(BatchItemDisposition.PendingActivation, BatchItemOutcome.Classify(result));
+        foreach (var invalid in new[] { result with { HResult = -1 }, result with { InstallerCode = 1 },
+            result with { NativeStatus = null }, result with { Status = "InstallError" },
+            result with { CompletionEvidence = UpdateCompletionEvidence.NoMutation },
+            Observe(Offer(), "1.0", VersionRelation.Unknown), Observe(Offer(), "1.0", VersionRelation.Less, false) })
+            Assert.NotEqual(BatchItemDisposition.PendingActivation, BatchItemOutcome.Classify(invalid));
+    }
+
+    [Fact]
+    public void HeldAttemptSurvivesRefreshUntilTheSameInstallationIsProvenOrReviewed()
+    {
+        var row = NativeScanFixture.Available(Offer());
+        var now = DateTimeOffset.UtcNow;
+        var release = row.Catalog.Latest!;
+        var target = new UpdatePlanCandidate("winget", UpdatePlanningRequest.Fingerprint(row.Installed),
+            new(release.PackageId, release.Version, release.Channel, ReleaseAuthority.CommunityCatalog),
+            release.SourceId, release.PackageId, release.Version, "1.0", "machine", null, VersionRelation.Greater,
+            UpdateExecutionAuthority.NativeInstalledBinding, now.AddMinutes(-3));
+        UpdateJournalReadResult Attempts(bool restart) => new(UpdateJournalState.NeedsReconciliation,
+            [new(Guid.NewGuid(), row.Installed, target, now.AddMinutes(-2), now.AddMinutes(-1),
+                UpdateCompletionEvidence.NativeOperationCompleted, new("Ok", 0, 0, restart))], "");
+        var uptime = TimeSpan.FromHours(1);
+        Assert.Equal(PreviousUpdate.None, InstallFollowUp.For(row, null, now, uptime));
+        Assert.Equal(PreviousUpdate.None, InstallFollowUp.For(Offer("user"), Attempts(true), now, uptime));
+        Assert.Equal(PreviousUpdate.Restart, InstallFollowUp.For(row, Attempts(true), now, uptime));
+        Assert.Equal(PreviousUpdate.ReviewIndividually, InstallFollowUp.For(row, Attempts(false), now, uptime));
+        Assert.Equal(PreviousUpdate.ReviewIndividually, InstallFollowUp.For(row, Attempts(true), now, TimeSpan.FromSeconds(5)));
+        var next = NativeScanFixture.Available(row with
+        {
+            Installed = row.Installed with { InstalledVersion = "2.0" },
+            Catalog = row.Catalog with { Latest = release with { Version = "3.0" } }
+        });
+        Assert.Equal(PreviousUpdate.None, InstallFollowUp.For(next, Attempts(false), now, uptime));
+        Assert.False(RowPresentation.CanReviewHere(row with { FollowUp = PreviousUpdate.Restart }, now));
+        Assert.Equal("Review again", RowPresentation.NativeActionLabel(row with { FollowUp = PreviousUpdate.ReviewIndividually }));
+        Assert.DoesNotContain("FollowUp", JsonSerializer.Serialize(row with { FollowUp = PreviousUpdate.Restart }));
+    }
+
     private static async Task AdvanceUntilDone(ManualClock clock, Task task)
     {
         for (var i = 0; i < 100 && !task.IsCompleted; i++)
