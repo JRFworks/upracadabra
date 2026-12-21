@@ -29,7 +29,7 @@ public partial class MainWindow
         async Task FinishResults(string heading, string? screenshot=null)
         {
             await WaitFor(heading);
-            Require(currentModal!.CancelButton.Content.ToString()=="Done","Results have a single Done action");
+            Require(currentModal!.CancelButton.Content.ToString()=="Close","Results have a single Close action");
             if(screenshot is not null)await Capture(screenshot);
             CompleteModal(false);
         }

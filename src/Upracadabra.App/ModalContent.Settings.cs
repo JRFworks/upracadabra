@@ -10,12 +10,7 @@ internal sealed partial class ModalContent
 {
     internal static ModalContent Settings(MainWindowViewModel model, bool allowsMotion)
     {
-        var content = new ModalContent("Settings", no: "Close", confirmation: false, centerActions: true)
-            { PreferredWidth = 410, DismissOnBackdrop = true };
-        content.CancelButton.MinWidth = 106;
-        content.CancelButton.FontWeight = FontWeights.SemiBold;
-        content.CancelButton.SetResourceReference(BackgroundProperty, "Gold");
-        content.CancelButton.SetResourceReference(ForegroundProperty, "OnAccent");
+        var content = new ModalContent("Settings", confirmation: false) { PreferredWidth = 410 };
         var error = new TextBlock
         {
             Text = "Couldn’t save that change. Try again.", TextWrapping = TextWrapping.Wrap, FontSize = 13,

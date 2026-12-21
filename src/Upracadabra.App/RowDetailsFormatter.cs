@@ -166,7 +166,7 @@ public static class RowDetailsFormatter
                 WindowsPublisherReleases.Office =>
                     "Office manages these updates together. In an Office app, choose File → Account → Update Options → Update Now.",
                 WindowsPublisherReleases.Python =>
-                    $"WinGet couldn’t match this copy. On the Python {RowPresentation.AvailableVersion(row, now)} page, choose {PythonInstaller(binding.ReleaseChannel)}.",
+                    $"WinGet couldn’t verify an update for Python {RowPresentation.InstalledVersion(row)}. On python.org, choose {PythonInstaller(binding.ReleaseChannel)} for {RowPresentation.AvailableVersion(row, now)}.",
                 "Microsoft.Edge" => "Edge manages its own updates. Choose Settings → About Microsoft Edge.",
                 "Microsoft.PowerToys" => "In PowerToys, open General to check for updates. WinGet couldn’t confirm an installer for this copy.",
                 "Microsoft.PowerShell" => "PowerShell updates depend on how it was installed. Microsoft’s guide lists the options.",

@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.IO;
+using System.Windows.Media.Imaging;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Documents;
@@ -6,15 +8,46 @@ using Upracadabra.Core.Catalog;
 
 namespace Upracadabra.App;
 
-// Local vector artwork only. Rendering a row never opens an executable, a
+// Bundled artwork only. Rendering a row never opens an executable, a
 // registry-supplied icon path or a network resource. These are visual hints.
 public sealed class AppBadge : FrameworkElement
 {
     private static readonly string[] Tints = ["#414176", "#265670", "#534277", "#22585C", "#62405D", "#654836"];
     private static readonly Geometry Ribbon = Geometry.Parse("F1 M4,14 L10,10 34,29 34,3 44,8 44,40 34,45 4,17Z M4,31 L34,3 34,15 10,38 4,34Z");
     private static readonly Geometry Loop = Geometry.Parse("M17.5,27.75 V14.5 A9.5,9.5 0 0 1 36.33,12.7");
+    private static readonly Lazy<BitmapFrame?> OwnIcon = new(ReadBundledIcon);
+    private static readonly Lazy<string?> PackageFamily = new(ReadPackageFamily);
+
+    private static string? ReadPackageFamily()
+    {
+#if STORE_PACKAGE
+        try { return global::Windows.ApplicationModel.Package.Current.Id.FamilyName; }
+        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
+#endif
+        return null;
+    }
+
+    private static BitmapFrame? ReadBundledIcon()
+    {
+        try
+        {
+            var icon = Application.GetResourceStream(new Uri("pack://application:,,,/Assets/upracadabra.ico"));
+            if (icon is null) return null;
+            using var stream = icon.Stream;
+            var decoder = new IconBitmapDecoder(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+            var frame = decoder.Frames.MaxBy(f => f.PixelWidth);
+            frame?.Freeze();
+            return frame;
+        }
+        catch (Exception ex) when (ex is IOException or FormatException or NotSupportedException or InvalidOperationException)
+        {
+            return null; // Fall back to the normal initials tile.
+        }
+    }
+
     public AppBadge()
     {
+        RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.HighQuality);
         DataContextChanged += (_,_) => InvalidateVisual();
         SetResourceReference(TextElement.ForegroundProperty, "Ink");
     }
@@ -26,6 +59,12 @@ public sealed class AppBadge : FrameworkElement
         var initial = name.Length == 0 ? "?" : StringInfo.GetNextTextElement(name).ToUpperInvariant();
         var highContrast = SystemParameters.HighContrast || TryFindResource("HighContrast") is true;
         var tile = new Rect(0,0,48,48);
+        if (!highContrast && RowPresentation.HasOwnIcon(row, PackageFamily.Value) && OwnIcon.Value is { } icon)
+        {
+            dc.DrawRoundedRectangle(Brush("#242040"), null, tile, 13, 13);
+            dc.DrawImage(icon, new Rect(3, 3, 42, 42));
+            return;
+        }
         if (!highContrast && (row.Installed.PackageFamilyName?.ToLowerInvariant() is "openai.codex_2p2nqsd0c76g0" or "openai.chatgpt-desktop_2p2nqsd0c76g0")
             && name.Equals("ChatGPT", StringComparison.OrdinalIgnoreCase))
         {

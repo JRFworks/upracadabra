@@ -189,7 +189,7 @@ public partial class MainWindow:Window
  private async void OnScanDetails(object sender, RoutedEventArgs e)
  {
   if (ModalActive || headerClosing || viewModel.RefreshOperationActive) return;
-  var details = new ModalContent("Scan details", no: "Done", confirmation: false) { PreferredWidth = 500 };
+  var details = new ModalContent("Scan details", confirmation: false) { PreferredWidth = 500 };
   details.Add(viewModel.InventorySummary);
   if (viewModel.ShowingSavedList)
   {

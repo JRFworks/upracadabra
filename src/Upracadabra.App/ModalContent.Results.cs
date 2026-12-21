@@ -46,13 +46,14 @@ internal sealed partial class ModalContent
             _ when updated == outcomes.Length => $"{updated} apps updated",
             _ => $"{updated} of {outcomes.Length} apps updated"
         };
-        var modal = new ModalContent(title, "Check now", offerScan ? "Close" : "Done", confirmation:offerScan)
+        var modal = new ModalContent(title, "Check now", "Close", confirmation:offerScan)
             { PreferredWidth=606, IsUpdatePanel=true };
-        var primary = offerScan ? modal.ConfirmButton : modal.CancelButton;
-        primary.SetResourceReference(BackgroundProperty, "Gold");
-        primary.SetResourceReference(ForegroundProperty, "OnAccent");
-        primary.SetResourceReference(BorderBrushProperty, "Gold");
-        primary.FontWeight = FontWeights.SemiBold;
+        if (offerScan)
+        {
+            modal.ConfirmButton.SetResourceReference(BackgroundProperty, "Gold");
+            modal.ConfirmButton.SetResourceReference(ForegroundProperty, "OnAccent");
+            modal.ConfirmButton.FontWeight = FontWeights.SemiBold;
+        }
 
         // Problems come first, but successful installations remain part of the receipt.
         foreach (var (item, display) in outcomes.OrderBy(x => x.Display.Updated)) AddRow(item, display);

@@ -17,6 +17,10 @@ public sealed class BundledLegalDocumentsTests
         Assert.Contains("sublicense, and/or sell", BundledLegalDocuments.License);
         Assert.Contains("WITHOUT WARRANTY", BundledLegalDocuments.License);
     }
+    [Fact] public void PrivacyNoticeTravelsWithTheBuildThatUsesIt()
+    {
+        Assert.Equal(File.ReadAllText(Path.Combine(Root(), "PRIVACY.md")), BundledLegalDocuments.Privacy);
+    }
     [Fact] public void ThirdPartyTextsRemainCompleteAndSeparateFromTheProjectLicense()
     {
         Assert.Equal(File.ReadAllText(Path.Combine(Root(),"THIRD-PARTY-NOTICES.txt")),BundledLegalDocuments.ThirdPartyNotices);

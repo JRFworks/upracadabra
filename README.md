@@ -18,7 +18,9 @@ Select **Check now**. The **Updates** tab lists available updates. Use **All app
 | **Update in Store** | Microsoft Store opens so you can finish the update there. If the Store confirms an update without giving its version, the **Available** column says **Not listed**. |
 | **Update guide** or **Release page** | Follow the publisher’s instructions for that app. |
 
-The batch button counts only updates that can run together. Store and publisher actions stay separate. If WinGet cannot confirm the installer during the scan, you can still review the update individually.
+The batch button counts only updates that can run together. Store and publisher actions stay separate. If WinGet matches the installation but still needs to verify the installer, you can review the update individually.
+
+Two versions of an app can have different buttons. For example, WinGet may match one Python installation while only Python’s own release list has a result for another. Select the app name to see which Windows installer to choose on the release page.
 
 Another updater may change an app after you scan. If Windows can no longer confirm the installation during review, Upracadabra skips it and marks the previous version **Last seen** in app details. Select **Check now** to see what is currently installed. This starts a scan without installing anything.
 
@@ -45,7 +47,9 @@ Unresolved updates stay out of the batch. Use **Check now** after updating throu
 
 Every scan checks WinGet and supported publishers. **Check the Microsoft Store** is on by default. If the Store catalog requires an agreement, Upracadabra asks before the first scan. **Decline** turns off both packaged and desktop Store checks. You can turn them back on in **Settings**. If the terms change, Upracadabra asks again.
 
-Read [how update checks use your data](PRIVACY.md) before sharing a report. GitHub issues are public.
+Open **About → Privacy** to read [how update checks use your data](PRIVACY.md) offline. The notice comes with your installed version. GitHub issues are public.
+
+When a dialog has only a **Close** button, you can also press **Esc** or click the dimmed area outside it. While a scan is running, select **Cancel** to stop it.
 
 ## Update Upracadabra
 

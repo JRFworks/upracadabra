@@ -5,6 +5,8 @@ public static class BundledLegalDocuments
 {
     private static readonly Lazy<string> license=new(()=>Read("Upracadabra.License.txt"));
     private static readonly Lazy<string> notices=new(()=>Read("Upracadabra.ThirdPartyNotices.txt"));
+    private static readonly Lazy<string> privacy=new(()=>Read("Upracadabra.Privacy.md"));
+    public static string Privacy=>privacy.Value;
     public static string License=>license.Value;
     public static string ThirdPartyNotices=>notices.Value;
     private static string Read(string name)

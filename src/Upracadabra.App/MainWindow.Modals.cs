@@ -80,12 +80,13 @@ public partial class MainWindow
         do
         {
             legalDocument=null;
-            var content=new ModalContent("About Upracadabra!",no:"OK",confirmation:false,showHeading:false){PreferredWidth=480,PreferredHeight=360};
+            var content=new ModalContent("About Upracadabra!",confirmation:false,showHeading:false){PreferredWidth=480,PreferredHeight=360};
             var requested = false;
             hostedAbout = new(ownUpdates, OpenUri, () => viewModel.OwnUpdateRow is not null);
             content.Body.Children.Add(hostedAbout);
-            hostedAbout.MoveActionsTo(content.Actions);
+            hostedAbout.MoveActionsTo(content);
             hostedAbout.InstallRequested += () => { requested = true; CompleteModal(false); };
+            hostedAbout.PrivacyRequested += () => { legalDocument = "Privacy"; CompleteModal(false); };
             hostedAbout.ThirdPartyNoticesRequested+=()=>{legalDocument="Third-party notices";CompleteModal(false);};
             hostedAbout.LicenseRequested+=()=>{legalDocument="License";CompleteModal(false);};
             await ShowModalAsync(content);
@@ -94,9 +95,11 @@ public partial class MainWindow
                 if (viewModel.OwnUpdateRow is { } row) await RunOwnInstallAsync(row);
                 else await ShowErrorAsync("Select Check now to verify this update again.");
             }
-            if(legalDocument is not null)
+            if (legalDocument == "Privacy" && !headerClosing)
+                await ShowModalAsync(ModalContent.Privacy(OpenUri));
+            else if (legalDocument is not null && !headerClosing)
             {
-                var legal=new ModalContent(legalDocument,no:"Close",confirmation:false){PreferredWidth=600,PreferredHeight=520};
+                var legal=new ModalContent(legalDocument,confirmation:false){PreferredWidth=600,PreferredHeight=520};
                 var text=new TextBox{Text=legalDocument=="License"?Upracadabra.Core.BundledLegalDocuments.License:BundledThirdPartyNotices.Text,IsReadOnly=true,TextWrapping=TextWrapping.Wrap,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
                     HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,Height=350,FontSize=12,Padding=new(8)};
                 text.SetResourceReference(Control.BackgroundProperty,"Surface");text.SetResourceReference(Control.ForegroundProperty,"Ink");

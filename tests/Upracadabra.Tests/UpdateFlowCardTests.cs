@@ -12,6 +12,57 @@ namespace Upracadabra.Tests;
 public class UpdateFlowCardTests
 {
     [Fact]
+    public void PrivacyIsReadableOfflineAndOnlyItsTwoExplicitPolicyLinksCanNavigate() => Sta(() =>
+    {
+        var opened = new List<Uri>();
+        var privacy = ModalContent.Privacy(opened.Add);
+        Assert.True(privacy.DismissOnBackdrop);
+        Assert.Equal("Close", privacy.CancelButton.Content);
+        Assert.Empty(opened);
+        var paragraphs = privacy.Body.Children.OfType<TextBlock>().ToArray();
+        var text = string.Join("\n", paragraphs.Select(p =>
+            new System.Windows.Documents.TextRange(p.ContentStart, p.ContentEnd).Text));
+        foreach (var part in new[] { "What Upracadabra saves", "Which services", "Microsoft Store", "Decline", "WinGet",
+            "GitHub", "Publishers", "Reporting a problem", "raw logs" })
+            Assert.Contains(part, text);
+        foreach (var marker in new[] { "**", "##", "| ---", "](", "README.md", "https://" })
+            Assert.DoesNotContain(marker, text);
+        var links = paragraphs.SelectMany(p => p.Inlines.OfType<System.Windows.Documents.Hyperlink>()).ToList();
+        Assert.Equal(2, links.Count);
+        foreach (var link in links)
+            link.RaiseEvent(new RoutedEventArgs(System.Windows.Documents.Hyperlink.ClickEvent));
+        Assert.Equal(new[] { "privacy.microsoft.com", "docs.github.com" }, opened.Select(link => link.IdnHost));
+    });
+
+    [Fact]
+    public void InformationHasOneCenteredCloseAndReviewsKeepTheirSafeDefault() => Sta(() =>
+    {
+        var review = BatchElevationTests.Review("Example.App");
+        var passive = ModalContent.AppDetails(review.Row with { FollowUp = Core.Catalog.PreviousUpdate.Restart },
+            DateTimeOffset.UtcNow);
+        var receipt = ModalContent.Results(new([new(review.Row, BatchItemDisposition.Updated, "Verified")], 1, false), null);
+        foreach (var page in new[] { passive, receipt, ModalContent.Error("Read only") })
+        {
+            Assert.True(page.DismissOnBackdrop);
+            Assert.Equal(Visibility.Collapsed, page.ConfirmButton.Visibility);
+            Assert.Equal("Close", page.CancelButton.Content);
+            Assert.True(page.CancelButton.IsDefault);
+            page.Measure(new Size(500, 480));
+            page.Arrange(new Rect(0, 0, 500, 480));
+            var center = page.CancelButton.TranslatePoint(new Point(page.CancelButton.ActualWidth / 2, 0), page);
+            Assert.InRange(center.X, 249, 251);
+            bool? accepted = null;
+            page.DismissRequested += answer => accepted = answer;
+            page.CancelButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.False(accepted);
+        }
+        Assert.False(ModalContent.Update(review).DismissOnBackdrop);
+        var scan = ModalContent.AppDetails(review.Row with { IsStale = true }, DateTimeOffset.UtcNow);
+        Assert.Equal("Check now", scan.ConfirmButton.Content);
+        Assert.False(scan.DismissOnBackdrop);
+    });
+
+    [Fact]
     public void SingleReviewHasOneExactTargetAndAConservativeDefault() => Sta(() =>
     {
         var review = BatchElevationTests.Review("Git.Git");
@@ -180,7 +231,7 @@ public class UpdateFlowCardTests
         {
             var modal = ModalContent.Results(new([recheck, new(second, reason, "Wait")], 2, false), null);
             Assert.Equal(Visibility.Collapsed, modal.ConfirmButton.Visibility);
-            Assert.Equal("Done", modal.CancelButton.Content);
+            Assert.Equal("Close", modal.CancelButton.Content);
         }
     });
 
@@ -198,7 +249,7 @@ public class UpdateFlowCardTests
         var modal = ModalContent.Results(result, null, approvedKeys:new HashSet<string>
             { InstalledInstanceKey.For(a.Installed), InstalledInstanceKey.For(c.Installed) });
         Assert.Equal("1 of 2 apps updated", modal.Heading);
-        Assert.Equal("Done", modal.CancelButton.Content);
+        Assert.Equal("Close", modal.CancelButton.Content);
         var cards = modal.Body.Children.OfType<UpdateAppCard>().ToArray();
         Assert.Equal(new[]{"Failed","Updated","Skipped"}, cards.Select(c => c.Outcome.Text));
         Assert.Contains("restart", cards[1].Advice.Text);

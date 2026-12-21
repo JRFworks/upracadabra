@@ -258,18 +258,35 @@ public static class RowPresentation
         ? !row.IsStale && own.IsFresh(now) && row.Status == AppStatus.NoNewerCatalogVersion : StorePreferencePolicy.GetOpinion(row, now) == StoreCheckOutcome.Current
         || CatalogStatusPresentation.CanSayUpToDate(row, now)
         && row.Catalog.Observations.All(x => x.Binding.Binds(row.Installed) && x.IsFresh(now) && x.Relation == VersionRelation.Equal);
-    // Label only a matching Inno preview registration. This grants no update
-    // authority and never supplies a download destination.
-    internal static bool IsDesktopPreview(AppRow row)
+    // Artwork conveys identity only. It does not enable an update or pick a source.
+    internal static bool HasOwnIcon(AppRow row, string? packageFamily)
+    {
+        var app = row.Installed;
+        if (row.Catalog.IdentityConflict) return false;
+        if (app.InstallerType == "msix")
+            return !string.IsNullOrWhiteSpace(packageFamily) &&
+                string.Equals(app.PackageFamilyName, packageFamily, StringComparison.OrdinalIgnoreCase) &&
+                !app.ConflictingVersions && !app.HasConflictingKnownChannels && !app.IdentityEvidenceIncomplete;
+        return IsSetupRegistration(app);
+    }
+
+    internal static bool IsDesktopPreview(AppRow row) =>
+        row is { Status: AppStatus.Unmatched, IsStale: false, Catalog.IdentityConflict: false, OwnRelease: null,
+            Installed: { InstallerType: "exe", ProductCode: not null } }
+        && row.Installed.Name.EndsWith(" preview", StringComparison.Ordinal)
+        && IsSetupRegistration(row.Installed);
+
+    // Saved rows have no live self-update offer. A registry-only inventory
+    // may also have no ProductCode, so require the exact Setup key as evidence.
+    private static bool IsSetupRegistration(InstalledApp app)
     {
         const string key = Updates.OwnReleaseScanner.SetupKey;
-        var app = row.Installed;
-        return row is { Status: AppStatus.Unmatched, IsStale: false, Catalog.IdentityConflict: false, OwnRelease: null }
-            && app is { Scope: "machine", InstallerType: "exe", Publisher: "JRFworks", ConflictingVersions: false,
+        return app is { Publisher: "JRFworks", Scope: "machine", InstallerType: null or "exe", ConflictingVersions: false,
                 HasConflictingKnownChannels: false, IdentityEvidenceIncomplete: false, PackageFamilyName: null }
-            && string.Equals(app.ProductCode, key, StringComparison.OrdinalIgnoreCase)
+            && (app.ProductCode is null || string.Equals(app.ProductCode, key, StringComparison.OrdinalIgnoreCase))
             && Version.TryParse(app.InstalledVersion, out var version) && version is { Build: >= 0, Revision: -1 }
-            && app.Name == $"Upracadabra! {version} preview"
+            && (app.Name == $"Upracadabra! {version} preview" || app.Name == "Upracadabra!" ||
+                app.Name == $"Upracadabra! version {version}" || app.Name == $"Upracadabra! {version}")
             && app.IdentityEvidence.Count(w => w.Kind == "registry") == 1
             && app.IdentityEvidence.Any(w => w is { Kind: "registry", View: "64" }
                 && string.Equals(w.Key, key, StringComparison.OrdinalIgnoreCase) && w.Name == app.Name

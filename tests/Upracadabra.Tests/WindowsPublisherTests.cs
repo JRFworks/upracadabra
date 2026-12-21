@@ -113,8 +113,11 @@ public sealed class WindowsPublisherTests
         Assert.Null(RowPresentation.GetPageUri(row with { IsStale = true }, DateTimeOffset.UtcNow));
         Assert.Null(RowPresentation.GetPageUri(row with { Installed = app with { Scope = "user" } }, DateTimeOffset.UtcNow));
         var summary = RowDetailsFormatter.NextStep(row, DateTimeOffset.UtcNow);
-        Assert.Contains("WinGet", summary);
+        Assert.Contains("WinGet couldn’t verify an update for Python 3.12.7", summary);
+        Assert.Contains("python.org", summary);
         Assert.Contains("3.12.8", summary);
+        Assert.DoesNotContain("3.12.7150", summary);
+        Assert.Contains(summary, RowDetailsFormatter.Summary(row, DateTimeOffset.UtcNow));
         Assert.Contains("Windows installer (64-bit)", summary);
         Assert.DoesNotContain("publisher’s site", summary);
         Assert.False(AppUpdateEligibility.CanReview(row, DateTimeOffset.UtcNow));

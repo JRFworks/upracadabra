@@ -35,30 +35,55 @@ internal sealed partial class ModalContent : UserControl
         VerticalAlignment=VerticalAlignment.Center, Margin=new(0,16,18,0), Visibility=Visibility.Collapsed
     };
     private bool batch;
-    internal bool DismissOnBackdrop { get; private init; }
+    private readonly DockPanel footer = new();
+    internal bool DismissOnBackdrop { get; private set; }
     internal bool IsUpdatePanel { get; private set; }
     private string? separate;
     internal string Heading => title.Text;
     public double PreferredHeight { get; set; }=double.NaN;
     public double PreferredWidth { get; set; }=480;
-    internal ModalContent(string heading, string yes = "Yes", string no = "No", bool confirmation = true,bool showHeading = true, bool centerActions = false)
+    internal ModalContent(string heading, string yes = "Yes", string no = "No", bool confirmation = true,bool showHeading = true)
     {
         SetResourceReference(ForegroundProperty,"Ink"); FontSize=14;
         var layout=new Grid(); layout.RowDefinitions.Add(new(){Height=GridLength.Auto});layout.RowDefinitions.Add(new(){Height=new(1,GridUnitType.Star)});layout.RowDefinitions.Add(new(){Height=GridLength.Auto});Content=layout;
         title=new TextBlock{Text=heading,FontSize=22,FontWeight=FontWeights.SemiBold,TextWrapping=TextWrapping.Wrap,Margin=new(0,0,0,14)};
         AutomationProperties.SetName(this,heading);title.Visibility=showHeading?Visibility.Visible:Visibility.Collapsed;layout.Children.Add(title);
         scroll=new ScrollViewer{Content=Body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};Grid.SetRow(scroll,1);layout.Children.Add(scroll);
-        var footer=new DockPanel();
-        if(centerActions)footer.HorizontalAlignment=HorizontalAlignment.Center;
         Grid.SetRow(footer,2);layout.Children.Add(footer);
         var actions=Actions;DockPanel.SetDock(actions,Dock.Right);footer.Children.Add(actions);
         reminder.SetResourceReference(TextBlock.ForegroundProperty,"Muted");footer.Children.Add(reminder);
         CancelButton=new(){Content=no,Margin=new(0,0,10,0),MinWidth=78,IsDefault=true};ConfirmButton=new(){Content=yes,MinWidth=78,Visibility=confirmation?Visibility.Visible:Visibility.Collapsed};
         ConfirmButton.SetResourceReference(ForegroundProperty,"Gold");ConfirmButton.SetResourceReference(BorderBrushProperty,"Gold");
-        if(!confirmation)CancelButton.Margin=new(0);
+        if (!confirmation) SetCloseOnly(true);
         actions.Children.Add(CancelButton);actions.Children.Add(ConfirmButton);
         CancelButton.Click+=(_,_)=>DismissRequested?.Invoke(false);ConfirmButton.Click+=(_,_)=>DismissRequested?.Invoke(true);
     }
+    // A passive page has one safe exit. An approval, scan or other decision
+    // keeps its own secondary button and requires an explicit choice.
+    internal void SetCloseOnly(bool closeOnly)
+    {
+        if (closeOnly == DismissOnBackdrop) return;
+        DismissOnBackdrop = closeOnly;
+        footer.HorizontalAlignment = closeOnly ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
+        CancelButton.Margin = closeOnly ? new(0) : new(0, 0, 10, 0);
+        CancelButton.MinWidth = closeOnly ? 106 : 78;
+        if (closeOnly)
+        {
+            CancelButton.Content = "Close";
+            CancelButton.FontWeight = FontWeights.SemiBold;
+            CancelButton.SetResourceReference(BackgroundProperty, "Gold");
+            CancelButton.SetResourceReference(BorderBrushProperty, "Gold");
+            CancelButton.SetResourceReference(ForegroundProperty, "OnAccent");
+        }
+        else
+        {
+            CancelButton.ClearValue(FontWeightProperty);
+            CancelButton.ClearValue(BackgroundProperty);
+            CancelButton.ClearValue(BorderBrushProperty);
+            CancelButton.ClearValue(ForegroundProperty);
+        }
+    }
+
     internal void Add(string text,double size=14,bool muted=false,double top=0)
     {var block=new TextBlock{Text=text,FontSize=size,TextWrapping=TextWrapping.Wrap,Margin=new(0,top,0,6)};block.SetResourceReference(TextBlock.ForegroundProperty,muted?"Muted":"Ink");Body.Children.Add(block);}
     internal event Action? SourceAcceptanceRequested;
@@ -120,7 +145,8 @@ internal sealed partial class ModalContent : UserControl
         AutomationProperties.SetName(this,Heading);
         ConfirmButton.Content=!batch?"Update":count==1?"Update 1 app":$"Update {count} apps";
         ConfirmButton.Visibility=compactBlocked?Visibility.Visible:Visibility.Collapsed;
-        CancelButton.Content=count==0&&sources.Length==0?"Close":"Cancel";
+        SetCloseOnly(count == 0 && sources.Length == 0);
+        if (!DismissOnBackdrop) CancelButton.Content = "Cancel";
         ConfirmButton.SetResourceReference(BackgroundProperty,"Gold");
         ConfirmButton.SetResourceReference(ForegroundProperty,"OnAccent");
         ConfirmButton.FontWeight=FontWeights.SemiBold;
@@ -366,5 +392,5 @@ internal sealed partial class ModalContent : UserControl
         return text;
     }
     internal static ModalContent Error(string message,string? detail=null)
-    {var content=new ModalContent("Couldn’t complete this action",no:"Close",confirmation:false);content.Add(message);if(detail is not null)content.Body.Children.Add(new Expander{Header="Error details",Content=new TextBlock{Text=detail,TextWrapping=TextWrapping.Wrap,FontSize=12}});return content;}
+    {var content=new ModalContent("Couldn’t complete this action",confirmation:false);content.Add(message);if(detail is not null)content.Body.Children.Add(new Expander{Header="Error details",Content=new TextBlock{Text=detail,TextWrapping=TextWrapping.Wrap,FontSize=12}});return content;}
 }

@@ -46,7 +46,22 @@ public sealed class ScanPreferences
                 using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                     JsonSerializer.Serialize(stream, new Saved(options.CheckStore, options.AtStartup, options.Animations,
                         DesktopTermsDeferred: !options.CheckStore));
-                File.Move(temp, file, overwrite: true);
+                // Windows can briefly deny an atomic replacement while another
+                // reader still has the previous settings open. Retry just the
+                // rename, never the choice or the Store consent operation.
+                for (var attempt = 0; ; attempt++)
+                {
+                    try
+                    {
+                        File.Move(temp, file, overwrite: true);
+                        break;
+                    }
+                    catch (Exception error) when (attempt < 2 && File.Exists(file) &&
+                        error is UnauthorizedAccessException or IOException { HResult: unchecked((int)0x80070020) or unchecked((int)0x80070021) })
+                    {
+                        Thread.Sleep(10 * (attempt + 1));
+                    }
+                }
             }
             finally { File.Delete(temp); }
         }

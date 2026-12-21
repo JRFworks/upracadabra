@@ -54,6 +54,33 @@ public class OwnReleaseScanTests : ISelfUpdateBackend, IInventoryReader, ICatalo
     }
 
     [Fact]
+    public void IconFollowsSetupAndPackageIdentityWithoutGrantingUpdatePermission()
+    {
+        var registration = Installed();
+        var row = new AppRow(registration, new(MatchConfidence.None, CheckOutcome.Unmatched, null,
+            VersionRelation.Unknown, DateTimeOffset.UtcNow, "fixture"), AppStatus.Unmatched, false);
+        Assert.True(RowPresentation.HasOwnIcon(row, null));
+        Assert.True(RowPresentation.HasOwnIcon(row with { Installed = Installed(false), IsStale = true }, null));
+        var registryOnly = registration with { ProductCode = null, InstallerType = null };
+        Assert.True(RowPresentation.HasOwnIcon(row with { Installed = registryOnly, IsStale = true }, null));
+        Assert.False(RowPresentation.IsDesktopPreview(row with { Installed = registryOnly }));
+        Assert.False(RowPresentation.CanReviewOwnUpdate(row, DateTimeOffset.UtcNow));
+        Assert.False(RowPresentation.HasOwnIcon(row with { Catalog = row.Catalog with { IdentityConflict = true } }, null));
+        foreach (var invalid in new[] { registration with { IdentityEvidence = [] }, registration with { Publisher = "Another" },
+            registryOnly with { IdentityEvidence = [registration.IdentityEvidence.Single() with { Key = "Unrelated" }] },
+            registration with { ProductCode = "Other" }, registration with { ConflictingVersions = true },
+            registration with { IdentityEvidenceIncomplete = true } })
+            Assert.False(RowPresentation.HasOwnIcon(row with { Installed = invalid }, null));
+
+        const string family = "Sample.App_123456789abcd";
+        var package = row with { Installed = registration with { PackageFamilyName = family, InstallerType = "msix",
+            ProductCode = null, IdentityEvidence = [], Scope = "user" } };
+        Assert.True(RowPresentation.HasOwnIcon(package, family));
+        Assert.False(RowPresentation.HasOwnIcon(package, null));
+        Assert.False(RowPresentation.HasOwnIcon(package, "Sample.Other_123456789abcd"));
+    }
+
+    [Fact]
     public async Task ManualScanFindsOneCurrentInstallationAndRequiresItsExactLiveOffer()
     {
         var (model, controller) = Compose(startup: false);
@@ -74,6 +101,7 @@ public class OwnReleaseScanTests : ISelfUpdateBackend, IInventoryReader, ICatalo
         Assert.Equal(1, checks);
         Assert.Equal(1, model.UpdateCount);
         Assert.Equal(0, model.UnresolvedCount);
+        Assert.True(RowPresentation.HasOwnIcon(row, null));
         Assert.Equal("1.2.4", RowPresentation.AvailableVersion(row));
         Assert.True(RowPresentation.HasVisibleAvailableVersion(row));
         Assert.True(model.CanReviewOwnUpdate(row));

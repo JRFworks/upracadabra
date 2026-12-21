@@ -100,22 +100,23 @@ public partial class MainWindow
             CompleteModal(false);await WaitSurface(()=>ModalActive&&currentModal!.Acceptances.Count==0&&currentModal.CancelButton.Content.ToString()=="Close");
             CompleteModal(false);await termsQueue.WaitAsync(TimeSpan.FromSeconds(5));
             Check(packageTerms.Applies==0,"Declining actual package terms starts no inert Apply");
-            var aboutNotices=ShowAboutAsync();await WaitSurface(()=>currentModal?.Heading=="About");await Idle();
-            Check(hostedAbout!.CopyrightNotice.Text=="© 2026 JRFworks","About retains project copyright");
+            var aboutNotices=ShowAboutAsync();await WaitSurface(()=>currentModal?.Heading=="About Upracadabra!");await Idle();
+            Check(new System.Windows.Documents.TextRange(hostedAbout!.CopyrightNotice.ContentStart,
+                hostedAbout.CopyrightNotice.ContentEnd).Text=="© 2026 JRF Works, LLC","About retains project copyright");
             hostedAbout.LicenseLink.RaiseEvent(new RoutedEventArgs(System.Windows.Documents.Hyperlink.ClickEvent));
             await WaitSurface(()=>currentModal?.Heading=="License");await Idle();
             var projectLicense=currentModal!.Body.Children.OfType<TextBox>().Single();
             Check(projectLicense.IsReadOnly&&projectLicense.Text==Upracadabra.Core.BundledLegalDocuments.License,
                 "About License opens the complete authoritative MIT license offline");
             Check(currentModal.CancelButton.IsKeyboardFocused&&!ParentSurface.IsEnabled,"License keeps safe Close focus and the dimmed parent");
-            CompleteModal(false);await WaitSurface(()=>currentModal?.Heading=="About");
+            CompleteModal(false);await WaitSurface(()=>currentModal?.Heading=="About Upracadabra!");
             hostedAbout!.ThirdPartyLink.RaiseEvent(new RoutedEventArgs(System.Windows.Documents.Hyperlink.ClickEvent));
             await WaitSurface(()=>currentModal?.Heading=="Third-party notices");await Idle();
             var bundled=currentModal!.Body.Children.OfType<TextBox>().Single();
             Check(bundled.IsReadOnly&&bundled.Text==BundledThirdPartyNotices.Text&&bundled.Text.Contains("YamlDotNet-18.1.0")&&bundled.Text.Contains("WinGet-1.29.380-NOTICE"),
                 "About opens complete bundled third-party texts offline in a read-only shared modal");
             Check(currentModal.CancelButton.IsKeyboardFocused&&!ParentSurface.IsEnabled,"Bundled notices keep safe Close focus and dim the same parent");
-            CompleteModal(false);await WaitSurface(()=>currentModal?.Heading=="About");CompleteModal(false);await aboutNotices;
+            CompleteModal(false);await WaitSurface(()=>currentModal?.Heading=="About Upracadabra!");CompleteModal(false);await aboutNotices;
             Check(!ModalActive&&ParentSurface.IsEnabled,"Closing bundled notices returns to About, then restores the parent without a browser");
             // All compatibility scenarios use the exact production presenter and
             // neutral metadata. These checks never configure a production backend.

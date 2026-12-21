@@ -87,6 +87,12 @@ public class BatchReviewRowTests
         Assert.False(modal.ConfirmButton.IsEnabled);
         Assert.Equal(Visibility.Collapsed, modal.ConfirmButton.Visibility);
         Assert.Equal("Close", modal.CancelButton.Content);
+        Assert.True(modal.DismissOnBackdrop);
+        modal.SetReviews(prepared.Items, prepared.Fingerprint);
+        Assert.False(modal.DismissOnBackdrop);
+        Assert.Equal("Cancel", modal.CancelButton.Content);
+        Assert.True(modal.ConfirmButton.IsEnabled);
+        modal.SetReviews([failed], "changed");
         Assert.Empty(modal.Body.Children.OfType<UpdateAppCard>());
     });
 

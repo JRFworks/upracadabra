@@ -23,15 +23,22 @@ public partial class MainWindow
   {
    viewModel.SetSnapshot(new(MockupRows(),[],DateTimeOffset.UtcNow,DateTimeOffset.UtcNow,true));await Idle();
    Require(!((App)Application.Current).HasExclusiveInstance,"Fixture cannot authorize production own updates");
+   await VerifyInformationPagesAsync(directory, Require);
    await ShowFixtureReleaseAsync();await Idle();
    var row = viewModel.OwnUpdateRow!;
    Require(viewModel.UpdateCount == 1 && viewModel.AutomaticUpdateCount == 0, "One self-update, excluded from batches");
    Require(ownUpdates.Offer is not null && handoffFixture!.Downloads == 0, "Discovery alone never downloads");
    SaveWindowScreenshot(this, Path.Combine(directory, "own-update-row.png"));
+   Require(HasRenderedIcon(ApplicationsGrid, row), "Bundled icon renders in the self-update row");
    var cancelledReview = RunOwnInstallAsync(row);
    await Idle();
    Require(currentModal?.IsUpdatePanel == true && handoffFixture!.Downloads == 0, "Explicit review before download");
    SaveWindowScreenshot(this, Path.Combine(directory, "own-update-review.png"));
+   Require(HasRenderedIcon(ModalCard, row), "Same icon renders in update review");
+   ModalLayer.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice,
+       0, System.Windows.Input.MouseButton.Left) { RoutedEvent = MouseLeftButtonDownEvent });
+   await Idle();
+   Require(ModalActive && !cancelledReview.IsCompleted && handoffFixture!.Downloads == 0, "Backdrop leaves approval pending");
    CompleteModal(false);
    await cancelledReview;
    Require(handoffFixture!.Downloads == 0, "Cancel before approval downloads nothing");

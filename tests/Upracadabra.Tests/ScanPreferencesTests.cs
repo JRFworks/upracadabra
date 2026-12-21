@@ -34,6 +34,37 @@ public sealed class ScanPreferencesTests : IInventoryReader, ICatalogResolver
     }
 
     [Fact]
+    public void BriefReaderDoesNotLoseTheNextToggleAndLongLocksKeepTheLastSavedChoice() => WithSettings((vm, folder) =>
+    {
+        var panel = ModalContent.Settings(vm, allowsMotion: true);
+        var switches = panel.Body.Children.OfType<CheckBox>().ToArray();
+        var alert = Assert.Single(panel.Body.Children.OfType<TextBlock>());
+        switches[0].IsChecked = false;
+        var file = Path.Combine(folder.FullName, "scan-settings.json");
+        using (var held = File.Open(file, FileMode.Open, FileAccess.Read, FileShare.Read))
+        using (var ready = new ManualResetEventSlim())
+        {
+            var reader = new Thread(() => { ready.Set(); Thread.Sleep(10); held.Dispose(); });
+            reader.Start();
+            ready.Wait();
+            try { switches[1].IsChecked = false; }
+            finally { reader.Join(); }
+        }
+        var expected = new ScanOptions(AtStartup: false, CheckStore: false);
+        Assert.Equal(expected, new ScanPreferences(folder.FullName).Current);
+        Assert.Equal(expected, vm.Options);
+        Assert.Equal(Visibility.Collapsed, alert.Visibility);
+
+        using (File.Open(file, FileMode.Open, FileAccess.Read, FileShare.Read))
+            switches[2].IsChecked = false;
+        Assert.True(switches[2].IsChecked);
+        Assert.Equal(Visibility.Visible, alert.Visibility);
+        Assert.Equal(expected, vm.Options);
+        Assert.Equal(expected, new ScanPreferences(folder.FullName).Current);
+        Assert.Empty(folder.GetFiles("*.tmp"));
+    });
+
+    [Fact]
     public void StartupStoreAndMotionAreSavedBeforeDismissal() => WithSettings((vm, folder) =>
     {
         var panel = ModalContent.Settings(vm, allowsMotion: true);
@@ -44,7 +75,7 @@ public sealed class ScanPreferencesTests : IInventoryReader, ICatalogResolver
         Assert.Equal("Close", panel.CancelButton.Content);
         Assert.Equal(Visibility.Collapsed, panel.ConfirmButton.Visibility);
         Assert.True(panel.DismissOnBackdrop);
-        Assert.False(ModalContent.Error("test").DismissOnBackdrop);
+        Assert.True(ModalContent.Error("test").DismissOnBackdrop);
         panel.Measure(new Size(410, 600));
         panel.Arrange(new Rect(0, 0, 410, panel.DesiredSize.Height));
         var center = panel.CancelButton.TranslatePoint(new Point(panel.CancelButton.ActualWidth / 2, 0), panel);
