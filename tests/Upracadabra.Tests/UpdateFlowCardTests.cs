@@ -283,6 +283,32 @@ public class UpdateFlowCardTests
             new(false,"","Cancelled"){CompletionEvidence=UpdateCompletionEvidence.NoMutation}));
     });
 
+    [Theory]
+    [InlineData("PythonInUse", "In use", "Close apps using Python 3.15")]
+    [InlineData("PythonChanged", "Check needed", "Check now")]
+    [InlineData("PythonAdministrator", "Couldn’t start", "Open Upracadabra normally")]
+    [InlineData("NotStarted", "Couldn’t start", "No installer started")]
+    [InlineData("PendingRegistration", "Check needed", "Check now")]
+    public async Task PythonSetupShowsWhySetupDidNotStartOrCouldNotBeVerified(string status, string label, string guidance)
+    {
+        var row = await PythonMaintenanceTests.VerifiedRow();
+        var pending = status == "PendingRegistration";
+        var result = new AppUpdateResult(false, "diagnostic text", status, InstallerCode: pending ? 0u : null)
+        {
+            CompletionEvidence = pending ? UpdateCompletionEvidence.NativeOperationCompleted : UpdateCompletionEvidence.NoMutation
+        };
+        var item = new BatchItemOutcome(row, BatchItemOutcome.Classify(result), result.Message, result) { ConfirmedRow = row };
+        Sta(() =>
+        {
+            var modal = ModalContent.Results(new([item], 1, false), null);
+            var card = Assert.Single(modal.Body.Children.OfType<UpdateAppCard>());
+            Assert.Equal(label, card.Outcome.Text);
+            Assert.Contains(guidance, card.Advice.Text);
+            Assert.DoesNotContain("App Installer", card.Advice.Text);
+            Assert.DoesNotContain(result.Message, card.Advice.Text);
+        });
+    }
+
     private static void Sta(Action test)
     {
         Exception? failure = null;

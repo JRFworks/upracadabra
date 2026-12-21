@@ -33,6 +33,31 @@ public sealed class FinalRefreshFeedbackTests
     }
 
     [Theory]
+    [InlineData("PythonInUse", false)]
+    [InlineData("PythonChanged", true)]
+    [InlineData("PendingRegistration", true)]
+    public async Task OnlyRetireThePythonOfferAfterAChangeOrAnUnconfirmedReplacement(string status, bool retire)
+    {
+        var row = await PythonMaintenanceTests.VerifiedRow();
+        var other = BatchElevationTests.Review("Fixture.Independent").Row;
+        var now = DateTimeOffset.UtcNow;
+        var vm = new MainWindowViewModel(new RefreshCoordinator(new Inventory(_ => throw new InvalidOperationException()), new Resolver(row.Catalog)))
+            { AllApps = true };
+        vm.SetSnapshot(new([row, other], [], now, now, true));
+        var pending = status == "PendingRegistration";
+        var result = new AppUpdateResult(false, "fixture", status, InstallerCode: pending ? 0u : null)
+            { CompletionEvidence = pending ? UpdateCompletionEvidence.NativeOperationCompleted : UpdateCompletionEvidence.NoMutation };
+        var item = new BatchItemOutcome(row, BatchItemOutcome.Classify(result), result.Message, result) { ConfirmedRow = row };
+        await vm.RefreshAfterCompletedUpdatesAsync(new([item], 1, false));
+        var seen = Assert.Single(vm.VisibleApps, x => x.Installed == row.Installed);
+        Assert.Equal(retire, seen.IsStale);
+        Assert.Equal(!retire, RowPresentation.CanReviewHere(seen, now));
+        Assert.False(Assert.Single(vm.VisibleApps, x => x.Installed == other.Installed).IsStale);
+        Assert.Equal(other.Installed, Assert.Single(vm.AutomaticUpdateQueue).Installed);
+        vm.StopDependencyChecks();
+    }
+
+    [Theory]
     [InlineData(AppUpdatePreparationStage.InstalledIdentity)]
     [InlineData(AppUpdatePreparationStage.LocalInstallation)]
     public async Task ChangedInstallationRetiresOnlyTheOldOfferUntilANewScan(AppUpdatePreparationStage stage)

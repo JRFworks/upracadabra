@@ -23,6 +23,20 @@ public static class PythonSetupPolicy
     public const string Package = "Python.Python.3.15";
     public const string Publisher = "Python Software Foundation";
 
+    public const string InUse = "PythonInUse";
+    public const string Changed = "PythonChanged";
+    public const string Administrator = "PythonAdministrator";
+    public const string PendingMessage = "Python Setup finished. Select Check now to verify the new version.";
+
+    // UI and diagnostics use the same controlled messages, never installer output.
+    public static string StopReason(string status) => status switch
+    {
+        InUse => "Close apps using Python 3.15, then try again.",
+        Changed => "The Python update changed. Select Check now.",
+        Administrator => "Open Upracadabra normally to update Python.",
+        _ => "Couldn’t verify Python Setup. No installer started."
+    };
+
     public static bool Stable(string? version) => Version.TryParse(version, out var parsed)
         && parsed is { Major: 3, Minor: 15, Build: >= 0 and <= 65, Revision: -1 } && parsed.ToString() == version;
 

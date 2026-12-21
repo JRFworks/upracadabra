@@ -28,12 +28,12 @@ internal sealed class PythonSetupInstaller(string storage, IPythonSetupSource so
             PythonSetupBackend.RequireReview(review);
             using var identity = WindowsIdentity.GetCurrent();
             if (new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
-                return NoStart("Open Upracadabra normally to update Python.");
+                return NoStart(PythonSetupPolicy.Administrator);
             var row = review.Row;
             var target = row.Catalog.PythonSetup!;
             var installed = WindowsPublisherReleases.PythonVersion(row.Installed.Name, row.Installed.InstalledVersion)!;
             if (!Ready(PythonInstallationReader.Read(target.Original, installed), target))
-                return NoStart("Close apps using Python 3.15, then try again.");
+                return NoStart(PythonSetupPolicy.InUse);
             using var stage = new PythonSetupStage(storage, target.Version);
             using (var download = CancellationTokenSource.CreateLinkedTokenSource(ct))
             {
@@ -50,12 +50,12 @@ internal sealed class PythonSetupInstaller(string storage, IPythonSetupSource so
                     row.Installed.InstalledVersion, check.Token);
                 if (latest.State != ObservationState.Fresh || latest.Version != target.Version || latest.Relation != VersionRelation.Greater
                     || await source.CheckAsync(row.Installed, target.Version, check.Token).WaitAsync(check.Token) != target)
-                    return NoStart("The Python update changed. Select Check now.");
+                    return NoStart(PythonSetupPolicy.Changed);
             }
             stage.Verify(target);
             PythonSetupBackend.RequireReview(review);
             if (!Ready(PythonInstallationReader.Read(target.Original, installed), target))
-                return NoStart("Close apps using Python 3.15, then try again.");
+                return NoStart(PythonSetupPolicy.InUse);
             ct.ThrowIfCancellationRequested();
 
             // As-invoker, with no Upracadabra elevation. The signed bootstrapper
@@ -72,11 +72,11 @@ internal sealed class PythonSetupInstaller(string storage, IPythonSetupSource so
         }
         catch (OperationCanceledException) when (!started && ct.IsCancellationRequested)
         {
-            return NoStart("Python update canceled.") with { Status = "Cancelled" };
+            return new(false, "Python update canceled.", "Cancelled") { CompletionEvidence = UpdateCompletionEvidence.NoMutation };
         }
         catch (Exception error)
         {
-            if (!started) return NoStart("Couldn’t verify Python Setup. No installer started.") with { HResult = error.HResult };
+            if (!started) return NoStart("NotStarted") with { HResult = error.HResult };
             return new(false, "Couldn’t confirm the Python update. Check Python Setup before trying again.",
                 "Unverified", error.HResult, code)
             {
@@ -86,7 +86,7 @@ internal sealed class PythonSetupInstaller(string storage, IPythonSetupSource so
         }
     }
 
-    private static AppUpdateResult NoStart(string reason) => new(false, reason, "NotStarted")
+    private static AppUpdateResult NoStart(string status) => new(false, PythonSetupPolicy.StopReason(status), status)
         { CompletionEvidence = UpdateCompletionEvidence.NoMutation };
 
     private static bool Ready(PythonInstallation current, PythonSetupProof target)
@@ -142,7 +142,7 @@ internal sealed class PythonSetupInstaller(string storage, IPythonSetupSource so
             catch (OperationCanceledException) when (timeout.IsCancellationRequested) { break; }
             catch (Exception) { /* Files and registry keys can become visible at different times. */ }
         }
-        return new(false, "Python Setup finished. Select Check now to verify the new installation.",
+        return new(false, PythonSetupPolicy.PendingMessage,
             "PendingRegistration", InstallerCode: exit) { CompletionEvidence = ended };
     }
 }

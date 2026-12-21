@@ -754,18 +754,24 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
 
     private void RetireUnconfirmedOffers(BatchUpdateResult result)
     {
-        // Preparation found that Windows could no longer prove the old copy.
+        // The original copy is no longer confirmed. An in-use interpreter
+        // can be retried after closing it, without rejecting the offer.
         // Keep the registration, never claim an install, and invalidate only the
         // specific observation that was checked. A new scan restores eligibility.
         if (snapshot is not { } current || ShowingSavedList || IsRefreshing) return;
         AppRow[]? changed = null;
-        foreach (var blocked in result.Items.Where(RegistrationRejected))
+        static bool PythonChanged(BatchItemOutcome item) =>
+            item.Row.Catalog.PythonSetup is not null && item is
+                { Disposition: BatchItemDisposition.PendingRegistration } or
+                { NativeResult: { Status: PythonSetupPolicy.Changed, CompletionEvidence: UpdateCompletionEvidence.NoMutation } };
+        foreach (var blocked in result.Items.Where(item => RegistrationRejected(item) || PythonChanged(item)))
         {
             var original = blocked.Row;
             var matches = current.Rows.Select((row,index) => (row,index))
                 .Where(entry => RowKey(entry.row) == RowKey(original)).Take(2).ToArray();
             if (matches is not [(var row,var index)] || row.IsStale || row.Installed != original.Installed
-                || row.Catalog.CheckedAt != original.Catalog.CheckedAt || row.Catalog.Latest != original.Catalog.Latest) continue;
+                || row.Catalog.CheckedAt != original.Catalog.CheckedAt || row.Catalog.Latest != original.Catalog.Latest
+                || row.Catalog.PythonSetup != original.Catalog.PythonSetup) continue;
             changed ??= current.Rows.ToArray();
             changed[index] = row with { IsStale = true, Status = AppStatus.NotChecked };
         }

@@ -64,6 +64,8 @@ public sealed class PythonMaintenanceTests
         }
     }
 
+    internal static Task<AppRow> VerifiedRow() => Scan(Proof);
+
     private static async Task<AppRow> Scan(PythonSetupProof? proof, bool available = true)
     {
         var app = Registration();
@@ -469,6 +471,7 @@ public sealed class PythonMaintenanceTests
     [Fact]
     public void RestartManagerRecognizesFilesInUseAndDoesNotCloseAnything()
     {
+        Assert.Throws<InvalidOperationException>(() => PythonUseCheck.Idle([]));
         var running = Environment.ProcessPath!;
         Assert.False(PythonUseCheck.Idle([running]));
         Assert.True(File.Exists(running));

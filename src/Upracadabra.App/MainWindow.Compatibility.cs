@@ -75,7 +75,7 @@ public partial class MainWindow
         else if (result.Items.Count == 1)
         {
             var item = result.Items[0];
-            var summary = ConfirmedLater(item) ? "Installed version confirmed." : item.Disposition switch
+            var summary = ConfirmedLater(item) ? "Installed version confirmed." : ModalContent.PythonSetupGuidance(item) ?? item.Disposition switch
             {
                 BatchItemDisposition.Updated when item.NativeResult?.RestartReported == true => "Updated. Restart Windows to finish.",
                 BatchItemDisposition.Updated => NeedsChecking(item) ? "Update finished. Check the installed version." : "Update complete!",

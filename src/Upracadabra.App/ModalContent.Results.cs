@@ -92,12 +92,32 @@ internal sealed partial class ModalContent
 
     private sealed record OutcomeDisplay(string Status, string Message, string Color="Concern", bool Updated=false, bool Cancelled=false);
 
+    private static OutcomeDisplay? PythonSetupNotice(BatchItemOutcome item)
+    {
+        if (item.Row.Catalog.PythonSetup is null || item.NativeResult is not { VerifiedUpdated: false } result)
+            return null;
+        if (item.Disposition == BatchItemDisposition.PendingRegistration)
+            return new("Check needed", PythonSetupPolicy.PendingMessage, "Gold");
+        if (item.Disposition != BatchItemDisposition.Failed || result.CompletionEvidence != UpdateCompletionEvidence.NoMutation)
+            return null;
+        string advice = PythonSetupPolicy.StopReason(result.Status);
+        return result.Status switch
+        {
+            PythonSetupPolicy.InUse => new("In use", advice, "Gold"),
+            PythonSetupPolicy.Changed => new("Check needed", advice, "Gold"),
+            PythonSetupPolicy.Administrator or "NotStarted" => new("Couldn’t start", advice),
+            _ => null
+        };
+    }
+
+    internal static string? PythonSetupGuidance(BatchItemOutcome item) => PythonSetupNotice(item)?.Message;
+
     private static OutcomeDisplay Describe(BatchItemOutcome item, bool pending)
     {
         var native = item.NativeResult;
         var row = item.ConfirmedRow ?? item.Row;
         var version = native?.Installation?.InstalledVersion ?? SelectedExecutionTarget.For(row)?.Version;
-        var display = item.Disposition switch
+        var display = PythonSetupNotice(item) ?? item.Disposition switch
         {
             BatchItemDisposition.Updated when pending || native?.ReconciliationRequired == true =>
                 new OutcomeDisplay("Check needed", "The update finished. Check the installed version before retrying."),
