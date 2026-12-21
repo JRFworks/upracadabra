@@ -19,6 +19,8 @@ Selecting an app name opens its details inside Upracadabra. **Copy details** put
 
 For supported Office and Python installations, Upracadabra reads public release lists. It compares versions and channels locally. Neither lookup sends your product codes or installed versions.
 
+For eligible Python 3.15 updates, Upracadabra reads a public WinGet installer manifest from GitHub and verifies the existing installation locally. After you confirm the update, it downloads the matching installer from python.org. Those requests identify the target version. Upracadabra checks the file’s checksum and publisher signature before starting Python Setup. Windows checks whether the runtime is in use. Upracadabra never closes your Python processes.
+
 For supported Visual C++ runtimes, Upracadabra may read up to 512 KB of a Microsoft installer in memory to check the version. That check doesn’t save or run the installer.
 
 Each scan checks WinGet and supported publishers. Turn off **Scan when Upracadabra opens** in **Settings** to open the saved list without scanning. **Check now** starts a scan, including the standalone app’s release check.

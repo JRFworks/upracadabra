@@ -7,7 +7,7 @@ public static class AppUpdateEligibility
 {
     public static bool CanBatch(AppRow row, DateTimeOffset now)
     {
-        if (row.FollowUp != PreviousUpdate.None || !CanReview(row, now)) return false;
+        if (row.Catalog.PythonSetup is not null || row.FollowUp != PreviousUpdate.None || !CanReview(row, now)) return false;
         if (row.Catalog.VendorTarget is not null) return !UpdateDistribution.IsStore;
         var assessed = row.Catalog.InstalledCopy?.UpdateAssessment;
         if (assessed is null || assessed.Access is InstallerAccess.Unconfirmed or InstallerAccess.SignIn) return false;
@@ -47,6 +47,9 @@ public static class AppUpdateEligibility
     public static bool HasReviewEvidence(AppRow row, DateTimeOffset now)
     {
         if (Upracadabra.Core.Store.StorePreferencePolicy.GetOpinion(row, now) is Upracadabra.Core.Store.StoreCheckOutcome.Current or Upracadabra.Core.Store.StoreCheckOutcome.UpdateAvailable) return false;
+        if (row.Catalog.PythonSetup is not null)
+            return row is { IsStale: false, Status: AppStatus.UpdateAvailable, OwnRelease: null }
+                && PythonSetupPolicy.Binds(row.Installed, row.Catalog, now);
         if (row.Catalog.VendorTarget is { } vendor) return !row.IsStale && !row.Catalog.IdentityConflict && vendor.Binds(row.Installed, now);
         if (FirefoxPrivacyPolicy.BlocksNative(row) || row.Catalog.Servicing is not null) return false;
         var app = row.Installed;

@@ -89,7 +89,7 @@ public partial class App : Application
         var store = new Upracadabra.Platform.Windows.Store.StoreUpdateProvider(new Upracadabra.Platform.Windows.Store.WindowsStoreCliRunner(maxConcurrent: 3),
             new Upracadabra.Platform.Windows.Store.WindowsStoreIdentityReader(new Upracadabra.Platform.Windows.Store.WindowsStoreRegistrationSource()));
         var desktop = new Upracadabra.Platform.Windows.Store.DesktopStoreChecks(data);
-        var coordinator = new RefreshCoordinator(reader, new Upracadabra.Core.Store.StoreSupplementingResolver(DefaultMetadataProviders.CreateResolver(catalog, global::Upracadabra.Platform.Windows.OfficeReleaseChannel.ForProduct), store),
+        var coordinator = new RefreshCoordinator(reader, new Upracadabra.Core.Store.StoreSupplementingResolver(DefaultMetadataProviders.CreateResolver(catalog, global::Upracadabra.Platform.Windows.OfficeReleaseChannel.ForProduct, new PythonSetupSource(catalog)), store),
             refreshCatalog: catalog.RefreshAsync, desktopStore: desktop, preferences: new ScanPreferences(data),
             groupInventory: new WindowsInventoryGroups().Find);
         return new(coordinator, new SnapshotCache(data), dependency: productionDependency,
@@ -110,7 +110,10 @@ public partial class App : Application
         if(enableRecovery)productionDependency=dependency;
         var flow=new DependencyUpdateFlow(NativeReadLifetime.Shared,()=>global::Upracadabra.Platform.Windows.AppUpdates.Elevation.OwnedWorkerLifetime.Shared.DrainAsync(TimeSpan.FromSeconds(30)),new WindowsDependencyWorker().RunAsync,os.ReadAsync,os.UserSid);
         var recovery=enableRecovery?new DependencyFirstRecovery(dependency,CreateAttemptRecovery(journal)):null;
+        var python = new PythonSetupSource();
         return new AppUpdateBackendRouter([
+            new(PythonSetupPolicy.Adapter, PythonSetupPolicy.Source, new PythonSetupBackend(python,
+                new PythonSetupInstaller(Path.Combine(LocalDataDirectory(), "python-setup"), python), new UpdateAttemptCoordinator(journal))),
 #if STORE_PACKAGE
             new("winget",ManifestResolver.PublicSourceId,new WinGetAppUpdateBackend(diagnostic:diagnostic,attempts:new UpdateAttemptCoordinator(journal,recovery),dependencyFlow:flow))]);
 #else

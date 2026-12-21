@@ -14,13 +14,15 @@ Select **Check now**. The **Updates** tab lists available updates. Use **All app
 
 | Action | What happens |
 | --- | --- |
-| **Update** | Review the version change and any apps you need to close. Confirm to start the WinGet update. |
+| **Update** | Review the version change and any apps you need to close. Confirm to start the update from the source shown. |
 | **Update in Store** | Microsoft Store opens so you can finish the update there. If the Store confirms an update without giving its version, the **Available** column says **Not listed**. |
 | **Update guide** or **Release page** | Follow the publisher’s instructions for that app. |
 
 The batch button counts only updates that can run together. Store and publisher actions stay separate. If WinGet matches the installation but still needs to verify the installer, you can review the update individually.
 
-Two versions of an app can have different buttons. For example, WinGet may match one Python installation while only Python’s own release list has a result for another. Select the app name to see which Windows installer to choose on the release page.
+WinGet handles Python updates when it recognizes the installation. For a traditional 64-bit Python 3.15 installation shared by all users, Upracadabra can also offer **Update** when WinGet has missed the installed version. Upracadabra checks the existing files, Python’s release list and WinGet’s installer details. Choose this update individually and close apps using Python 3.15. The signed Python installer may ask for Windows approval more than once.
+
+If the installation or the matching update can’t be verified, choose **Release page** to review the publisher’s options. Upracadabra keeps different Python versions separate.
 
 Another updater may change an app after you scan. If Windows can no longer confirm the installation during review, Upracadabra skips it and marks the previous version **Last seen** in app details. Select **Check now** to see what is currently installed. This starts a scan without installing anything.
 

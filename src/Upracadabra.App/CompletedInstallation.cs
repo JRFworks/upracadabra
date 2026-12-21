@@ -38,6 +38,8 @@ internal static class CompletedInstallation
     // successor registration or competing update needs independent reconciliation.
     public static AppRow? Project(BatchItemOutcome item, AppRow current)
     {
+        if (item.Row.Catalog.PythonSetup is not null)
+            return PythonSetupPolicy.Project(item, current, DateTimeOffset.UtcNow);
         var review = item.ConfirmedRow ?? item.Row;
         var original = item.Row.Installed;
         var target = review.Catalog.Latest;

@@ -107,6 +107,8 @@ internal partial class UpdateProgressContent : UserControl
         Stop.IsEnabled = canStop && !cancelRequested;
         if (!showingHint) Guide(cancelRequested ? "Wait for the current step to finish."
             : progress.Phase == AppUpdatePhase.ApprovalRequested ? "Review the Windows prompt. Choose No to decline."
+            : row.Catalog.PythonSetup is not null && progress.Phase == AppUpdatePhase.Installing
+                ? "Follow Python Setup. Windows may ask for approval more than once."
             : progress.Phase == AppUpdatePhase.Installing || progress is { Phase: AppUpdatePhase.Downloading, Percent: 100 }
                 ? "Windows may ask for permission." : "You can hide this window and keep working.");
         var percent = VisiblePercent(progress);

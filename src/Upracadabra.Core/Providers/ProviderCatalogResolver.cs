@@ -6,6 +6,7 @@ namespace Upracadabra.Core.Providers;
 public sealed class ProviderCatalogResolver : IProgressCatalogResolver
 {
     private readonly CatalogResolver nativeResolver;
+    private readonly AppUpdates.IPythonSetupSource? python;
     private readonly IReadOnlyDictionary<string, IReleaseMetadataProvider> registered;
     private readonly MetadataMapping[] reviewed;
     private readonly TimeProvider clock;
@@ -13,8 +14,10 @@ public sealed class ProviderCatalogResolver : IProgressCatalogResolver
     private readonly ProviderObservationWork nativeWork = new(["identity", "native"]);
     private readonly TimeSpan budget;
     public ProviderCatalogResolver(IReadOnlyCatalog catalog, IEnumerable<IReleaseMetadataProvider> providers,
-        IEnumerable<MetadataMapping> mappings, TimeProvider? timeProvider = null, TimeSpan? metadataBudget = null)
+        IEnumerable<MetadataMapping> mappings, TimeProvider? timeProvider = null, TimeSpan? metadataBudget = null,
+        AppUpdates.IPythonSetupSource? python = null)
     {
+        this.python = python;
         nativeResolver = new(catalog);
         registered = providers.ToDictionary(provider => provider.ProviderId, StringComparer.Ordinal);
         reviewed = mappings.Take(17).ToArray();
@@ -49,7 +52,23 @@ public sealed class ProviderCatalogResolver : IProgressCatalogResolver
         // Independent work is already running before COM identity or native release work starts.
         await Task.WhenAll(independentTasks.Append(CheckNativeAsync()));
         token.ThrowIfCancellationRequested();
-        lock (gate) return Compose(app, currentNative, observations.Values.ToArray(), clock.GetUtcNow(), conflict);
+        CatalogResult result;
+        lock (gate) result = Compose(app, currentNative, observations.Values.ToArray(), clock.GetUtcNow(), conflict);
+        if (sourceAvailable && python is not null
+            && AppUpdates.PythonSetupPolicy.Candidate(app, result, clock.GetUtcNow()) is { } version)
+        {
+            try
+            {
+                var setup = await metadataWork.InvokeAsync(WindowsPublisherReleases.Id,
+                    ct => python.CheckAsync(app, version, ct), token, budget, clock);
+                var candidate = result with { PythonSetup = setup };
+                if (AppUpdates.PythonSetupPolicy.Binds(app, candidate, clock.GetUtcNow())) return candidate;
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+            catch (Exception) { /* Keep the publisher page when local proof or corroboration is unavailable. */ }
+        }
+        token.ThrowIfCancellationRequested();
+        return result;
 
         void Publish()
         {

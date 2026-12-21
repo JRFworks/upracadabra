@@ -12,6 +12,14 @@ public sealed class AppUpdateBackendRouter(IEnumerable<AppUpdateBackendRegistrat
     {
         cancellationToken.ThrowIfCancellationRequested(); var backend = Route(row);
         var review = await backend.PrepareAsync(row, acceptedSourceTerms, cancellationToken);
+        if (row.Catalog.PythonSetup is not null)
+        {
+            PythonSetupBackend.RequireReview(review);
+            if (!ReferenceEquals(row, review.Row) || !ReferenceEquals(Route(review.Row), backend))
+                throw new InvalidOperationException("The reviewed Python installation changed.");
+            issued.Add(review, new(backend, review.Fingerprint));
+            return review;
+        }
         if (row.Catalog.VendorTarget is not null)
         {
             FirefoxVendorBackend.RequirePreparedReview(review);
@@ -83,6 +91,13 @@ public sealed class AppUpdateBackendRouter(IEnumerable<AppUpdateBackendRegistrat
     }
     private IAppUpdateBackend Route(AppRow row)
     {
+        if (row.Catalog.PythonSetup is not null)
+        {
+            if (!AppUpdateEligibility.CanReview(row, DateTimeOffset.UtcNow)
+                || !routes.TryGetValue((PythonSetupPolicy.Adapter, PythonSetupPolicy.Source), out var python))
+                throw new InvalidOperationException("The Python update can no longer be verified.");
+            return python;
+        }
         if (row.Catalog.VendorTarget is { } vendor)
         {
             if (!vendor.Binds(row.Installed, DateTimeOffset.UtcNow) || row.Catalog.IdentityConflict

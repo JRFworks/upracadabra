@@ -108,6 +108,7 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
         var current = snapshot?.Rows.FirstOrDefault(item => RowKey(item) == RowKey(row));
         return AreUpdateActionsEnabled && current is not null
             && current.Installed == row.Installed && current.Catalog.Latest == row.Catalog.Latest && current.Catalog.VendorTarget == row.Catalog.VendorTarget
+            && current.Catalog.PythonSetup == row.Catalog.PythonSetup
             && (!NativeReadsPaused||current.Catalog.VendorTarget is not null)
             && RowPresentation.CanReviewHere(current, clock.GetUtcNow());
     }

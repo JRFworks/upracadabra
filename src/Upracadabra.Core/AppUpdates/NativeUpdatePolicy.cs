@@ -1,7 +1,7 @@
 using Upracadabra.Core.Catalog;
 namespace Upracadabra.Core.AppUpdates;
 
-public enum NativeSelectionMode { Unspecified, NativeInstalledAwareV1, FirefoxVendorReleaseV1 }
+public enum NativeSelectionMode { Unspecified, NativeInstalledAwareV1, FirefoxVendorReleaseV1, PythonSetupV1 }
 public static class NativeUpdatePolicy
 {
     // DefaultInstallVersion alone can fall back to a pinned/inapplicable version.

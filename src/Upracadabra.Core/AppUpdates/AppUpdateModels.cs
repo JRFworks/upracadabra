@@ -51,6 +51,8 @@ public sealed record AppUpdateResult(bool VerifiedUpdated, string Message, strin
 {
   [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
   public NativeInstallationObservation? Installation { get; init; }
+  [System.Text.Json.Serialization.JsonIgnore]
+  public PythonSetupCompletion? PythonCompletion { get; init; }
   [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public Guid? AttemptId {get;init;}
   [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public string? AttemptSnapshotFingerprint {get;init;}
   [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public string? NativeStatus {get;init;} public bool ReconciliationRequired {get;init;} public bool BatchStopRequested {get;init;} public UpdateCompletionEvidence CompletionEvidence {get;init;} }

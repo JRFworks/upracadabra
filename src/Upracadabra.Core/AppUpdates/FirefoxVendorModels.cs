@@ -50,7 +50,9 @@ public sealed record FirefoxVendorReceipt(FirefoxVendorTarget Target, string Url
 }
 public static class SelectedExecutionTarget
 {
-    public static ReleaseMetadata? For(AppRow row) => row.Catalog.VendorTarget?.Release ?? row.Catalog.NativeTargetProof?.SelectedTarget
+    public static ReleaseMetadata? For(AppRow row) => row.Catalog.PythonSetup is { } python
+        && PythonSetupPolicy.Binds(row.Installed, row.Catalog, DateTimeOffset.UtcNow)
+        ? PythonSetupPolicy.Release(python) : row.Catalog.VendorTarget?.Release ?? row.Catalog.NativeTargetProof?.SelectedTarget
         ?? (row.Catalog.Latest is {} latest && row.Catalog.InstalledCopy is {} copy
             && copy.UpdateAssessment?.CanOffer(row.Installed, copy, latest, DateTimeOffset.UtcNow) == true
             ? copy.UpdateAssessment.DefaultRelease : row.Catalog.Latest);

@@ -288,6 +288,8 @@ public sealed class FileUpdateAttemptJournal:INativeOutcomeUpdateAttemptJournal,
     {
         var target=row.Target;var app=row.Original;
         if(row.Schema!=1||row.Kind!="begin"||row.Id==Guid.Empty||row.At==default||row.At>now||app is null||target?.Goal is null)return false;
+        if (target.AdapterId == PythonSetupPolicy.Adapter)
+            return PythonSetupBackend.ValidAttempt(app, target, row.At);
         if(target.ExecutionAuthority==UpdateExecutionAuthority.VendorSameInstallation)
             return target.AdapterId==FirefoxVendorPolicy.Adapter&&target.SourceId==FirefoxVendorPolicy.Source&&target.PackageId==FirefoxVendorPolicy.Package
                 &&target.VendorReceipt is {} receipt&&(historical?receipt.ValidHistorical(app,row.At):receipt.Valid(app,row.At))&&target.SnapshotFingerprint==UpdatePlanningRequest.Fingerprint(app)

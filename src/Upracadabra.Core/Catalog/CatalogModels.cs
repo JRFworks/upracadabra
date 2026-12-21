@@ -17,6 +17,8 @@ public interface IRuntimeDownloadSource
 public sealed record CatalogResult(MatchConfidence Confidence, CheckOutcome Outcome, ReleaseMetadata? Latest,
     VersionRelation Relation, DateTimeOffset CheckedAt, string Evidence)
 {
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Upracadabra.Core.AppUpdates.PythonSetupProof? PythonSetup { get; init; }
     public Upracadabra.Core.AppUpdates.FirefoxVendorTarget? VendorTarget { get; init; }
     public InstalledCopyAssessment? InstalledCopy { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]

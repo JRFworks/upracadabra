@@ -19,7 +19,7 @@ internal partial class UpdateAppCard : UserControl
         Installed.Text = RowPresentation.InstalledVersion(row);
         Target.Text = release?.Version ?? "Unavailable";
         Publisher.Text = string.IsNullOrWhiteSpace(row.Installed.Publisher) ? "Unknown" : row.Installed.Publisher;
-        Source.Text = row.Catalog.VendorTarget is null ? "Windows Package Manager" : "Publisher";
+        Source.Text = row.Catalog.PythonSetup is not null ? "python.org" : row.Catalog.VendorTarget is null ? "Windows Package Manager" : "Publisher";
         AutomationProperties.SetHelpText(Disclosure, "Show or hide update details");
         AutomationProperties.SetName(Technical, "Technical details for " + AppTitle.Text);
     }
@@ -38,7 +38,9 @@ internal partial class UpdateAppCard : UserControl
     internal UpdateAppCard(AppUpdateReview review) : this(review.Row)
     {
         Review = review;
-        Advice.Text = DesktopUpgrade.Notice(review.Row.Catalog.Latest?.PackageId) ?? "";
+        Advice.Text = review.Row.Catalog.PythonSetup is not null
+            ? "Close apps using Python 3.15. Python Setup will update this copy for all users. Windows may ask for approval more than once."
+            : DesktopUpgrade.Notice(review.Row.Catalog.Latest?.PackageId) ?? "";
         if (Advice.Text.Length == 0) Advice.Visibility = Visibility.Collapsed;
         if (!string.IsNullOrWhiteSpace(review.Publisher)) Publisher.Text = review.Publisher;
         AutomationProperties.SetName(Disclosure, $"{AppTitle.Text}, {Installed.Text} to {Target.Text}. {Advice.Text}");

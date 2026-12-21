@@ -129,6 +129,8 @@ public static class RowDetailsFormatter
         {
             if (row.FollowUp == PreviousUpdate.ReviewIndividually)
                 return "The previous update needs review. Check the version before trying again.";
+            if (row.Catalog.PythonSetup is not null)
+                return "Python Setup can update this copy for all users. Close apps using Python 3.15 first.";
             if (row.Catalog.VendorTarget is not null) return "Review the Mozilla update before installation.";
             if (RowPresentation.IsIndependentReference(row, now))
                 return "WinGet can update this copy. The separate publisher release is for an unconfirmed edition.";
@@ -239,6 +241,10 @@ public static class RowDetailsFormatter
                     + (x.Kind == "msi" ? $" | MSI family {x.UpgradeCode ?? "unknown"} | product state {x.ProductState?.ToString() ?? "unknown"}" : "")
                     + (x.Kind == "msix" ? $" | Publisher identity {RawObservation(x.PublisherIdentity)}" : ""))));
         }
+        if (row.Catalog.PythonSetup is { } python && RowPresentation.CanReviewHere(row, DateTimeOffset.UtcNow))
+            return $"Python Setup · 64-bit · All users\nPython {RowPresentation.InstalledVersion(row)} → {python.Version}\n"
+                + $"WinGet couldn’t match the installed version. Python’s signed installer supports this installation.\n"
+                + $"Source: python.org\nWinGet package: {PythonSetupPolicy.Package}\nSHA-256: {python.Sha256}";
         var text = new StringBuilder($"{RowPresentation.AutomaticUpdateReason(row,DateTimeOffset.UtcNow)}\n\n{row.Installed.Name}\nInstalled: {RowPresentation.InstalledVersion(row)} | {row.Installed.Architecture ?? "architecture unknown"} | {row.Installed.Scope ?? "scope unknown"} | {row.Installed.InstallerType ?? "installer type unknown"}{observations}{identityObservations}\nProductCode: {row.Installed.ProductCode ?? "unknown"} | Package family: {row.Installed.PackageFamilyName ?? "unknown"}\nInstance: {row.Installed.Identity}\nLatest observed: {row.Catalog.DisplayLatest?.Version ?? latest?.Version ?? "unknown"}\nNative update target: {(row.Catalog.VendorTarget is null && RowPresentation.CanReviewHere(row,DateTimeOffset.UtcNow) ? SelectedExecutionTarget.For(row)?.Version ?? "unavailable" : "unavailable")} | Relation: {row.Catalog.Relation} | Check: {row.Catalog.Outcome}\nLatest in catalog: {latest?.Version ?? "unknown"}\nCatalog ID: {latest?.PackageId ?? "unresolved"} | Source: {latest?.SourceId ?? "unresolved"} | Channel: {Channel(latest?.Channel)} | Confidence: {row.Catalog.Confidence}\nCatalog installer compatibility: {Known(latest?.Architecture, "architecture unknown")} | {Known(latest?.Scope, "scope unknown")} | {Known(latest?.InstallerType, "type unknown")}\n{row.Catalog.Evidence}\nWinGet acquisition-page check: {page.Reason}\nOfficial acquisition page: {providerPage?.Page.AbsoluteUri ?? page.Uri?.AbsoluteUri ?? "not verified"}\nOfficial product page: {productPage?.AbsoluteUri ?? "not verified"}\nWinGet catalog metadata can lag the vendor. A newer observed version does not change the native update target.\nSources: {string.Join(", ", row.Installed.Origins)}\nCatalog metadata: {latest?.SourceUpdatedAt?.ToLocalTime().ToString("g") ?? "unknown age"} | Checked: {row.Catalog.CheckedAt.ToLocalTime():g}");
         if (row.Catalog.Store is {} store)
             text.Append($"\n\nMicrosoft Store check: {store.Outcome} | Effective opinion: {Upracadabra.Core.Store.StorePreferencePolicy.GetOpinion(row, DateTimeOffset.UtcNow)}\nQuery identity: {store.IdentityKind} | {store.QueryIdentity}\nInstalled registration: {store.RegistrationIdentity} | raw version {store.InstalledVersion} | {store.Scope} | {store.Architecture}\nObserved: {store.CheckedAt:O} | CLI {store.CliVersion} | cached {store.IsCached}\n{store.Reason}");

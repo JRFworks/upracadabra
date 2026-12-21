@@ -97,7 +97,18 @@ internal static class JournalFileAccess
     // Only the exact current stage is eligible. No enumeration of sibling stages, recursion, or path deletion.
     internal static bool ReleaseVendorStage(string parent,string name,string directoryIdentity,string? installerIdentity,bool safeToRelease)
     {
-        if(!safeToRelease||!Guid.TryParseExact(name,"N",out var id)||id==Guid.Empty)return false;
+        return safeToRelease && ReleaseStage(parent, name, directoryIdentity, "installer.exe", installerIdentity, null);
+    }
+    internal static bool ReleasePythonStage(string parent, string name, string directoryIdentity,
+        string? installerIdentity, string version, string? answerIdentity)
+    {
+        if (!Core.AppUpdates.PythonSetupPolicy.Stable(version)) return false;
+        return ReleaseStage(parent, name, directoryIdentity, $"python-{version}-amd64.exe", installerIdentity, answerIdentity);
+    }
+    private static bool ReleaseStage(string parent, string name, string directoryIdentity,
+        string installerName, string? installerIdentity, string? answerIdentity)
+    {
+        if (!Guid.TryParseExact(name, "N", out var id) || id == Guid.Empty) return false;
         try
         {
             using var parentLease=AcquireRoot(parent,false,allowChildRename:true);
@@ -105,21 +116,25 @@ internal static class JournalFileAccess
             using var directory=CreateFile(path,0x80010000,3,IntPtr.Zero,3,0x02000000|0x00200000,IntPtr.Zero);
             if(directory.IsInvalid||!GetFileInformationByHandle(directory,out var info)||(info.Attributes&0x410)!=0x10||Identity(directory)!=directoryIdentity)return false;
             VerifyPath(directory,path);
-            var entries=Directory.EnumerateFileSystemEntries(path).Take(2).ToArray();
-            if(installerIdentity is null)
+            var owned = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (installerIdentity is not null) owned[Path.Combine(path, installerName)] = installerIdentity;
+            if (answerIdentity is not null) owned[Path.Combine(path, "unattend.xml")] = answerIdentity;
+            var entries = Directory.EnumerateFileSystemEntries(path).Take(owned.Count + 1).ToArray();
+            if (entries.Length != owned.Count || entries.Any(entry => !owned.ContainsKey(entry))) return false;
+            var handles = new List<SafeFileHandle>();
+            try
             {
-                if(entries.Length!=0)return false;
-            }
-            else
-            {
-                var installer=Path.Combine(path,"installer.exe");
-                if(entries.Length!=1||!entries[0].Equals(installer,StringComparison.OrdinalIgnoreCase))return false;
-                using(var file=CreateFile(installer,0x80010000,1,IntPtr.Zero,3,0x00200000,IntPtr.Zero))
+                foreach (var (entry, identity) in owned)
                 {
-                    if(file.IsInvalid||!GetFileInformationByHandle(file,out info)||info.Links!=1||(info.Attributes&0x410)!=0||Identity(file)!=installerIdentity)return false;
-                    VerifyPath(file,installer);MarkForDeletion(file);
+                    var file = CreateFile(entry, 0x80010000, 1, IntPtr.Zero, 3, 0x00200000, IntPtr.Zero);
+                    handles.Add(file);
+                    if (file.IsInvalid || !GetFileInformationByHandle(file, out info) || info.Links != 1
+                        || (info.Attributes & 0x410) != 0 || Identity(file) != identity) return false;
+                    VerifyPath(file, entry);
                 }
+                foreach (var file in handles) MarkForDeletion(file);
             }
+            finally { foreach (var file in handles) file.Dispose(); }
             // Windows refuses deleting a nonempty directory; a late extra entry is preserved.
             MarkForDeletion(directory);return true;
         }

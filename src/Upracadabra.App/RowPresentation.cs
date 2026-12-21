@@ -340,7 +340,7 @@ public static class RowPresentation
     }
     public static string VersionTip(AppRow row) => VersionTip(row, DateTimeOffset.UtcNow);
     public static string VersionTip(AppRow row, DateTimeOffset now) => row.OwnRelease is not null
-        ? RowDetailsFormatter.Summary(row, now) : AutomaticUpdateReason(row,now)+"\n" + (row.Catalog.VendorTarget is {} vendor ? $"Mozilla update target: {vendor.Version}; proven Release / x64 / en-US\n" : "") + $"Installed: {InstalledVersion(row)}\n{(row.Catalog.DisplayLatest is not null && CurrentDisplay(row, now) is null ? "Historical observation" : "Latest observed")}: {row.Catalog.DisplayLatest?.Version ?? row.Catalog.Latest?.Version ?? "Unknown"} ({row.Catalog.DisplayLatest?.Binding.ProviderId ?? "winget"})\nNative update target: {(row.Catalog.VendorTarget is null && RowPresentation.CanReviewHere(row,now) ? SelectedExecutionTarget.For(row)?.Version ?? "unavailable" : "unavailable")}\nChannel: {row.Catalog.Latest?.Channel ?? "unresolved"}; installed architecture: {row.Installed.Architecture ?? "unknown"}"
+        ? RowDetailsFormatter.Summary(row, now) : AutomaticUpdateReason(row,now)+"\n" + (row.Catalog.VendorTarget is {} vendor ? $"Mozilla update target: {vendor.Version}; proven Release / x64 / en-US\n" : "") + $"Installed: {InstalledVersion(row)}\n{(row.Catalog.DisplayLatest is not null && CurrentDisplay(row, now) is null ? "Historical observation" : "Latest observed")}: {row.Catalog.DisplayLatest?.Version ?? row.Catalog.Latest?.Version ?? "Unknown"} ({row.Catalog.DisplayLatest?.Binding.ProviderId ?? "winget"})\nNative update target: {(row.Catalog.PythonSetup is null && row.Catalog.VendorTarget is null && RowPresentation.CanReviewHere(row,now) ? SelectedExecutionTarget.For(row)?.Version ?? "unavailable" : "unavailable")}\nChannel: {row.Catalog.Latest?.Channel ?? "unresolved"}; installed architecture: {row.Installed.Architecture ?? "unknown"}"
         + (RowPresentation.BlockReasonHere(row) is {} reason ? "\n" + reason : "")
         + (row.Catalog.InstalledCopy is { State: not InstalledCopyState.Exact } copy ? "\n" + copy.Reason : "")
         + (IsIndependentReference(row, now) ? "\n" + ComparisonLimit(row, now) : "") + (row.Catalog.Latest?.IsApplicable == false ? "\n" + GenericPreviewAdvisory : "")
@@ -356,6 +356,8 @@ public static class RowPresentation
         if (row.FollowUp == PreviousUpdate.ReviewIndividually)
             return "Check this app before retrying. Its previous update needs individual review.";
         if (AppUpdateEligibility.InstallerRestriction(row) is { } restriction) return restriction;
+        if (row.Catalog.PythonSetup is not null && CanReviewHere(row, now))
+            return "Review this update individually. Python Setup will update the existing installation for all users.";
         if (RowPresentation.CanReviewHere(row,now)) return AppUpdateEligibility.CanBatch(row,now)
             ? "An automatic update is available for this installation."
             : "Review this update individually. WinGet could not confirm the installer during the scan.";
@@ -409,6 +411,8 @@ public static class RowPresentation
     public static string ReviewDetails(AppUpdateReview review)
     {
         var app = review.Row.Installed; var release = SelectedExecutionTarget.For(review.Row);
+        if (review.Row.Catalog.PythonSetup is { } python)
+            return $"{review.Publisher}\nPython {python.Version} (64-bit) for all users\nSource: python.org\nInstaller checksum from WinGet\nSHA-256: {python.Sha256}";
         if (review.MaterialEffects is {} effects)
             return $"Publisher: {review.Publisher}\nSource: {release?.SourceId}\nTarget: {release?.Version}\nInstallation: {effects.Installation}\nWindows administrator approval: {(review.RequiresAdministratorApproval?"required":"not requested")}\n{effects.Details}";
         var text = $"Publisher: {review.Publisher}\nPackage: {release?.PackageId ?? "unresolved"}\nSource: Microsoft WinGet ({release?.SourceId ?? "unresolved"})\nTarget: {release?.Version ?? "unavailable"}; channel: {(release?.Channel is null ? "unknown" : release.Channel.Length == 0 ? "default" : release.Channel)}\nInstalled scope: {app.Scope ?? "unknown"}; Installed architecture: {app.Architecture ?? "unknown"}; installed type: {app.InstallerType ?? "unknown"}\nInstance: {app.Identity}\nProductCode: {app.ProductCode ?? "unknown"}; package family: {app.PackageFamilyName ?? "unknown"}";
