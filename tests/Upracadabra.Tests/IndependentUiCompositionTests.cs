@@ -21,11 +21,26 @@ public sealed class IndependentUiCompositionTests
         Assert.Contains("new MsiFamilyInventorySource()", File.ReadAllText(Path.Combine(Root(), "src/Upracadabra.App/App.xaml.cs")));
         var project = XDocument.Load(Path.Combine(Root(), "src/Upracadabra.App/Upracadabra.App.csproj"));
         var version = Assert.Single(project.Descendants("Version")).Value;
-        Assert.Equal("0.3.45-preview", version);
+        Assert.Equal("0.3.46-preview", version);
         var number = version.Split('-')[0];
         foreach (var script in new[] { "Pack.ps1", "Pack-Store.ps1" })
             Assert.Contains($"$Version='{number}'", File.ReadAllText(Path.Combine(Root(), "scripts", script)));
     }
+    [Fact] public void SortingHasNoActionsThatSwitchViewsOrChangeHowRecordsAreGrouped()
+    {
+        var document = XDocument.Load(Path.Combine(Root(), "src/Upracadabra.App/MainWindow.xaml"));
+        XNamespace wpf = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
+        var menu = document.Descendants(wpf + "ContextMenu").Single(m => m.Attribute("Opened")?.Value == "OnSortOpened");
+        Assert.Empty(menu.Elements(wpf + "Separator"));
+        var items = menu.Elements(wpf + "MenuItem").ToList();
+        Assert.NotEmpty(items);
+        Assert.All(items, item =>
+        {
+            Assert.Equal("OnSortList", item.Attribute("Click")?.Value);
+            Assert.True(Enum.TryParse<AppSortColumn>(item.Attribute("Tag")?.Value, out _));
+        });
+    }
+
     [Fact] public void SkySpansTheClientAreaWhileTheListAndItsControlsShareOneFrame()
     {
         var document = XDocument.Load(Path.Combine(Root(), "src/Upracadabra.App/MainWindow.xaml"));

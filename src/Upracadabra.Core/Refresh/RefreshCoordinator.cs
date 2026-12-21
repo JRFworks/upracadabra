@@ -21,15 +21,34 @@ public sealed class ScanActivity(int total, IReadOnlyList<InventoryLink>? links 
     private readonly Dictionary<string,string> owners = (links ?? []).ToDictionary(x => x.MemberKey, x => x.OwnerKey);
     private readonly Dictionary<string,int> remaining = (links ?? []).GroupBy(x => x.OwnerKey)
         .ToDictionary(g => g.Key, g => g.Count() + 1);
-    private int completed, registrations;
-    private bool readingList;
+    private int completed;
+    private TimeSpan? listStarted, listFinished;
     private string? retrying;
-    public void SetReadingList(bool value) { lock (active) readingList = value; }
-    public void SetRetryingStoreApp(string? name) { lock (active) retrying = name; }
-    public ScanTally Read(bool separately = false)
+    public void SetReadingList(bool value, TimeSpan elapsed)
     {
-        lock (active) return separately ? new(registrations, total, active.Last?.Value)
-            : new(completed, total - owners.Count, active.Last?.Value) { ReadingStoreList = readingList, RetryingStoreApp = retrying };
+        lock (active)
+        {
+            if (value) listStarted = elapsed;
+            else listFinished = elapsed;
+        }
+    }
+    // The Store reads one list per scan. Count only the overlap with the
+    // time the scan was actually waiting, including a list cut short by its deadline.
+    public TimeSpan ListWaitDuring(TimeSpan from, TimeSpan until)
+    {
+        lock (active)
+        {
+            if (listStarted is not { } start) return TimeSpan.Zero;
+            if (start > from) from = start;
+            if (listFinished is { } finish && finish < until) until = finish;
+            return until > from ? until - from : TimeSpan.Zero;
+        }
+    }
+    public void SetRetryingStoreApp(string? name) { lock (active) retrying = name; }
+    public ScanTally Read()
+    {
+        lock (active) return new(completed, total - owners.Count, active.Last?.Value)
+            { ReadingStoreList = listStarted.HasValue && !listFinished.HasValue, RetryingStoreApp = retrying };
     }
     public IDisposable Start(InstalledApp app, CancellationToken token)
     {
@@ -46,7 +65,6 @@ public sealed class ScanActivity(int total, IReadOnlyList<InventoryLink>? links 
                 if (item.List is null) return;
                 owner.active.Remove(item);
                 if (token.IsCancellationRequested) return;
-                owner.registrations++;
                 if (!owner.remaining.ContainsKey(key) || --owner.remaining[key] == 0) owner.completed++;
             }
         }
@@ -56,6 +74,8 @@ public sealed record ScanTimings(DateTimeOffset StartedAt, TimeSpan Inventory, T
 {
     // Only clock time that did not overlap other comparisons, so timings add up.
     public TimeSpan StoreWait { get; init; }
+    public TimeSpan StoreListWait { get; init; }
+    public TimeSpan StoreAppWait => StoreWait - StoreListWait;
     public TimeSpan Revalidation { get; init; }
     public int SourceRecords { get; init; }
     public int Installations { get; init; }
@@ -70,7 +90,6 @@ public sealed class RefreshCoordinator(IInventoryReader inventory, ICatalogResol
     private volatile ScanActivity? storeTally;
     public ScanTally? StoreTally => storeTally?.Read();
     public ScanTally? Tally => tally?.Read();
-    public ScanTally? RegistrationTally => tally?.Read(separately:true);
     public ScanTimings? LastTimings { get; private set; }
     private readonly object gate = new();
     private CancellationTokenSource? active;
@@ -184,12 +203,7 @@ public sealed class RefreshCoordinator(IInventoryReader inventory, ICatalogResol
                     if (!apps.ContainsKey(key))
                         rows[key] = Failed(old.Installed, "Previous installation retained because inventory coverage is incomplete.");
                 }
-            var activeResolver = resolver switch
-            {
-                StoreSupplementingResolver combined => combined.ForScan(Preferences.Current),
-                ProviderCatalogResolver providers when !Preferences.Current.CheckPublishers => providers.WithoutPublishers,
-                _ => resolver
-            };
+            var activeResolver = resolver;
             if (activeResolver is ICatalogRefreshLifecycle lifecycle) lifecycle.BeginRefresh(token);
             var combinedResolver = activeResolver as StoreSupplementingResolver;
             Task? storeWork = null;
@@ -208,7 +222,8 @@ public sealed class RefreshCoordinator(IInventoryReader inventory, ICatalogResol
                 storeWork = storeScan.ScanAsync(apps.Values.ToArray(), (app, assessment) =>
                 {
                     if (!token.IsCancellationRequested) storeResults[InstalledInstanceKey.For(app)] = assessment;
-                }, app => checks.Start(app, token), token, checks.SetReadingList, checks.SetRetryingStoreApp, previousOffers);
+                }, app => checks.Start(app, token), token, reading => checks.SetReadingList(reading, watch.Elapsed),
+                    checks.SetRetryingStoreApp, previousOffers);
                 _ = storeWork.ContinueWith(work => _ = work.Exception, CancellationToken.None,
                     TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
                 activeResolver = combinedResolver!.OtherSources;
@@ -308,7 +323,7 @@ public sealed class RefreshCoordinator(IInventoryReader inventory, ICatalogResol
             .ThenBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Value).ToList(), warnings,
             started, clock.GetUtcNow(), warnings.Count == 0) { StoreList = storeList, InventoryLinks = links };
         var comparisonEnd = watch.Elapsed;
-        if (desktopStore is not null && Preferences.Current.CheckStore)
+        if (desktopStore is not null)
         {
             progress?.Report(RefreshPhase.DesktopStore);
             snapshot = await desktopStore.CheckAsync(snapshot, run.Token);
@@ -340,6 +355,7 @@ public sealed class RefreshCoordinator(IInventoryReader inventory, ICatalogResol
                 compareOnlyEnd - sourceEnd.Value, desktopEnd - comparisonEnd)
             {
                 SourceRecords = sourceRecords ?? 0, Installations = apps.Count,
+                StoreListWait = storeTally?.ListWaitDuring(compareOnlyEnd, comparisonEnd) ?? TimeSpan.Zero,
                 StoreWait = comparisonEnd - compareOnlyEnd, Revalidation = watch.Elapsed - desktopEnd
             };
             if(deferPublication)preparedPublication=(snapshot,id,callerCancellation);else CommittedSnapshot = snapshot;
@@ -364,7 +380,7 @@ public sealed class RefreshCoordinator(IInventoryReader inventory, ICatalogResol
             return "Some Microsoft Store checks are unavailable. Other sources were checked separately.";
         var count = desktop.Length == 1 ? "1 desktop app" : $"{desktop.Length} desktop apps";
         var reason = desktop.All(x => x.DesktopIssue == DesktopCatalogIssue.TermsRequired)
-            ? $"Desktop Store checks are off for {count}. Review Microsoft’s terms to enable them."
+            ? $"Store matching for {count} needs approval of Microsoft’s terms."
             : desktop.All(x => x.DesktopIssue == DesktopCatalogIssue.AccessDenied)
                 ? $"Windows denied Store catalog access for {count}."
                 : $"The Store catalog was unavailable for {count}.";

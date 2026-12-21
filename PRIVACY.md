@@ -21,7 +21,11 @@ For supported Office and Python installations, Upracadabra reads public release 
 
 For supported Visual C++ runtimes, Upracadabra may read up to 512 KB of a Microsoft installer in memory to check the version. That check doesn’t save or run the installer.
 
-You can turn off **Check the Microsoft Store** and **Check publishers for updates** in **Settings**. Turn off **Scan when Upracadabra opens** to skip the automatic scan and the standalone app’s automatic release check on the next launch. Select **Check now** to scan installed apps. A publisher link opens your browser. **Windows Update** opens Windows Settings.
+Each scan uses WinGet, Microsoft Store and supported publishers. This also applies if you disabled a source in an earlier version. Turn off **Scan when Upracadabra opens** in **Settings** to skip the automatic scan and the standalone app’s automatic release check on the next launch. Select **Check now** to start a scan yourself.
+
+Store matching for desktop apps requires your approval of Microsoft’s terms. Approval applies to this Windows account on this PC and covers future scans, including newly installed apps. **Not now** postpones desktop matching. Store checks for packaged apps continue. In **Scan details**, use **Review Microsoft Terms** to grant approval or **Forget Store approval** to remove it. If the terms change, Upracadabra asks again.
+
+A publisher link opens your browser. **Windows Update** opens Windows Settings.
 
 Network requests disclose your IP address to the receiving service. See the privacy statements for [Microsoft](https://privacy.microsoft.com/privacystatement) and [GitHub](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement). Other publishers apply their own policies when you check their feeds, open their websites or run their installers.
 

@@ -142,13 +142,13 @@ public static class RowDetailsFormatter
                 return "Firefox has its own updater. Open Help → About Firefox to check this copy.";
             if (NativeElevationPolicy.NeedsWindowsServicing(row.Catalog.Latest))
                 return "Windows manages this component. Microsoft’s guide explains how to update it.";
-            var package = RowPresentation.GetPageAction(row, now)?.Binding.PackageId;
-            return package switch
+            var binding = RowPresentation.GetPageAction(row, now)?.Binding;
+            return binding?.PackageId switch
             {
                 WindowsPublisherReleases.Office =>
                     "Office manages these updates together. In an Office app, choose File → Account → Update Options → Update Now.",
                 WindowsPublisherReleases.Python =>
-                    $"WinGet couldn’t confirm an installer for this copy. Look for Python {RowPresentation.AvailableVersion(row, now)} for Windows.",
+                    $"WinGet couldn’t match this copy. On the Python {RowPresentation.AvailableVersion(row, now)} page, choose {PythonInstaller(binding.ReleaseChannel)}.",
                 "Microsoft.Edge" => "Edge manages its own updates. Choose Settings → About Microsoft Edge.",
                 "Microsoft.PowerToys" => "In PowerToys, open General to check for updates. WinGet couldn’t confirm an installer for this copy.",
                 "Microsoft.PowerShell" => "PowerShell updates depend on how it was installed. Microsoft’s guide lists the options.",
@@ -184,6 +184,14 @@ public static class RowDetailsFormatter
             _ => "A newer release exists. We couldn’t verify an installer or update page for this copy."
         };
     }
+
+    private static string PythonInstaller(string? channel) => channel?.Split('-').Last() switch
+    {
+        "64" => "Windows installer (64-bit)",
+        "32" => "Windows installer (32-bit)",
+        "arm64" => "Windows installer (ARM64)",
+        _ => "the matching Windows installer"
+    };
 
     private static string RawObservation(string? value) => value is null ? "Unknown (missing)" : value.Length == 0 ? "Unknown (empty)"
         : string.IsNullOrWhiteSpace(value) ? "Unknown (whitespace: " + System.Text.Json.JsonSerializer.Serialize(value) + ")"

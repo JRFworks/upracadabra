@@ -26,7 +26,7 @@ Store checks run alongside other sources. The scan shows the current step and el
 
 The Store can leave an update off its list. Upracadabra checks unlisted apps individually when Windows can identify them. A previous offer moves an app up the queue. Only a fresh result can put it in **Updates**. Open **Scan details (partial)** to see how many checks timed out or whether the list was unavailable. Use **Check now** to try again.
 
-**Scan details** explains which apps have no version result. An unknown version does not mean the app is current. Expand the timing breakdown to see how much extra time the Store took. A Store match is only one way to check an app. WinGet or a publisher may have a result for the same installation.
+**Scan details** explains which apps have no version result. An unknown version does not mean the app is current. Expand **Scan time** to see how long the Store list and individual app checks kept you waiting after other comparisons finished. A Store match is only one way to check an app. WinGet or a publisher may have a result for the same installation.
 
 ## Confirm an update
 
@@ -41,11 +41,17 @@ Unresolved updates stay out of the batch. Use **Check now** after updating throu
 
 ## Settings and privacy
 
-In **Settings**, turn off **Scan when Upracadabra opens** and save to skip the scan the next time you open the app. If a previous scan was saved, **Saved apps** lists its registrations separately. Select **Check now** to check installed apps, group related registrations and enable updates. This can change the count.
+**Settings** saves each change immediately. Turn off **Scan when Upracadabra opens** to skip the next startup scan. **Saved apps** lists the registrations from your last scan. Select **Check now** to verify versions, group related registrations and enable updates. You can find related versions by searching or opening app details.
 
-You can also choose whether to check the Microsoft Store, check publishers or play animations. WinGet stays on and requires Microsoft App Installer.
+Every scan checks WinGet, Microsoft Store and supported publishers. **Not now** postpones Store matching for desktop apps. Packaged apps still get checked. Use **Scan details** to review Microsoft’s terms or forget a previous approval.
 
 Read [how update checks use your data](PRIVACY.md) before sharing a report. GitHub issues are public.
+
+## Update Upracadabra
+
+- For a desktop preview, close the app and run the next preview installer.
+- The stable desktop build can check GitHub for a newer release when startup scans are on. It asks before installing and requires a verified checksum and a trusted signature.
+- Microsoft Store manages updates to the Store edition.
 
 ## Build from source
 

@@ -196,7 +196,7 @@ public sealed class DesktopStoreChecksTests
         Assert.True(vm.TakeStoreInvitation());
         Assert.False(vm.TakeStoreInvitation());
         Assert.Contains(vm.CoverageWarnings, w => w.Contains("56 desktop apps"));
-        Assert.Contains("Skipped 56 desktop apps", vm.StoreLimits);
+        Assert.Contains("Store matching needs approval for 56 desktop apps", vm.StoreLimits);
         Assert.Equal("Another source warning", Assert.Single(vm.MainWarnings));
         Assert.DoesNotContain("Unverified", vm.EmptyMessage);
         await vm.RefreshAsync();
@@ -205,8 +205,10 @@ public sealed class DesktopStoreChecksTests
         Assert.Equal(0, fake.Searches);
     }
 
-    [Fact]
-    public async Task CachedResultsDoNotRepeatAnOldStoreInvitationOrHideOtherSources()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CachedResultsDoNotRepeatAnOldStoreInvitationOrHideOtherSources(bool previousFormat)
     {
         var fake = new Fake();
         var checks = fake.Check();
@@ -215,7 +217,11 @@ public sealed class DesktopStoreChecksTests
         try
         {
             var cache = new SnapshotCache(folder.FullName);
-            await cache.SaveAsync(await coordinator.RefreshAsync(default), default);
+            var scan = await coordinator.RefreshAsync(default);
+            if (previousFormat)
+                scan = scan with { CoverageWarnings = ["Another source warning",
+                    "Desktop Store checks are off for 56 desktop apps. Review Microsoft’s terms to enable them."] };
+            await cache.SaveAsync(scan, default);
             var vm = new MainWindowViewModel(coordinator, desktopStore: checks);
             vm.SetSnapshot((await cache.LoadAsync(default))!);
             Assert.False(vm.TakeStoreInvitation());
@@ -241,18 +247,19 @@ public sealed class DesktopStoreChecksTests
             var vm = Start();
             await vm.InitializeAsync();
             Assert.True(vm.TakeStoreInvitation());
-            await vm.SaveOptionsAsync(vm.Options with { CheckStore = false });
-            Assert.False(vm.Options.CheckStore);
+            await vm.ConfigureDesktopStoreAsync((terms, _) => { Assert.NotNull(terms); return Task.FromResult(false); }, default);
+            Assert.True(vm.Options.DesktopTermsDeferred);
             var next = Start();
             await next.InitializeAsync();
             Assert.False(next.TakeStoreInvitation());
             Assert.False(next.DesktopStoreEnabled);
             Assert.Equal(0, fake.Grants);
-            Assert.False(next.Options.CheckStore);
-            await next.SaveOptionsAsync(next.Options with { CheckStore = true });
-            Assert.True(next.TakeStoreInvitation());
+            Assert.True(next.Options.DesktopTermsDeferred);
+            Assert.Equal(56, next.DesktopCandidateCount);
             await next.ConfigureDesktopStoreAsync((terms, _) => Yes(terms), default);
             Assert.True(next.DesktopStoreEnabled);
+            Assert.False(next.Options.DesktopTermsDeferred);
+            Assert.False(Start().Options.DesktopTermsDeferred);
             await next.RefreshAsync();
             Assert.False(next.TakeStoreInvitation());
             fake.Terms = fake.Terms with { Text = "New agreement" };
@@ -317,6 +324,7 @@ public sealed class DesktopStoreChecksTests
         Assert.True(later.DesktopStoreEnabled);
         await later.ConfigureDesktopStoreAsync((terms, _) => { Assert.Null(terms); return Yes(terms); }, default);
         Assert.False(later.DesktopStoreEnabled);
+        Assert.True(later.Options.DesktopTermsDeferred);
         Assert.Null(fake.Saved);
         Assert.Equal(0, later.UpdateCount);
         Assert.Equal(56, later.UnresolvedCount);
@@ -583,7 +591,9 @@ public sealed class DesktopStoreChecksTests
                 checkbox.IsChecked = false;
                 Assert.False(content.ConfirmButton.IsEnabled);
                 Assert.DoesNotContain(content.Body.Children.OfType<TextBlock>(), t => t.Text.Contains("56"));
-                Assert.Equal("Skip Store", content.CancelButton.Content);
+                Assert.Equal("Not now", content.CancelButton.Content);
+                Assert.False(content.DismissOnBackdrop);
+                Assert.DoesNotContain("Settings", checkbox.ToolTip?.ToString() ?? "");
                 Assert.Contains(content.Body.Children.OfType<TextBlock>(), t => t.Text.Contains("region"));
             }
             catch (Exception ex) { failure = ex; }

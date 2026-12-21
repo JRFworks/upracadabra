@@ -9,7 +9,7 @@ namespace Upracadabra.App;
 
 // The dialog proposes a destination, never a launch permission. Recheck the
 // displayed row, destination and busy state after dismissal.
-internal enum DetailRoute { None, Review, Page, Store, CreativeCloud, Scan, Settings, WindowsUpdate }
+internal enum DetailRoute { None, Review, Page, Store, CreativeCloud, Scan, StoreTerms, WindowsUpdate }
 
 internal sealed record AppDetailsAction(DetailRoute Route, string Label, Uri? Page = null)
 {
@@ -28,7 +28,7 @@ internal sealed record AppDetailsAction(DetailRoute Route, string Label, Uri? Pa
             Core.Inventory.InstalledComponent.Identify(row.Installed) is { UsesWindowsUpdate: true })
             return new(DetailRoute.WindowsUpdate, "Windows Update");
         if (row.Status == AppStatus.Unmatched && row.Catalog.Store is { IsCached: false, DesktopIssue: DesktopCatalogIssue.TermsRequired })
-            return new(DetailRoute.Settings, "Settings");
+            return new(DetailRoute.StoreTerms, "Review Microsoft Terms");
         if (row.Status is AppStatus.CheckFailed or AppStatus.NotChecked ||
             row.Catalog.Store is { IsCached: false, Outcome: StoreCheckOutcome.Failed } && row.Status == AppStatus.Unmatched ||
             row.Status == AppStatus.UnknownVersion && row.Catalog.RuntimeDownload is not null)

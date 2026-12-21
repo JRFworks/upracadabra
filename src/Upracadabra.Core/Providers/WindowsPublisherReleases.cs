@@ -33,6 +33,17 @@ public sealed partial class WindowsPublisherReleases(BoundedMetadataClient clien
         return release.ToString();
     }
 
+    // Derive a page only from the selected stable Windows release. Ignore the
+    // feed's download links and keep each series and architecture independent.
+    internal static Uri? PythonReleasePage(string? version, string? channel)
+    {
+        if (!Version.TryParse(version, out var release) || release.ToString() != version ||
+            release is not { Major: 3, Minor: >= 10 and <= 99, Build: >= 0 and <= 65, Revision: -1 }) return null;
+        var series = release.ToString(2);
+        if (channel != series + "-64" && channel != series + "-32" && channel != series + "-arm64") return null;
+        return new Uri($"https://www.python.org/downloads/release/python-{version.Replace(".", "")}/");
+    }
+
     [GeneratedRegex(@"\A(O365HomePremRetail|O365ProPlusRetail|O365BusinessRetail|VisioProRetail|ProjectProRetail) - ([a-z]{2}-[a-z]{2})\z",
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex OfficeProduct();
@@ -157,7 +168,7 @@ public sealed partial class WindowsPublisherReleases(BoundedMetadataClient clien
         if (office && channel != officeChannel?.Invoke(binding.ProductCode, installedVersion)) latest = null;
         string? installed = office ? installedVersion : PythonVersion(binding.InstalledName ?? "", installedVersion);
         return new(binding, latest, NumericReleaseVersion.Compare(latest, installed), doc.State, doc.CheckedAt, null,
-            feed, latest is null ? null : office ? OfficeGuide : PythonGuide,
+            feed, latest is null ? null : office ? OfficeGuide : PythonReleasePage(latest, channel),
             latest is null ? "The publisher did not confirm a release for this installation."
                 : office ? "Microsoft lists this build for the active Office channel. Office controls rollout."
                 : "Python lists this Windows release for the installed series and variant.");

@@ -70,27 +70,33 @@ public sealed class DesktopReleaseTests
             throw new NotSupportedException();
         }
     }
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task PublisherPreferenceControlsOnlyPublisherRequests(bool storeEnabled)
+    [Fact]
+    public async Task LegacyDisabledSourcesCannotSuppressAnExplicitScan()
+    {
+        var folder = Directory.CreateTempSubdirectory("scan-migration-");
+        try
+        {
+            File.WriteAllText(Path.Combine(folder.FullName, "scan-settings.json"),
+                """{"CheckPublishers":false,"CheckStore":false,"AtStartup":false,"Animations":false}""");
+            await ScanWithLegacyOptions(new ScanPreferences(folder.FullName));
+        }
+        finally { folder.Delete(true); }
+    }
+
+    private static async Task ScanWithLegacyOptions(ScanPreferences preferences)
     {
         var source = new Source(GitFeed("1","2.41.1"));
         using var client = new BoundedMetadataClient(source);
         var catalog = new Catalog();
         var resolver = new ProviderCatalogResolver(catalog, [new DesktopReleases(client)], DefaultMetadataProviders.Mappings);
-        var preferences = new ScanPreferences();
-        preferences.Save(new(CheckStore: storeEnabled, CheckPublishers: false));
+        Assert.False(preferences.Current.AtStartup);
+        Assert.False(preferences.Current.Animations);
         var store = new StoreProbe();
         var coordinator = new RefreshCoordinator(new GitInventory(), new StoreSupplementingResolver(resolver, store), preferences: preferences);
         await coordinator.RefreshAsync(default);
         Assert.NotEmpty(catalog.Codes);
-        Assert.Empty(source.Requests);
-        Assert.Equal(storeEnabled ? 1 : 0, store.Calls);
-        preferences.Save(preferences.Current with { CheckPublishers = true });
-        await coordinator.RefreshAsync(default);
         Assert.Single(source.Requests);
-        Assert.Equal(storeEnabled ? 2 : 0, store.Calls);
+        Assert.Equal(1, store.Calls);
     }
 
     private static async Task<AppRow> Resolve(InstalledApp app, Source source, Catalog? catalog = null)

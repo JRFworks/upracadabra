@@ -45,6 +45,7 @@ public partial class MainWindow:Window
   magicPaused=!viewModel.Options.Animations;InitializeOwnUpdatePrompt();InitializeHeaderMagic();NativeWindowIdentity.Attach(this,IsHarness||presentationOnly);
   SourceInitialized+=(_,_)=>FitCurrentWorkArea();
   vm.PropertyChanged+=(_,e)=>{
+   if(e.PropertyName==nameof(MainWindowViewModel.Options))magicPaused=!viewModel.Options.Animations;
    UpdateRefreshPresentation();
    if(e.PropertyName==nameof(MainWindowViewModel.RefreshOperationActive)&&!vm.RefreshOperationActive)
     _=Dispatcher.InvokeAsync(OfferStoreSetup,System.Windows.Threading.DispatcherPriority.ApplicationIdle);
@@ -103,7 +104,7 @@ public partial class MainWindow:Window
   UpdateAllButton.Visibility=ready>=2?Visibility.Visible:Visibility.Collapsed;
   UpdateAllButton.IsEnabled=ready>=2&&viewModel.AreUpdateActionsEnabled&&!ownUpdates.BlocksOtherUpdates;
   UpdateAllButton.ToolTip=$"Review all {ready} automatic updates, including apps outside this view.";
-  DesktopStoreButton.IsEnabled=viewModel.AreUpdateActionsEnabled;
+  SettingsButton.IsEnabled=viewModel.AreUpdateActionsEnabled;
   if(viewModel.RefreshOperationActive)return;
   StatusColumn.Visibility=viewModel.ShowingSavedList?Visibility.Collapsed:Visibility.Visible;
   var warnings=viewModel.MainWarnings.ToList();
@@ -131,24 +132,17 @@ public partial class MainWindow:Window
  private void OnSortOpened(object sender, RoutedEventArgs e)
  {
   var menu=(ContextMenu)sender;
-  foreach (var separator in menu.Items.OfType<Separator>())
-   separator.Visibility=viewModel.ShowingSavedList?Visibility.Collapsed:Visibility.Visible;
   foreach (var item in menu.Items.OfType<MenuItem>())
   {
-   item.Visibility=viewModel.ShowingSavedList && (item.IsCheckable || item.Tag is "Status") ? Visibility.Collapsed : Visibility.Visible;
+   item.Visibility=viewModel.ShowingSavedList && item.Tag is "Status" ? Visibility.Collapsed : Visibility.Visible;
    item.IsChecked = item.Tag is string key && Enum.TryParse<AppSortColumn>(key, out var sort)
-    ? viewModel.IsSortedBy(sort, item.CommandParameter is "Descending") : viewModel.ShowSeparateRecords;
+    && viewModel.IsSortedBy(sort, item.CommandParameter is "Descending");
   }
  }
  private void OnSortList(object sender,RoutedEventArgs e)
  {
   if(sender is MenuItem { Tag: string key } item && Enum.TryParse<AppSortColumn>(key,out var sort))
    viewModel.SetSort(sort, item.CommandParameter is "Descending");
- }
- private void OnSeparateRecords(object sender,RoutedEventArgs e)
- {
-  viewModel.ShowSeparateRecords=((MenuItem)sender).IsChecked;
-  viewModel.AllApps=true;
  }
  private void OnRowPointerDown(object sender,MouseButtonEventArgs e)
  {
@@ -193,37 +187,13 @@ public partial class MainWindow:Window
  private async void OnSettings(object sender,RoutedEventArgs e)
  {
   if(ModalActive||headerClosing||viewModel.RefreshOperationActive)return;
-  var options=viewModel.Options;
-  var settings=new ModalContent("Settings","Save","Cancel"){PreferredWidth=448};
-  CheckBox Switch(string label,bool value)
-  {
-   var toggle=new CheckBox{Content=label,FontSize=15,IsChecked=value,Margin=new(0,7,0,10)};
-   toggle.SetResourceReference(StyleProperty,"SettingsSwitch");
-   AutomationProperties.SetName(toggle,label);
-   settings.Body.Children.Add(toggle);
-   return toggle;
-  }
-  var startup=Switch("Scan when Upracadabra opens",options.AtStartup);
-  const string launchHint="Check installed apps using WinGet and the sources below. When off, open the saved list.";
-  AutomationProperties.SetHelpText(startup,launchHint);
-  settings.Add(launchHint,13,true,0);
-  var store=Switch("Check the Microsoft Store",options.CheckStore);
-  var publishers=Switch("Check publishers for updates",options.CheckPublishers);
-  publishers.ToolTip="Compare releases from app developers, including Adobe, Microsoft and GitHub projects. WinGet stays on.";
-  var motion=Switch("Play animations",options.Animations);
-  motion.ToolTip="Animate the header and progress indicators. Progress text and percentages always update.";
-  if(!AllowsMotion){motion.IsEnabled=false;motion.ToolTip="Windows has animations turned off.";}
-  AutomationProperties.SetHelpText(motion,(string)motion.ToolTip);
-  if(!await ShowModalAsync(settings)||headerClosing)return;
-  try
-  {
-   var next=options with{CheckStore=store.IsChecked==true,CheckPublishers=publishers.IsChecked==true,
-       AtStartup=startup.IsChecked==true,Animations=motion.IsChecked==true};
-   magicPaused=!next.Animations;
-   await viewModel.SaveOptionsAsync(next);
-  }
-  catch(Exception){await ShowErrorAsync("Couldn’t save settings. Check your preferences and try again.");}
-  finally{magicPaused=!viewModel.Options.Animations;if(!headerClosing)UpdateSummary();}
+  await ShowModalAsync(ModalContent.Settings(viewModel, AllowsMotion));
+ }
+ private void OnModalBackdrop(object sender, MouseButtonEventArgs e)
+ {
+  if(e.OriginalSource != ModalLayer || currentModal?.DismissOnBackdrop != true)return;
+  e.Handled=true;
+  CompleteModal(false);
  }
  private async void OnScanDetails(object sender, RoutedEventArgs e)
  {
@@ -247,7 +217,7 @@ public partial class MainWindow:Window
    }
    if (viewModel.StoreLimits.Length > 0) details.Add(viewModel.StoreLimits, 14, false, 6);
    if (viewModel.CoverageSummary.Length > 0)
-    details.Add(viewModel.Options.CheckStore ? "Store matches  ·  " + viewModel.CoverageSummary : viewModel.CoverageSummary, 13, true);
+    details.Add("Store matches  ·  " + viewModel.CoverageSummary, 13, true);
    if (viewModel.LastTimings is { } times)
    {
     var stages = new StackPanel();
@@ -259,7 +229,8 @@ public partial class MainWindow:Window
     Duration("Reading installed apps", times.Inventory);
     Duration("Checking sources", times.Source);
     Duration("Comparing versions", times.Comparison);
-    Duration("Extra wait for Store", times.StoreWait);
+    Duration("Waiting for Store list", times.StoreListWait);
+    Duration("Waiting for Store apps", times.StoreAppWait);
     Duration("Store desktop checks", times.Desktop);
     Duration("Confirming versions", times.Revalidation);
     var retained = viewModel.RegistrationCount - times.Installations;
@@ -275,7 +246,18 @@ public partial class MainWindow:Window
    }
   }
   foreach (var notice in viewModel.MainWarnings) details.Add(notice, 13, true, 6);
+  var manageApproval = false;
+  var approved = viewModel.DesktopStoreEnabled;
+  if (viewModel.DesktopStoreAvailable && (approved || !viewModel.ShowingSavedList && viewModel.DesktopCandidateCount > 0))
+  {
+   var link = new Button { Content = approved ? "Forget Store approval" : "Review Microsoft Terms",
+       HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 10, 0, 0) };
+   link.SetResourceReference(StyleProperty, "FlatLink");
+   link.Click += (_, _) => { manageApproval = true; CompleteModal(false); };
+   details.Body.Children.Add(link);
+  }
   await ShowModalAsync(details);
+  if (manageApproval) await ConfigureStoreAsync(forget: approved);
 
   static DockPanel Line(string label, string value)
   {
@@ -290,31 +272,35 @@ public partial class MainWindow:Window
    return line;
   }
  }
- private async Task ConfigureStoreAsync()
+ private async Task ConfigureStoreAsync(bool forget = false)
  {
+  if (forget != viewModel.DesktopStoreEnabled) return;
   if(IsHarness||presentationOnly||headerClosing||ModalActive||desktopStoreCancellation is not null)return;
   using var cancellation=new CancellationTokenSource();
   ModalContent? error=null;
-  var declined=false;
   try
   {
    desktopStoreCancellation=cancellation;
    await viewModel.ConfigureDesktopStoreAsync(async (terms,_)=>
    {
-    if(terms is null||!viewModel.Options.CheckStore)return false;
+    if ((terms is null) != forget) return false;
+    if (terms is null)
+    {
+     var confirm = new ModalContent("Forget Store approval?", "Forget", "Cancel");
+     confirm.Add("Desktop matching will pause until you accept Microsoft’s terms again. Store apps will still be checked.");
+     return await ShowModalAsync(confirm, cancellation.Token);
+    }
     var review=ModalContent.DesktopStoreReview(terms,OpenUri);
     var accepted=await ShowModalAsync(review,cancellation.Token);
     if(headerClosing||cancellation.IsCancellationRequested)return false;
-    declined=!accepted;
     if(accepted){checkingDesktop=true;UpdateHeaderMagic();UpdateRefreshPresentation();}
     return accepted;
    },cancellation.Token);
-   if(declined&&!headerClosing)await viewModel.SaveOptionsAsync(viewModel.Options with { CheckStore=false });
   }
   catch(OperationCanceledException) { }
-  catch(InvalidDataException){error=ModalContent.Error("The Store agreement changed or can’t be verified. Desktop checks remain off. Review the terms again or use Microsoft Store.");}
+  catch(InvalidDataException){error=ModalContent.Error("Microsoft’s terms changed or couldn’t be verified. Review them again in Scan details.");}
   catch(TimeoutException){error=ModalContent.Error("Microsoft Store didn’t respond in time. Try again later.");}
-  catch(Exception ex){error=ModalContent.Error("Couldn’t change desktop Store checks. Check the setting and try again.",$"0x{ex.HResult:X8}");}
+  catch(Exception ex){error=ModalContent.Error("Couldn’t save your choice. Try again in Scan details.",$"0x{ex.HResult:X8}");}
   finally{checkingDesktop=false;desktopStoreCancellation=null;if(!headerClosing)UpdateSummary();}
   if(error is not null&&!headerClosing)await ShowModalAsync(error);
  }

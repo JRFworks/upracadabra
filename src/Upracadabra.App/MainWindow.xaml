@@ -251,7 +251,7 @@
     <Button x:Name="AboutButton" Style="{StaticResource ToolButton}" Click="OnAbout" KeyboardNavigation.TabIndex="6" ToolTip="About Upracadabra (Alt+A)" AutomationProperties.Name="About Upracadabra and its own updates">
      <Path Stroke="{DynamicResource Ink}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M10,1 A9,9 0 1 1 9.99,1 Z M10,9 V14 M10,5.6 V6"/>
     </Button>
-    <Button x:Name="DesktopStoreButton" Style="{StaticResource ToolButton}" Click="OnSettings" KeyboardNavigation.TabIndex="7" ToolTip="Settings" AutomationProperties.Name="Settings">
+    <Button x:Name="SettingsButton" Style="{StaticResource ToolButton}" Click="OnSettings" KeyboardNavigation.TabIndex="7" ToolTip="Settings" AutomationProperties.Name="Settings">
      <Path Stroke="{DynamicResource Ink}" StrokeThickness="1.55" StrokeLineJoin="Round" Width="21" Height="21" Stretch="Uniform"
            Data="M10,1 H14 L15,3.7 17,4.9 20,4.5 22.1,8 20.2,10.5 V13.5 L22.1,16 20,19.5 17,19.1 15,20.3 14,23 H10 L9,20.3 7,19.1 4,19.5 1.9,16 3.8,13.5 V10.5 L1.9,8 4,4.5 7,4.9 9,3.7Z M12,8.4 A3.6,3.6 0 1 1 11.99,8.4 Z"/>
     </Button>
@@ -322,7 +322,7 @@
     EnableRowVirtualization="True" EnableColumnVirtualization="True" KeyboardNavigation.TabIndex="8" AutomationProperties.Name="Applications and updates">
     <DataGrid.ContextMenu>
      <ContextMenu Background="{DynamicResource Raised}" Foreground="{DynamicResource Ink}" Opened="OnSortOpened"
-                  AutomationProperties.Name="Sort and group apps" FontSize="14" FontFamily="Segoe UI Variable, Segoe UI">
+                  AutomationProperties.Name="Sort apps" FontSize="14" FontFamily="Segoe UI Variable, Segoe UI">
       <ContextMenu.Template>
        <ControlTemplate TargetType="ContextMenu">
         <Border Background="{TemplateBinding Background}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
@@ -368,10 +368,6 @@
       <MenuItem Header="Installed version (newest first)" Tag="InstalledVersion" CommandParameter="Descending" Click="OnSortList"/>
       <MenuItem Header="Installed version (oldest first)" Tag="InstalledVersion" Click="OnSortList"/>
       <MenuItem Header="Update status" Tag="Status" Click="OnSortList"/>
-      <Separator Margin="8,5">
-       <Separator.Template><ControlTemplate TargetType="Separator"><Border Height="1" Background="{DynamicResource Line}"/></ControlTemplate></Separator.Template>
-      </Separator>
-      <MenuItem Header="Show related records separately" IsCheckable="True" Click="OnSeparateRecords"/>
      </ContextMenu>
     </DataGrid.ContextMenu>
     <DataGrid.Columns>
@@ -524,7 +520,7 @@
            Foreground="{DynamicResource Gold}" FontSize="13" Padding="4" Visibility="Collapsed"
            AutomationProperties.Name="Details for the selected app"/>
    <DockPanel Grid.Column="1" LastChildFill="True">
-    <Button DockPanel.Dock="Right" Style="{StaticResource ToolButton}" Margin="10,0,0,0" Click="OnSortMenu" ToolTip="Sort and group apps" AutomationProperties.Name="Sort and group apps">
+    <Button DockPanel.Dock="Right" Style="{StaticResource ToolButton}" Margin="10,0,0,0" Click="OnSortMenu" ToolTip="Sort apps" AutomationProperties.Name="Sort apps">
      <Path Stroke="{DynamicResource Muted}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M1,2 H11 M1,7 H8 M1,12 H5 M15,2 V15 M11,11 L15,15 19,11"/>
     </Button>
     <Button x:Name="ScanDetailsButton" DockPanel.Dock="Right" Style="{StaticResource FlatLink}" Foreground="{DynamicResource Gold}" FontSize="13" Margin="16,0,0,0" Padding="4" Click="OnScanDetails" Content="Scan details"/>
@@ -535,7 +531,7 @@
   </Border>
   </Grid>
  </Grid>
- <Grid x:Name="ModalLayer" Visibility="Collapsed" Background="#BA070815" Panel.ZIndex="100" KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.ControlTabNavigation="Cycle" KeyboardNavigation.DirectionalNavigation="Contained">
+ <Grid x:Name="ModalLayer" MouseLeftButtonDown="OnModalBackdrop" Visibility="Collapsed" Background="#BA070815" Panel.ZIndex="100" KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.ControlTabNavigation="Cycle" KeyboardNavigation.DirectionalNavigation="Contained">
   <Border x:Name="ModalCard" Background="{DynamicResource Raised}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="18" Padding="26" Margin="24" MaxWidth="640" MaxHeight="580" HorizontalAlignment="Center" VerticalAlignment="Center" Width="{Binding Content.PreferredWidth,ElementName=ModalPresenter}" Height="{Binding Content.PreferredHeight,ElementName=ModalPresenter}" FocusManager.IsFocusScope="True">
    <ContentControl x:Name="ModalPresenter" KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.ControlTabNavigation="Cycle"/>
   </Border>

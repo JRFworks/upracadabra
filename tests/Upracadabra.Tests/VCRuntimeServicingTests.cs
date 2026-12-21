@@ -16,11 +16,12 @@ public sealed class VCRuntimeServicingTests
     private const string Current = "14.51.36001";
 
     [Fact]
-    public async Task DisablingPublishersKeepsAnUnverifiedRuntimeDownloadHidden()
+    public async Task FailedPublisherCheckKeepsAnUnverifiedRuntimeDownloadHidden()
     {
         var app = App();
-        var catalog = new DownloadCatalog(Proof(app), "14.52.37001.0");
-        var result = await new ProviderCatalogResolver(catalog, [], [], checkPublishers: false).ResolveAsync(app, default);
+        var catalog = new DownloadCatalog(Proof(app), "14.52.37001.0") { Unavailable = true };
+        var result = await new ProviderCatalogResolver(catalog, [], []).ResolveAsync(app, default);
+        Assert.Contains("Microsoft download check failed", result.Evidence);
         Assert.Equal("14.52.37005.0", result.Latest!.Version);
         Assert.Null(result.RuntimeDownload!.Version);
         var now = DateTimeOffset.UtcNow;
@@ -88,8 +89,9 @@ public sealed class VCRuntimeServicingTests
     private sealed class DownloadCatalog(InstalledServicingAssessment proof, string? version)
         : Catalog(proof, "14.52.37005.0"), IRuntimeDownloadSource
     {
+        public bool Unavailable { get; init; }
         public Task<RuntimeDownload> ReadRuntimeDownloadAsync(string architecture, CancellationToken token)
-            => Task.FromResult(new RuntimeDownload(architecture, version, DateTimeOffset.UtcNow));
+            => Unavailable ? throw new TimeoutException() : Task.FromResult(new RuntimeDownload(architecture, version, DateTimeOffset.UtcNow));
     }
 
     [Theory]

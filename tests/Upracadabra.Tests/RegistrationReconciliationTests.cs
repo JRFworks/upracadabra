@@ -229,9 +229,12 @@ public sealed class RegistrationReconciliationTests
         Assert.Equal(member.CatalogPackageId,action.Installed.CatalogPackageId);
         Assert.True(vm.CanApplyUpdate(action));
         Assert.False(vm.CanApplyUpdate(parent));
-        vm.ShowSeparateRecords=true;
+        vm.UpdatesOnly=true;
+        vm.SetSort(AppSortColumn.Publisher, true);
+        Assert.True(vm.UpdatesOnly);
+        Assert.Equal(member.CatalogPackageId,Assert.Single(vm.VisibleApps).Installed.CatalogPackageId);
         Assert.Equal(member.CatalogPackageId,Assert.Single(vm.AutomaticUpdateQueue).Installed.CatalogPackageId);
-        vm.ShowSeparateRecords=false;
+        vm.AllApps=true;
         Show(inactive);
         Assert.Single(vm.VisibleApps);
         Assert.Empty(vm.AutomaticUpdateQueue);
@@ -248,10 +251,8 @@ public sealed class RegistrationReconciliationTests
         last.Dispose();
         last.Dispose();
         Assert.Equal(new ScanTally(0,1,app.Name),activity.Read());
-        Assert.Equal(new ScanTally(1,2,app.Name),activity.Read(separately:true));
         first.Dispose();
         Assert.Equal(new ScanTally(1,1),activity.Read());
-        Assert.Equal(new ScanTally(2,2),activity.Read(separately:true));
     }
 
     [Fact]
@@ -274,11 +275,11 @@ public sealed class RegistrationReconciliationTests
         Assert.Contains(Full(older),RowDetailsFormatter.Format(owner));
         vm.SearchText="1.0.0.0";
         Assert.Same(owner,Assert.Single(vm.VisibleApps));
-        vm.ShowSeparateRecords=true;
-        Assert.Equal(older.CatalogPackageId,Assert.Single(vm.VisibleApps).Installed.CatalogPackageId);
+        vm.SetSort(AppSortColumn.InstalledVersion, true);
+        Assert.True(vm.AllApps);
+        Assert.Same(owner,Assert.Single(vm.VisibleApps));
         vm.SearchText="";
-        Assert.Equal(2,vm.VisibleApps.Count);
-        vm.ShowSeparateRecords=false;
+        Assert.Single(vm.VisibleApps);
         Assert.Equal(1,vm.TotalCount);
         scan.Partial=true;
         vm.SetSnapshot(await coordinator.RefreshAsync(default));

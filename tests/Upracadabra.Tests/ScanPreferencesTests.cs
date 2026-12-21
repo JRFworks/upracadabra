@@ -1,4 +1,6 @@
 using System.IO;
+using System.Windows;
+using System.Windows.Controls;
 using Upracadabra.App;
 using Upracadabra.Core.Catalog;
 using Upracadabra.Core.Inventory;
@@ -10,6 +12,73 @@ namespace Upracadabra.Tests;
 public sealed class ScanPreferencesTests : IInventoryReader, ICatalogResolver
 {
     private int reads;
+    private void WithSettings(Action<MainWindowViewModel, DirectoryInfo> test)
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var folder = Directory.CreateTempSubdirectory("upr-settings-");
+                var prefs = new ScanPreferences(folder.FullName);
+                var vm = new MainWindowViewModel(new RefreshCoordinator(this, this, preferences: prefs));
+                try { test(vm, folder); }
+                finally { folder.Delete(true); }
+            }
+            catch (Exception ex) { failure = ex; }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+    }
+
+    [Fact]
+    public void OnlyStartupAndMotionAreVisibleAndEachChangeIsSavedBeforeDismissal() => WithSettings((vm, folder) =>
+    {
+        var panel = ModalContent.Settings(vm, allowsMotion: true);
+        var switches = panel.Body.Children.OfType<CheckBox>().ToArray();
+        Assert.Equal(new[] { "Scan when Upracadabra opens", "Play animations" }, switches.Select(s => s.Content.ToString()));
+        Assert.All(switches, s => Assert.True(s.IsChecked));
+        Assert.DoesNotContain(panel.Body.Children.OfType<TextBlock>(), b => b.Visibility == Visibility.Visible);
+        Assert.Equal("Close", panel.CancelButton.Content);
+        Assert.Equal(Visibility.Collapsed, panel.ConfirmButton.Visibility);
+        Assert.True(panel.DismissOnBackdrop);
+        Assert.False(ModalContent.Error("test").DismissOnBackdrop);
+        panel.Measure(new Size(410, 600));
+        panel.Arrange(new Rect(0, 0, 410, panel.DesiredSize.Height));
+        var center = panel.CancelButton.TranslatePoint(new Point(panel.CancelButton.ActualWidth / 2, 0), panel);
+        Assert.InRange(center.X, 204, 206);
+
+        switches[0].IsChecked = false;
+        Assert.Equal(new ScanOptions(AtStartup: false), new ScanPreferences(folder.FullName).Current);
+        switches[1].IsChecked = false;
+        Assert.Equal(new ScanOptions(AtStartup: false, Animations: false), vm.Options);
+        switches[0].IsChecked = true;
+        Assert.Equal(new ScanOptions(Animations: false), new ScanPreferences(folder.FullName).Current);
+        var reduced = ModalContent.Settings(vm, allowsMotion: false);
+        Assert.False(reduced.Body.Children.OfType<CheckBox>().Last().IsEnabled);
+        Assert.Equal(0, reads);
+    });
+
+    [Fact]
+    public void WriteFailureRestoresTheSwitchAndDoesNotChangeOtherPreferences() => WithSettings((vm, folder) =>
+    {
+        var panel = ModalContent.Settings(vm, allowsMotion: true);
+        var startup = panel.Body.Children.OfType<CheckBox>().First();
+        var error = Assert.Single(panel.Body.Children.OfType<TextBlock>());
+        var blocked = Directory.CreateDirectory(Path.Combine(folder.FullName, "scan-settings.json"));
+        startup.IsChecked = false;
+        Assert.True(startup.IsChecked);
+        Assert.Equal(new ScanOptions(), vm.Options);
+        Assert.Equal(Visibility.Visible, error.Visibility);
+        blocked.Delete();
+        startup.IsChecked = false;
+        Assert.False(startup.IsChecked);
+        Assert.Equal(Visibility.Collapsed, error.Visibility);
+        Assert.False(new ScanPreferences(folder.FullName).Current.AtStartup);
+    });
+
     public Task<InventorySnapshot> ReadAsync(CancellationToken token)
     {
         reads++;
@@ -31,7 +100,7 @@ public sealed class ScanPreferencesTests : IInventoryReader, ICatalogResolver
             await cache.SaveAsync(new([new(app, result, AppStatus.UpdateAvailable, false)], [], then, then, true), default);
             MainWindowViewModel Start() => new(new RefreshCoordinator(this, this,
                 preferences: new ScanPreferences(directory.FullName)), cache);
-            await Start().SaveOptionsAsync(new(AtStartup: false));
+            Assert.True(Start().TrySaveOptions(new(AtStartup: false)));
             var saved = Start();
             await saved.InitializeAsync();
             Assert.Equal(0, reads);
@@ -50,7 +119,7 @@ public sealed class ScanPreferencesTests : IInventoryReader, ICatalogResolver
             Assert.Contains("Saved", saved.InventorySummary);
             saved.UpdatesOnly = true;
             Assert.Contains("Check now", saved.EmptyMessage);
-            await saved.SaveOptionsAsync(saved.Options with { AtStartup = true });
+            Assert.True(saved.TrySaveOptions(saved.Options with { AtStartup = true }));
             Assert.Equal(0, reads);
             var automatic = Start();
             var changed = new HashSet<string?>();
@@ -77,8 +146,8 @@ public sealed class ScanPreferencesTests : IInventoryReader, ICatalogResolver
         try
         {
             var first = new ScanPreferences(directory.FullName);
-            Assert.True(first.Current.CheckStore && first.Current.AtStartup && first.Current.Animations);
-            first.Save(new(false, false, false));
+            Assert.Equal(new ScanOptions(), first.Current);
+            first.Save(new(AtStartup: false, Animations: false));
             var second = new ScanPreferences(directory.FullName);
             Assert.Equal(first.Current, second.Current);
             var vm = new MainWindowViewModel(new RefreshCoordinator(this, this, preferences: second));
@@ -89,13 +158,13 @@ public sealed class ScanPreferencesTests : IInventoryReader, ICatalogResolver
             Assert.Equal(1, reads);
             Assert.NotNull(vm.LastTimings);
             Assert.True(vm.LastTimings.Inventory >= TimeSpan.Zero);
-            Assert.False(vm.Options.CheckStore);
+            Assert.False(vm.Options.AtStartup);
         }
         finally { directory.Delete(true); }
     }
 
     [Fact]
-    public void ExistingPreferencesKeepPublisherChecksAndNewChoicePersistsIndependently()
+    public void OldSkippedStoreSettingDefersTheInvitationWithoutGrantingApproval()
     {
         var directory = Directory.CreateTempSubdirectory("upr-settings-");
         try
@@ -103,9 +172,9 @@ public sealed class ScanPreferencesTests : IInventoryReader, ICatalogResolver
             File.WriteAllText(Path.Combine(directory.FullName, "scan-settings.json"),
                 """{"CheckStore":false,"AtStartup":true,"Animations":false}""");
             var prefs = new ScanPreferences(directory.FullName);
-            Assert.Equal(new ScanOptions(false, true, false, true), prefs.Current);
-            prefs.Save(prefs.Current with { CheckPublishers = false, CheckStore = true });
-            Assert.Equal(new ScanOptions(true, true, false, false), new ScanPreferences(directory.FullName).Current);
+            Assert.Equal(new ScanOptions(Animations: false, DesktopTermsDeferred: true), prefs.Current);
+            prefs.Save(prefs.Current with { Animations = true });
+            Assert.Equal(new ScanOptions(DesktopTermsDeferred: true), new ScanPreferences(directory.FullName).Current);
         }
         finally { directory.Delete(true); }
     }
@@ -121,11 +190,9 @@ public sealed class ScanPreferencesTests : IInventoryReader, ICatalogResolver
         {
             File.WriteAllText(Path.Combine(directory.FullName, "scan-settings.json"), json);
             var prefs = new ScanPreferences(directory.FullName);
-            Assert.False(prefs.Current.CheckStore);
-            Assert.False(prefs.Current.CheckPublishers);
             Assert.False(prefs.Current.AtStartup);
             prefs.Save(new());
-            Assert.True(new ScanPreferences(directory.FullName).Current.CheckStore);
+            Assert.Equal(new ScanOptions(), new ScanPreferences(directory.FullName).Current);
         }
         finally { directory.Delete(true); }
     }

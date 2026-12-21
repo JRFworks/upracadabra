@@ -11,6 +11,7 @@
     <Using Include="System.Net.Http" />
     <Compile Include="../../src/Upracadabra.App/ModalContent.cs" Link="ModalContent.cs" />
     <Compile Include="../../src/Upracadabra.App/ModalContent.AppDetails.cs" Link="ModalContent.AppDetails.cs" />
+    <Compile Include="../../src/Upracadabra.App/ModalContent.Settings.cs" Link="ModalContent.Settings.cs" />
     <Compile Include="../../src/Upracadabra.App/ModalContent.Results.cs" Link="ModalContent.Results.cs" />
     <Page Include="../../src/Upracadabra.App/UpdateProgressContent.xaml" Link="UpdateProgressContent.xaml" />
     <Compile Include="../../src/Upracadabra.App/UpdateProgressContent.cs" Link="UpdateProgressContent.cs" />

@@ -27,27 +27,26 @@ public sealed class StoreRefreshTests
     private sealed class Progress(Action<CatalogResult> callback) : IProgress<CatalogResult> { public void Report(CatalogResult value) => callback(value); }
     private sealed class Inventory : IInventoryReader { public Task<InventorySnapshot> ReadAsync(CancellationToken ct) => Task.FromResult(new InventorySnapshot([StorePrecedenceTests.NativeRow().Installed], [], DateTimeOffset.UtcNow)); }
     [Fact]
-    public async Task TurningOffTheStoreBypassesBothPathsAndStillCountsCompletions()
+    public async Task DeferringTermsStillRunsStoreChecksAndCountsCompletions()
     {
         var store = new Store();
         var native = new Resolver { Pending = new(TaskCreationOptions.RunContinuationsAsynchronously) };
         var desktop = new Desktop();
         var coordinator = new RefreshCoordinator(new Inventory(), new StoreSupplementingResolver(native, store), desktopStore: desktop);
-        Assert.True(coordinator.Preferences.Current.CheckStore);
-        coordinator.Preferences.Save(new(CheckStore: false));
+        coordinator.Preferences.Save(new(AtStartup: false, DesktopTermsDeferred: true));
         var pending = coordinator.RefreshAsync(default);
         Assert.True(SpinWait.SpinUntil(() => coordinator.Tally?.CurrentApp is not null, TimeSpan.FromSeconds(2)));
         Assert.Equal(new ScanTally(0,1,StorePrecedenceTests.NativeRow().Installed.Name), coordinator.Tally);
         native.Pending.SetResult(StorePrecedenceTests.NativeRow().Catalog);
         var row = Assert.Single((await pending).Rows);
-        Assert.Null(row.Catalog.Store);
+        Assert.NotNull(row.Catalog.Store);
         Assert.Equal(new ScanTally(1,1), coordinator.Tally);
-        Assert.Equal(0, store.Resets);
-        Assert.Equal(0, desktop.Checks);
-        coordinator.Preferences.Save(new());
-        await coordinator.RefreshAsync(default);
         Assert.Equal(1, store.Resets);
         Assert.Equal(1, desktop.Checks);
+        coordinator.Preferences.Save(new());
+        await coordinator.RefreshAsync(default);
+        Assert.Equal(2, store.Resets);
+        Assert.Equal(2, desktop.Checks);
     }
 
     [Fact]

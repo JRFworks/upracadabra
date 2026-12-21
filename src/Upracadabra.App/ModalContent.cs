@@ -35,12 +35,13 @@ internal sealed partial class ModalContent : UserControl
         VerticalAlignment=VerticalAlignment.Center, Margin=new(0,16,18,0), Visibility=Visibility.Collapsed
     };
     private bool batch;
+    internal bool DismissOnBackdrop { get; private init; }
     internal bool IsUpdatePanel { get; private set; }
     private string? separate;
     internal string Heading => title.Text;
     public double PreferredHeight { get; set; }=double.NaN;
     public double PreferredWidth { get; set; }=480;
-    internal ModalContent(string heading, string yes = "Yes", string no = "No", bool confirmation = true,bool showHeading = true)
+    internal ModalContent(string heading, string yes = "Yes", string no = "No", bool confirmation = true,bool showHeading = true, bool centerActions = false)
     {
         SetResourceReference(ForegroundProperty,"Ink"); FontSize=14;
         var layout=new Grid(); layout.RowDefinitions.Add(new(){Height=GridLength.Auto});layout.RowDefinitions.Add(new(){Height=new(1,GridUnitType.Star)});layout.RowDefinitions.Add(new(){Height=GridLength.Auto});Content=layout;
@@ -48,6 +49,7 @@ internal sealed partial class ModalContent : UserControl
         AutomationProperties.SetName(this,heading);title.Visibility=showHeading?Visibility.Visible:Visibility.Collapsed;layout.Children.Add(title);
         scroll=new ScrollViewer{Content=Body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};Grid.SetRow(scroll,1);layout.Children.Add(scroll);
         var footer=new DockPanel();
+        if(centerActions)footer.HorizontalAlignment=HorizontalAlignment.Center;
         Grid.SetRow(footer,2);layout.Children.Add(footer);
         var actions=Actions;DockPanel.SetDock(actions,Dock.Right);footer.Children.Add(actions);
         reminder.SetResourceReference(TextBlock.ForegroundProperty,"Muted");footer.Children.Add(reminder);
@@ -190,9 +192,9 @@ internal sealed partial class ModalContent : UserControl
     internal static ModalContent DesktopStoreReview(DesktopStoreTerms terms, Action<Uri> open)
     {
         if (!terms.Reviewable) throw new System.IO.InvalidDataException();
-        var content = new ModalContent("Microsoft Store updates", "Check now", "Skip Store")
+        var content = new ModalContent("Microsoft Store updates", "Check now", "Not now")
             { PreferredWidth = 462 };
-        content.CancelButton.ToolTip = "Turn off Microsoft Store checks in Settings.";
+        content.CancelButton.ToolTip = "Skip desktop matching. You can review the terms later in Scan details.";
         content.Add("To check app updates from the Microsoft Store, Windows may share your region, app names, IDs and versions with Microsoft.");
         if (!string.IsNullOrWhiteSpace(terms.Text)) content.Add(terms.Text, 13, false, 8);
         var url = new Uri(terms.Url!);
@@ -204,7 +206,7 @@ internal sealed partial class ModalContent : UserControl
         link.Click += (_, _) => open(url);
         content.Body.Children.Add(link);
         const string label = "I accept the Microsoft Store terms.";
-        var accept = new CheckBox { ToolTip = "Remember for future checks on this PC. Turn off in Settings.", Content = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap },
+        var accept = new CheckBox { ToolTip = "Remember for this Windows user. Manage approval in Scan details.", Content = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap },
             FontSize = 14, IsChecked = false, Margin = new(0, 12, 0, 4) };
         accept.SetResourceReference(StyleProperty, "SettingChoice");
         AutomationProperties.SetName(accept, label);

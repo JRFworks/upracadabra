@@ -77,10 +77,7 @@ public partial class MainWindow
   {
    case DetailRoute.Review: await ReviewAndApplyAppUpdateAsync(row, appUpdates); break;
    case DetailRoute.Scan: await viewModel.RefreshAsync(); break;
-   case DetailRoute.Settings:
-    if (viewModel.Options.CheckStore && !viewModel.DesktopStoreEnabled) await ConfigureStoreAsync();
-    else OnSettings(this, new());
-    break;
+   case DetailRoute.StoreTerms: await ConfigureStoreAsync(); break;
    default: OpenExternal(action); break;
   }
  }

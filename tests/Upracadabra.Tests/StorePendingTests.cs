@@ -92,6 +92,21 @@ public sealed class StorePendingTests
     }
 
     [Fact]
+    public void OnlyStoreListTimeOutsideComparisonCountsAsExtraWait()
+    {
+        var activity = new ScanActivity(2);
+        var from = TimeSpan.FromSeconds(10);
+        var end = TimeSpan.FromSeconds(20);
+        Assert.Equal(TimeSpan.Zero, activity.ListWaitDuring(from, end));
+        activity.SetReadingList(true, TimeSpan.FromSeconds(4));
+        Assert.Equal(end - from, activity.ListWaitDuring(from, end));
+        activity.SetReadingList(false, TimeSpan.FromSeconds(12));
+        Assert.Equal(TimeSpan.FromSeconds(2), activity.ListWaitDuring(from, end));
+        Assert.Equal(TimeSpan.Zero, activity.ListWaitDuring(TimeSpan.FromSeconds(13), end));
+        Assert.Equal(TimeSpan.FromSeconds(8), activity.ListWaitDuring(TimeSpan.Zero, end));
+    }
+
+    [Fact]
     public async Task ListRunsAlongsideOtherSourcesThenOnlyMissingIdentitiesNeedAQuery()
     {
         var runner = new Runner { Name = ClipName, Offer = true };
@@ -117,6 +132,8 @@ public sealed class StorePendingTests
         Assert.False(coordinator.StoreTally!.ReadingStoreList);
         Assert.Equal(2, coordinator.StoreTally.Completed);
         Assert.True(coordinator.LastTimings!.StoreWait >= TimeSpan.Zero);
+        Assert.InRange(coordinator.LastTimings.StoreListWait, TimeSpan.Zero, coordinator.LastTimings.StoreWait);
+        Assert.Equal(coordinator.LastTimings.StoreWait, coordinator.LastTimings.StoreListWait + coordinator.LastTimings.StoreAppWait);
         Assert.True(coordinator.LastTimings.Revalidation >= TimeSpan.Zero);
         Assert.Single(runner.Requests, r => r.Operation == StoreCliOperation.Pending);
         Assert.Equal([Clipchamp, StoreCliProtocol.ClipchampId],
@@ -166,6 +183,7 @@ public sealed class StorePendingTests
         try
         {
             await Task.WhenAll(ready.Task, control.Requested.Task).WaitAsync(TimeSpan.FromSeconds(6));
+            Assert.True(SpinWait.SpinUntil(() => coordinator.StoreTally?.ReadingStoreList == true, TimeSpan.FromSeconds(5)));
             Assert.Empty(vm.DetectedUpdates);
             Assert.Null(coordinator.CommittedSnapshot);
             Assert.Empty(vm.VisibleApps);
@@ -183,6 +201,7 @@ public sealed class StorePendingTests
         else
         {
             Assert.NotNull(coordinator.CommittedSnapshot);
+            Assert.True(coordinator.LastTimings!.StoreListWait > TimeSpan.Zero);
             Assert.Contains(vm.VisibleApps, r => r.Installed.Name == app.Name);
         }
     }
@@ -480,11 +499,11 @@ public sealed class StorePendingTests
         Assert.True(RowPresentation.HasNewerObservation(row, DateTimeOffset.UtcNow));
         Assert.Equal(new[] { "updates", "--apply", "false" }, Assert.Single(runner.Requests, x => x.Operation == StoreCliOperation.Pending).Arguments());
         runner.Requests.Clear();
-        preferences.Save(new(CheckStore: false));
+        preferences.Save(new(AtStartup: false, DesktopTermsDeferred: true));
         var next = await coordinator.RefreshAsync(default);
-        Assert.Null(next.StoreList);
-        Assert.Null(Assert.Single(next.Rows).Catalog.Store);
-        Assert.Empty(runner.Requests);
+        Assert.Equal(scan.StoreList, next.StoreList);
+        Assert.Equal(StoreCheckOutcome.UpdateAvailable, StorePreferencePolicy.GetOpinion(Assert.Single(next.Rows), DateTimeOffset.UtcNow));
+        Assert.Equal(new[] { "updates", "--apply", "false" }, Assert.Single(runner.Requests, x => x.Operation == StoreCliOperation.Pending).Arguments());
     }
 
     [Theory]

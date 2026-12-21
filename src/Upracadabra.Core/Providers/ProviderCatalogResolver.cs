@@ -12,17 +12,12 @@ public sealed class ProviderCatalogResolver : IProgressCatalogResolver
     private readonly ProviderObservationWork metadataWork;
     private readonly ProviderObservationWork nativeWork = new(["identity", "native"]);
     private readonly TimeSpan budget;
-    private readonly Lazy<ProviderCatalogResolver>? nativeOnly;
-    internal ProviderCatalogResolver WithoutPublishers => nativeOnly?.Value ?? this;
     public ProviderCatalogResolver(IReadOnlyCatalog catalog, IEnumerable<IReleaseMetadataProvider> providers,
-        IEnumerable<MetadataMapping> mappings, TimeProvider? timeProvider = null, TimeSpan? metadataBudget = null,
-        bool checkPublishers = true)
+        IEnumerable<MetadataMapping> mappings, TimeProvider? timeProvider = null, TimeSpan? metadataBudget = null)
     {
-        if (checkPublishers) nativeOnly = new(() => new(catalog, [], [], timeProvider, metadataBudget, false));
-        nativeResolver = new(catalog, checkPublishers);
-        registered = checkPublishers ? providers.ToDictionary(provider => provider.ProviderId, StringComparer.Ordinal)
-            : new Dictionary<string, IReleaseMetadataProvider>();
-        reviewed = checkPublishers ? mappings.Take(17).ToArray() : [];
+        nativeResolver = new(catalog);
+        registered = providers.ToDictionary(provider => provider.ProviderId, StringComparer.Ordinal);
+        reviewed = mappings.Take(17).ToArray();
         clock = timeProvider ?? TimeProvider.System; metadataWork = new(registered.Keys);
         budget = metadataBudget ?? TimeSpan.FromSeconds(12);
         if (reviewed.Length > 16 || budget <= TimeSpan.Zero || budget > TimeSpan.FromSeconds(15)) throw new ArgumentOutOfRangeException(nameof(metadataBudget));
@@ -140,13 +135,14 @@ public sealed class ProviderCatalogResolver : IProgressCatalogResolver
             {
                 if (!registered.TryGetValue(mapping.ProviderId, out var provider)) throw new InvalidOperationException("Metadata provider is not registered.");
                 observation = await metadataWork.InvokeAsync(mapping.ProviderId, ct => provider.ObserveAsync(mapped, app.InstalledVersion, ct), token, budget, clock);
-                if (observation.Binding != mapped || observation.OfficialPage is { } page && (page != mapping.OfficialPage || !OfficialPagePolicy.IsPageUri(page)))
+                var python = mapping is { ProviderId: WindowsPublisherReleases.Id, PackageId: WindowsPublisherReleases.Python };
+                var expectedPage = python ? WindowsPublisherReleases.PythonReleasePage(observation.Version, mapping.NativeChannel) : mapping.OfficialPage;
+                if (observation.Binding != mapped || observation.OfficialPage is { } page && (page != expectedPage || !OfficialPagePolicy.IsPageUri(page)))
                     throw new InvalidOperationException("Metadata provider changed its binding or reviewed official page.");
                 observation = observation with { Relation = app.ConflictingVersions || (mapped.IndependentIdentity ? !mapped.ComparisonSupported : app.Channel is null)
                     || mapping.ProviderId == DesktopReleases.Id && !DesktopReleases.Comparable(mapping.PackageId, observation.Version, app.InstalledVersion)
                     ? VersionRelation.Unknown : NumericReleaseVersion.Compare(observation.Version,
-                        mapping is { ProviderId: WindowsPublisherReleases.Id, PackageId: WindowsPublisherReleases.Python }
-                            ? WindowsPublisherReleases.PythonVersion(app.Name, app.InstalledVersion) : app.InstalledVersion,
+                        python ? WindowsPublisherReleases.PythonVersion(app.Name, app.InstalledVersion) : app.InstalledVersion,
                         mapping.PackageId == "firefox-esr"),
                     Evidence = identityEvidence + " " + observation.Evidence };
             }

@@ -89,7 +89,7 @@ public static class DesktopStorePolicy
     {
         var replacements = Candidates(scan, now)
             .ToDictionary(r => r, r => Unverified(r.Catalog.Store!, DesktopCatalogIssue.TermsRequired,
-                "Desktop Store checks are off. Review Microsoft's terms to enable them."), (IEqualityComparer<AppRow>)ReferenceEqualityComparer.Instance);
+                "Review Microsoft’s terms to match this app in the Store."), (IEqualityComparer<AppRow>)ReferenceEqualityComparer.Instance);
         return Replace(scan, replacements, now);
     }
 }

@@ -125,10 +125,20 @@ public static class RowPresentation
     public static string InstalledVersion(AppRow row) =>
         !row.SharedRuntimeListedSeparately && row.Status is AppStatus.UpdateAvailable or AppStatus.NoNewerDownload && !row.IsStale
         && VCRuntimeServicingPolicy.ComparisonVersion(row.Installed, row.Catalog.Latest, row.Catalog.Servicing, DateTimeOffset.UtcNow) is { } floor
-        ? floor : row.Catalog.DisplayLatest is { Binding.ProviderId: WindowsPublisherReleases.Id,
-            Binding.PackageId: WindowsPublisherReleases.Python } publisher && publisher.Binding.Binds(row.Installed)
-            && WindowsPublisherReleases.PythonVersion(row.Installed.Name, row.Installed.InstalledVersion) is { } version
-        ? version : string.IsNullOrWhiteSpace(row.Installed.InstalledVersion) ? "Unknown" : row.Installed.InstalledVersion;
+        ? floor : PythonDisplayVersion(row) ?? (string.IsNullOrWhiteSpace(row.Installed.InstalledVersion) ? "Unknown" : row.Installed.InstalledVersion);
+
+    // The installer build stays intact for WinGet, identity checks and post-install verification.
+    private static string? PythonDisplayVersion(AppRow row)
+    {
+        var app = row.Installed;
+        if (app is not { Publisher: "Python Software Foundation", InstallerType: "exe", ConflictingVersions: false }
+            || row.Catalog.IdentityConflict || app.HasConflictingKnownChannels
+            || WindowsPublisherReleases.PythonVersion(app.Name, app.InstalledVersion) is not { } version) return null;
+        if (row.Catalog.DisplayLatest?.Binding is { ProviderId: WindowsPublisherReleases.Id,
+            PackageId: WindowsPublisherReleases.Python } publisher && publisher.Binds(app)) return version;
+        return row.Catalog.NativeBinding is { ProviderId: "winget", SourceId: ManifestResolver.PublicSourceId } native
+            && native.Binds(app) && native.PackageId == "Python.Python." + Version.Parse(version).ToString(2) ? version : null;
+    }
     public static bool IsIndependentReference(AppRow row) => IsIndependentReference(row, DateTimeOffset.UtcNow);
     public static bool IsIndependentReference(AppRow row, DateTimeOffset now) => !row.IsStale && row.Catalog.VendorTarget is null && !row.Catalog.IdentityConflict && CurrentDisplay(row, now) is { Relation: VersionRelation.Unknown, Binding.IndependentIdentity: true } display
         && !string.IsNullOrWhiteSpace(display.Version) && display.Binding.Binds(row.Installed);
@@ -155,7 +165,7 @@ public static class RowPresentation
     public static string? PublisherAction(AppRow row, DateTimeOffset now) =>
         UseFirefoxGuide(row, now) ? "Update guide" :
         GetPageAction(row, now) is { Binding.ProviderId: WindowsPublisherReleases.Id } publisher
-            ? publisher.Binding.PackageId == WindowsPublisherReleases.Office ? "Update guide" : "Python site"
+            ? publisher.Binding.PackageId == WindowsPublisherReleases.Office ? "Update guide" : "Release page"
         : CurrentDisplay(row, now) is { Binding.ProviderId: DesktopReleases.Id } &&
         GetPageAction(row, now) is { Binding.ProviderId: DesktopReleases.Id } page
             ? page.Binding.PackageId switch

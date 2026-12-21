@@ -4,7 +4,7 @@ using Upracadabra.Core.Providers;
 
 namespace Upracadabra.Core.Catalog;
 
-public sealed class CatalogResolver(IReadOnlyCatalog catalog, bool checkPublishers = true) : ICatalogResolver
+public sealed class CatalogResolver(IReadOnlyCatalog catalog) : ICatalogResolver
 {
     public async Task<CatalogResult> ResolveAsync(InstalledApp installed, CancellationToken cancellationToken)
     {
@@ -211,7 +211,7 @@ public sealed class CatalogResolver(IReadOnlyCatalog catalog, bool checkPublishe
         // the manual check for a reviewable target, and keep its fallback unverified.
         var now = DateTimeOffset.UtcNow;
         var download = new RuntimeDownload(arch, null, now);
-        if (!checkPublishers || AppUpdates.AppUpdateEligibility.CanReview(new(originalInstalled, resolved, AppStatus.UpdateAvailable, false), now))
+        if (AppUpdates.AppUpdateEligibility.CanReview(new(originalInstalled, resolved, AppStatus.UpdateAvailable, false), now))
             return resolved with { RuntimeDownload = download };
         try
         {

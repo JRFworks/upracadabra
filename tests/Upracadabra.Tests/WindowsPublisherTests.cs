@@ -55,6 +55,42 @@ public sealed class WindowsPublisherTests
     private static ProviderCatalogResolver Resolver(BoundedMetadataClient http, Func<string,string,string?>? channel = null)
         => new(new IndependentInventoryBindingTests.EmptyCatalog(), [new WindowsPublisherReleases(http, channel)], []);
 
+    [Theory]
+    [InlineData(false, "3.12-64")]
+    [InlineData(true, "click-to-run")]
+    public async Task PublisherChannelsSurviveRestartWithoutGrantingAuthority(bool office, string channel)
+    {
+        var app = office ? Office : Runtime;
+        using var http = new BoundedMetadataClient(new Feed(office ? "[" + Current + "]" : "{\"versions\":[" + Python + "]}"));
+        var result = await Resolver(http, (_, _) => Channel).ResolveAsync(app, default);
+        var now = DateTimeOffset.UtcNow;
+        var row = AppStatusEvaluator.Evaluate(app, result, now);
+        Assert.Equal(channel, row.Catalog.DisplayLatest!.Binding.ReleaseChannel);
+        var directory = Directory.CreateTempSubdirectory("publisher-cache-");
+        try
+        {
+            var cache = new SnapshotCache(directory.FullName);
+            await cache.SaveAsync(new([row], ["Other source unavailable"], now, now, false), default);
+            var saved = Assert.Single(Assert.IsType<AppSnapshot>(await cache.LoadAsync(default)).Rows);
+            Assert.Null(cache.LastLoadIssue);
+            Assert.True(saved.IsStale);
+            Assert.Equal(ObservationState.Stale, saved.Catalog.DisplayLatest!.State);
+            Assert.Equal(channel, saved.Catalog.DisplayLatest.Binding.ReleaseChannel);
+            Assert.Null(ProviderPagePolicy.GetAction(saved, now));
+            Assert.Empty(saved.Catalog.OfficialPageActions);
+            Assert.False(AppUpdateEligibility.CanReview(saved, now));
+
+            foreach (var invalid in new[] { "stable", "3.12-32", "3.13-64", office ? "3.12-64" : "click-to-run" })
+            {
+                var bad = row.Catalog.DisplayLatest with { Binding = row.Catalog.DisplayLatest.Binding with { ReleaseChannel = invalid } };
+                await cache.SaveAsync(new([row with { Catalog = row.Catalog with { DisplayLatest = bad } }], [], now, now, true), default);
+                Assert.Null(await cache.LoadAsync(default));
+                Assert.NotNull(cache.LastLoadIssue);
+            }
+        }
+        finally { directory.Delete(true); }
+    }
+
     [Fact]
     public async Task PythonUsesVisiblePatchAndStableVariantWithoutFollowingPayloadLinks()
     {
@@ -68,13 +104,58 @@ public sealed class WindowsPublisherTests
         Assert.Equal(AppStatus.UpdateAvailable, row.Status);
         Assert.Equal("3.12.7", RowPresentation.InstalledVersion(row));
         Assert.Equal("3.12.8", RowPresentation.AvailableVersion(row));
-        Assert.Equal(WindowsPublisherReleases.PythonGuide, RowPresentation.GetPageUri(row, DateTimeOffset.UtcNow));
+        var expected = new Uri("https://www.python.org/downloads/release/python-3128/");
+        Assert.Equal(expected, RowPresentation.GetPageUri(row, DateTimeOffset.UtcNow));
+        var action = AppDetailsAction.For(row, DateTimeOffset.UtcNow);
+        Assert.Equal(DetailRoute.Page, action.Route);
+        Assert.Equal(expected, action.Page);
+        Assert.Contains("Release page", action.Label);
+        Assert.Null(RowPresentation.GetPageUri(row with { IsStale = true }, DateTimeOffset.UtcNow));
+        Assert.Null(RowPresentation.GetPageUri(row with { Installed = app with { Scope = "user" } }, DateTimeOffset.UtcNow));
         var summary = RowDetailsFormatter.NextStep(row, DateTimeOffset.UtcNow);
         Assert.Contains("WinGet", summary);
-        Assert.Contains("3.12", summary);
+        Assert.Contains("3.12.8", summary);
+        Assert.Contains("Windows installer (64-bit)", summary);
         Assert.DoesNotContain("publisher’s site", summary);
         Assert.False(AppUpdateEligibility.CanReview(row, DateTimeOffset.UtcNow));
         Assert.Equal("https://www.python.org/ftp/python/index-windows.json", Assert.Single(feed.Visits).AbsoluteUri);
+    }
+
+    [Fact]
+    public void PythonNativeDisplayUsesThePatchOnlyForTheBoundSeriesAndKeepsTheRegistration()
+    {
+        var app = Runtime;
+        var native = new ProviderBinding("winget", ManifestResolver.PublicSourceId, "Python.Python.3.12", app.Channel,
+            app.Identity, app.Scope, app.Architecture, app.ProductCode, app.PackageFamilyName)
+        {
+            BindIdentityEvidence = true, IdentityEvidence = app.IdentityEvidence, InstalledVersion = app.InstalledVersion,
+            InstalledPublisher = app.Publisher, InstalledName = app.Name
+        };
+        var catalog = new CatalogResult(MatchConfidence.High, CheckOutcome.Success, null, VersionRelation.Equal,
+            DateTimeOffset.UtcNow, "test") { NativeBinding = native };
+        var row = new AppRow(app, catalog, AppStatus.NoNewerCatalogVersion, false);
+        Assert.Equal("3.12.7", RowPresentation.InstalledVersion(row));
+        Assert.Equal("3.12.7150.0", row.Installed.InstalledVersion);
+        foreach (var other in new[] { native with { PackageId = "Python.Python.3.13" }, native with { SourceId = "unreviewed" },
+            native with { InstalledVersion = "3.12.7150.1" }, native with { Scope = "user" } })
+            Assert.Equal(app.InstalledVersion, RowPresentation.InstalledVersion(row with { Catalog = catalog with { NativeBinding = other } }));
+        Assert.Equal(app.InstalledVersion, RowPresentation.InstalledVersion(row with { Installed = app with { ConflictingVersions = true } }));
+    }
+
+    [Theory]
+    [InlineData("32", "32-bit", "x86")]
+    [InlineData("arm64", "ARM64", "arm64")]
+    public async Task PythonGuideNamesTheWindowsInstallerForThisVariant(string variant, string label, string arch)
+    {
+        var payload = Python.Replace("3.12-64", "3.12-" + variant);
+        var feed = new Feed("{\"versions\":[" + payload + "]}");
+        using var client = new BoundedMetadataClient(feed);
+        var app = Registration($"Python 3.12.7 ({label})", Runtime.Publisher, Runtime.InstalledVersion!,
+            Runtime.ProductCode!) with { Architecture = arch };
+        var result = await Resolver(client).ResolveAsync(app, default);
+        var row = AppStatusEvaluator.Evaluate(app, result, DateTimeOffset.UtcNow);
+        Assert.Contains($"Windows installer ({label})", RowDetailsFormatter.NextStep(row, DateTimeOffset.UtcNow));
+        Assert.False(AppUpdateEligibility.CanReview(row, DateTimeOffset.UtcNow));
     }
 
     [Fact]

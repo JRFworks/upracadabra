@@ -1,6 +1,6 @@
 using Upracadabra.Core.Catalog;
-using Upracadabra.Core.Inventory;
 using Upracadabra.Core.Providers;
+using Upracadabra.Core.Inventory;
 
 namespace Upracadabra.Core.Store;
 public sealed class StoreSupplementingResolver(ICatalogResolver inner, IStoreUpdateProvider store) : IProgressCatalogResolver, ICatalogRefreshLifecycle
@@ -8,12 +8,6 @@ public sealed class StoreSupplementingResolver(ICatalogResolver inner, IStoreUpd
     internal ICatalogResolver OtherSources => inner;
     internal IStoreInventoryScan? InventoryScan => store as IStoreInventoryScan;
     internal IStoreListReader? Pending => store as IStoreListReader;
-    internal ICatalogResolver ForScan(Refresh.ScanOptions options)
-    {
-        var selected = !options.CheckPublishers && inner is ProviderCatalogResolver providers
-            ? providers.WithoutPublishers : inner;
-        return !options.CheckStore ? selected : ReferenceEquals(inner, selected) ? this : new StoreSupplementingResolver(selected, store);
-    }
     public void BeginRefresh(CancellationToken token) { store.Reset(token); if (inner is ICatalogRefreshLifecycle lifecycle) lifecycle.BeginRefresh(token); }
     public Task<CatalogResult> ResolveAsync(InstalledApp app, CancellationToken token) => ResolveCoreAsync(app, true, null, token);
     public Task<CatalogResult> ResolveAfterSourceFailureAsync(InstalledApp app, CancellationToken token) => ResolveCoreAsync(app, false, null, token);

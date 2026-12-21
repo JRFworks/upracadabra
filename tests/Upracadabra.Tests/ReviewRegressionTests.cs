@@ -86,6 +86,39 @@ public sealed class ReviewRegressionTests
         Assert.Empty((await run.WaitAsync(TimeSpan.FromSeconds(5))).Rows);
     }
 
+    [Fact] public async Task SuccessfulSaveClearsLoadWarningEvenIfAnotherSourceWasUnavailable()
+    {
+        var directory = Directory.CreateTempSubdirectory("inventory-recovery-");
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(directory.FullName, "snapshot.json"), "{broken");
+            var cache = new SnapshotCache(directory.FullName);
+            var reader = new Reader(_ => Task.FromResult(new InventorySnapshot([App("replacement")], ["One source unavailable"], DateTimeOffset.UtcNow)));
+            var vm = new MainWindowViewModel(new RefreshCoordinator(reader, new Resolver((_, _) => Task.FromResult(Result))), cache);
+            await vm.InitializeAsync();
+            Assert.Contains("One source unavailable", vm.CoverageWarnings);
+            Assert.DoesNotContain(vm.CoverageWarnings, warning => warning.Contains("Saved inventory"));
+            Assert.Null(cache.LastLoadIssue);
+            var result = await cache.LoadAsync(default);
+            Assert.False(result!.Complete);
+            Assert.Equal("replacement", Assert.Single(result.Rows).Installed.Identity);
+        }
+        finally { directory.Delete(true); }
+    }
+
+    [Fact] public async Task InvalidSavedWarningCannotInterruptStartup()
+    {
+        var directory = Directory.CreateTempSubdirectory("upr-cache-");
+        try
+        {
+            var cache = new SnapshotCache(directory.FullName);
+            await cache.SaveAsync(Saved with { CoverageWarnings = [null!] }, default);
+            Assert.Null(await cache.LoadAsync(default));
+            Assert.NotNull(cache.LastLoadIssue);
+        }
+        finally { directory.Delete(true); }
+    }
+
     [Fact] public async Task CorruptSavedInventoryExplainsRecoveryAfterFailedRefresh()
     {
         var directory = Path.Combine(Path.GetTempPath(), "Upracadabra-tests-" + Guid.NewGuid()); Directory.CreateDirectory(directory);
@@ -94,6 +127,7 @@ public sealed class ReviewRegressionTests
             await File.WriteAllTextAsync(Path.Combine(directory, "snapshot.json"), "{broken");
             var vm = new MainWindowViewModel(new RefreshCoordinator(new Reader(_ => throw new UnauthorizedAccessException()), new Resolver((_, _) => Task.FromResult(Result))), new SnapshotCache(directory));
             await vm.InitializeAsync(); Assert.Contains(vm.CoverageWarnings, x => x.Contains("Saved inventory"));
+            Assert.Equal("{broken", await File.ReadAllTextAsync(Path.Combine(directory, "snapshot.json")));
         }
         finally { Directory.Delete(directory, true); }
     }

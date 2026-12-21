@@ -1,6 +1,7 @@
 using Upracadabra.Core.Catalog;
 using System.Text.Json;
 using Upracadabra.Core.Providers;
+using Upracadabra.Core.Inventory;
 
 namespace Upracadabra.Core.Refresh;
 
@@ -22,24 +23,26 @@ public sealed class SnapshotCache(string directory)
             await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 8192, true);
             var envelope = await JsonSerializer.DeserializeAsync<Envelope>(stream, cancellationToken: cancellationToken);
             if (envelope is null || envelope.Schema != 1 || envelope.Snapshot is null || envelope.Snapshot.Rows is null ||
-                envelope.Snapshot.CoverageWarnings is null || envelope.Snapshot.Rows.Count > 10000 ||
+                envelope.Snapshot.CoverageWarnings is null || envelope.Snapshot.CoverageWarnings.Any(w => w is null) ||
+                envelope.Snapshot.Rows.Count > 10000 ||
                 envelope.Snapshot.Rows.Any(x => x?.Installed is null || x.Catalog is null || string.IsNullOrWhiteSpace(x.Installed.Identity) ||
                     x.Installed.Name is null || x.Installed.Publisher is null || x.Installed.Origins is null || x.Installed.ObservedVersions is null ||
                     x.Installed.IdentityEvidence.Distinct().Count() != x.Installed.IdentityEvidence.Count ||
                     x.Installed.InstanceCorrelation is { IsBounded: false } ||
                     x.Catalog.Store is { IsBounded: false } ||
                     x.Catalog.Link is null || x.Catalog.Observations is null || x.Catalog.OfficialPageActions is null || x.Catalog.Observations.Count > 17 || x.Catalog.OfficialPageActions.Count > 17
-                    || x.Catalog.Observations.Any(observation => observation?.Binding is null || !ValidBinding(observation.Binding) || !Enum.IsDefined(observation.State) || !Enum.IsDefined(observation.Relation))
-                    || x.Catalog.DisplayLatest is { } display && (!ValidBinding(display.Binding) || !Enum.IsDefined(display.State) || !Enum.IsDefined(display.Relation))
-                    || x.Catalog.NativeBinding is { } native && !ValidBinding(native)
-                    || x.Catalog.OfficialPageActions.Any(action => action?.Binding is null || !ValidBinding(action.Binding) || action.Page is null)
+                    || x.Catalog.Observations.Any(observation => observation?.Binding is null || !ValidBinding(observation.Binding, x.Installed) || !Enum.IsDefined(observation.State) || !Enum.IsDefined(observation.Relation))
+                    || x.Catalog.DisplayLatest is { } display && (!ValidBinding(display.Binding, x.Installed) || !Enum.IsDefined(display.State) || !Enum.IsDefined(display.Relation))
+                    || x.Catalog.NativeBinding is { } native && !ValidBinding(native, x.Installed)
+                    || x.Catalog.OfficialPageActions.Any(action => action?.Binding is null || !ValidBinding(action.Binding, x.Installed) || action.Page is null)
                     || !Enum.IsDefined(x.Status) || !Enum.IsDefined(x.Catalog.Confidence) || !Enum.IsDefined(x.Catalog.Outcome) || !Enum.IsDefined(x.Catalog.Relation)))
                 throw new JsonException("Invalid cache schema.");
             // Cached claims retain provenance, but opening links requires a new foreground check.
             var oldStoreNotice = RefreshCoordinator.StoreWarning(envelope.Snapshot.Rows);
             return envelope.Snapshot with {
                 StoreList = null,
-                CoverageWarnings = envelope.Snapshot.CoverageWarnings.Where(w => w != oldStoreNotice).ToArray(),
+                CoverageWarnings = envelope.Snapshot.CoverageWarnings.Where(w => w != oldStoreNotice &&
+                    !w.StartsWith("Desktop Store checks are off for ", StringComparison.Ordinal)).ToArray(),
                 Rows = envelope.Snapshot.Rows.Select(x => x with { IsStale = true,
                 Status = x.Status is AppStatus.NoNewerCatalogVersion or AppStatus.InstalledNewer ? AppStatus.NotChecked : x.Status,
                 Catalog = x.Catalog with { Store = x.Catalog.Store is { } store ? store with { IsCached = true } : null, Latest = x.Catalog.Latest is { } latest ? latest with { InstallerUri = null } : null,
@@ -52,11 +55,21 @@ public sealed class SnapshotCache(string directory)
         { LastLoadIssue = "Saved inventory could not be loaded. Select Check now to rebuild it."; return null; }
     }
 
-    private static bool ValidBinding(ProviderBinding? binding) => binding is not null && binding.IdentityEvidence.Distinct().Count() == binding.IdentityEvidence.Count
-        && binding.InstanceCorrelation is not { IsBounded: false }
-        && (!binding.BindIdentityEvidence || binding.InstalledName is not null && binding.InstalledPublisher is not null)
-        && (!binding.IndependentIdentity || binding.IdentityEvidence.Count > 0 && binding.InstalledName is not null && binding.InstalledPublisher is not null
-            && binding.ReleaseChannel is "stable" or "esr");
+    private static bool ValidBinding(ProviderBinding? binding, InstalledApp app)
+    {
+        if (binding is null || binding.IdentityEvidence.Distinct().Count() != binding.IdentityEvidence.Count
+            || binding.InstanceCorrelation is { IsBounded: false }
+            || (binding.BindIdentityEvidence || binding.IndependentIdentity)
+                && (binding.InstalledName is null || binding.InstalledPublisher is null)) return false;
+        // Office and Python have product-specific channels. Recreate the same
+        // local mapping the scanner used, without contacting the provider.
+        if (binding.ProviderId == WindowsPublisherReleases.Id)
+            return binding.IndependentIdentity && binding.Binds(app)
+                && WindowsPublisherReleases.Mapping(app) is { } mapping
+                && binding.PackageId == mapping.PackageId && binding.SourceId == mapping.SourceId
+                && binding.ReleaseChannel == mapping.NativeChannel;
+        return !binding.IndependentIdentity || binding.IdentityEvidence.Count > 0 && binding.ReleaseChannel is "stable" or "esr";
+    }
 
     public async Task SaveAsync(AppSnapshot snapshot, CancellationToken cancellationToken)
     {
@@ -75,6 +88,7 @@ public sealed class SnapshotCache(string directory)
                 await stream.FlushAsync(cancellationToken); stream.Flush(flushToDisk: true);
             }
             cancellationToken.ThrowIfCancellationRequested(); File.Move(temporary, Path.Combine(root, "snapshot.json"), overwrite: true);
+            LastLoadIssue = null;
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); writes.Release(); }
     }
