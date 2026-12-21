@@ -42,7 +42,7 @@ internal sealed class WindowsDesktopCatalog : IDesktopCatalog
     public async Task<IReadOnlyList<StoreDesktopRegistration>> FindAsync(IReadOnlyList<Guid> codes, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if (!Accepted || codes.Count == 0) return [];
+        if (codes.Count == 0 || !Accepted && !Terms.NoAgreement) return [];
         var options = new CreateCompositePackageCatalogOptions
         {
             CompositeSearchBehavior = CompositeSearchBehavior.LocalCatalogs, InstalledScope = PackageInstallScope.Any

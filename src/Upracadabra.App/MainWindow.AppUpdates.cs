@@ -12,7 +12,9 @@ public partial class MainWindow
  private readonly AppUpdateMonitorLifetime monitorLifetime=new();
  private async void OnApplyAppUpdate(object sender,RoutedEventArgs e)
  {
-  if(IsHarness||presentationOnly||ownUpdates.BlocksOtherUpdates||(sender as Button)?.DataContext is not AppRow row||!viewModel.CanApplyUpdate(row))return;
+  if(IsHarness||presentationOnly||ownUpdates.BlocksOtherUpdates||(sender as Button)?.DataContext is not AppRow row)return;
+  if(row.OwnRelease is not null){await RunOwnInstallAsync(row);return;}
+  if(!viewModel.CanApplyUpdate(row))return;
   await ReviewAndApplyAppUpdateAsync(row,appUpdates);
  }
  private async Task ReviewAndApplyAppUpdateAsync(AppRow row,AppUpdateCoordinator updates,Func<AppUpdateReview,ModalContent>? reviewFactory=null)

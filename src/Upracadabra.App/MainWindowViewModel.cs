@@ -61,10 +61,18 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
     }
     private int updateCommandActive;
     private bool ownUpdateBusy;
+    internal Updates.OwnReleaseScanner? OwnScanner { get; set; }
+
+    internal bool CanReviewOwnUpdate(AppRow row) =>
+        AreUpdateActionsEnabled && !ShowingSavedList && !RefreshOperationActive &&
+        rowsByKey.TryGetValue(RowKey(row), out var current) && ReferenceEquals(current, row)
+        && OwnScanner?.Authorizes(row, clock.GetUtcNow()) == true;
+
+    internal AppRow? OwnUpdateRow => snapshot?.Rows.FirstOrDefault(CanReviewOwnUpdate);
     public bool HasUpdateCommand=>Volatile.Read(ref updateCommandActive)!=0;
     public bool AreUpdateActionsEnabled=>(!RefreshOperationActive||refreshPublishing)&&!IsRefreshing&&!IsUpdatingApp&&!HasUpdateCommand&&!ownUpdateBusy&&!dependencyChecking&&!completionRefreshRunning;
     public IReadOnlyList<AppRow> AutomaticUpdateQueue => snapshot?.Rows.Where(row =>
-        !row.SharedRuntimeListedSeparately && (!NativeReadsPaused || row.Catalog.VendorTarget is not null)
+        row.OwnRelease is null && !row.SharedRuntimeListedSeparately && (!NativeReadsPaused || row.Catalog.VendorTarget is not null)
         && AppUpdateEligibility.CanBatch(row,clock.GetUtcNow())).ToArray() ?? [];
     public int AutomaticUpdateCount => AutomaticUpdateQueue.Count;
     public bool CanStartBatch=>AutomaticUpdateCount>=2 && AreUpdateActionsEnabled;
@@ -132,6 +140,7 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
         {
             { Status: AppStatus.CheckFailed } => "Check failed",
             { IsStale: true } or { Status: AppStatus.NotChecked } => "Needs a new check",
+            { OwnRelease: not null } => "No published release",
             _ when RowPresentation.IsDesktopPreview(row) => "Local preview",
             { Status: AppStatus.Unmatched } when Core.Inventory.InstalledComponent.Identify(row.Installed) is not null
                 => "Windows or app components",
@@ -145,30 +154,16 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
     public string AppsTabName => (ShowingSavedList ? "Saved apps " : "All apps ") + TotalCount;
     public string UpdatesTabName => ShowingSavedList || snapshot is null ? "Updates, scan needed" : $"Updates {UpdateCount}";
     public int UpdateCount => snapshot?.Rows.Count(IsListedUpdate) ?? 0;
-    private bool IsListedUpdate(AppRow row) => !ShowingSavedList && !row.SharedOfficeUpdate && !row.SharedRuntimeListedSeparately && row.Status == AppStatus.UpdateAvailable
+    private bool IsListedUpdate(AppRow row) => row.OwnRelease is not null
+        ? !ShowingSavedList && RowPresentation.CanReviewOwnUpdate(row, clock.GetUtcNow())
+        : !ShowingSavedList && !row.SharedOfficeUpdate && !row.SharedRuntimeListedSeparately && row.Status == AppStatus.UpdateAvailable
         && (row.Catalog.Observations.Count == 0 && row.Catalog.NativeBinding is null && row.Catalog.Store is null
             && row.Catalog.RuntimeDownload is null || RowPresentation.HasNewerObservation(row, clock.GetUtcNow()));
     public int TotalCount => overview.Count;
     public string CoverageSummary { get; private set; } = "";
-    public bool DesktopStoreAvailable => desktopStore is not null;
-    public bool DesktopStoreEnabled => desktopStore?.Enabled == true;
-    public bool DesktopReviewRequired => desktopStore?.ReviewRequired == true;
-    public int DesktopCandidateCount => snapshot is null ? 0 : DesktopStorePolicy.Candidates(snapshot, clock.GetUtcNow()).Length;
-    // Only the outermost completed refresh may trigger an invitation. A cache load,
-    // selection change, timer tick or failed retry must never initiate a terms lookup.
-    private bool publishedScan, offeredSetup, offeredReview;
-    internal bool TakeStoreInvitation()
-    {
-        if (!publishedScan || RefreshOperationActive || !AreUpdateActionsEnabled || NativeReadsPaused ||
-            desktopStore is not { Enabled: false } || dependencyClosed || snapshot is null) return false;
-        publishedScan = false;
-        if (DesktopReviewRequired ? offeredReview : offeredSetup || Options.DesktopTermsDeferred) return false;
-        if (!DesktopStorePolicy.Candidates(snapshot, clock.GetUtcNow()).Any(row =>
-            row.Catalog.Store?.DesktopIssue == DesktopCatalogIssue.TermsRequired)) return false;
-        if (DesktopReviewRequired) offeredReview = true;
-        offeredSetup = true;
-        return true;
-    }
+    public bool DesktopStoreEnabled => Options.CheckStore && desktopStore?.Enabled == true;
+    internal Func<DesktopStoreTerms, CancellationToken, Task<bool>>? ReviewStoreTerms { get; set; }
+    private string? storeSetupIssue;
     public ScanOptions Options => coordinator.Preferences.Current;
     public ScanTimings? LastTimings => coordinator.LastTimings is { } timings && snapshot?.StartedAt == timings.StartedAt ? timings : null;
     public ScanTally? CurrentTally => RefreshPhaseMessage switch
@@ -178,29 +173,53 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
         "Checking desktop apps with Microsoft Store..." when IsRefreshing => desktopStore?.Tally,
         _ => null
     };
-    public ScanTally? DesktopTally => desktopStore?.Tally;
     internal bool TrySaveOptions(ScanOptions options) =>
         !dependencyClosed && !RefreshOperationActive && AreUpdateActionsEnabled && SavePreferences(options);
 
     private bool SavePreferences(ScanOptions options)
     {
         if (options == Options) return true;
-        try { coordinator.Preferences.Save(options); }
+        var storeChanged = options.CheckStore != Options.CheckStore;
+        try
+        {
+            if (storeChanged && !options.CheckStore) desktopStore?.Disable();
+            coordinator.Preferences.Save(options);
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+        if (storeChanged)
+        {
+            storeSetupIssue = null;
+            if (!options.CheckStore && snapshot is { } prior && !ShowingSavedList)
+            {
+                // Invalidate actions that depended on a Store decision. Do not
+                // silently switch those installations to a different installer.
+                var now = clock.GetUtcNow();
+                var rows = prior.Rows.Select(row => row.Catalog.Store is null ? row : row with
+                {
+                    Catalog = row.Catalog with { Store = null },
+                    IsStale = row.IsStale || StorePreferencePolicy.GetOpinion(row, now) != StoreCheckOutcome.Unknown,
+                    Status = StorePreferencePolicy.GetOpinion(row, now) != StoreCheckOutcome.Unknown ? AppStatus.NotChecked : row.Status
+                }).ToArray();
+                var warnings = prior.CoverageWarnings.Where(w => w != storeWarning).ToArray();
+                SetSnapshot(prior with { Rows = rows, CoverageWarnings = warnings, StoreList = null });
+            }
+            Changed(nameof(DesktopStoreEnabled));
+        }
         Changed(nameof(Options));
         Changed(nameof(EmptyMessage));
         return true;
     }
     private string? storeWarning;
     public IReadOnlyList<string> MainWarnings => CoverageWarnings.Where(w => w != storeWarning).ToArray();
-    public bool PartialStoreScan => !ShowingSavedList && snapshot is { } scan &&
-        (scan.StoreList is { Listed: null } || scan.Rows.Any(row =>
+    public bool PartialStoreScan => Options.CheckStore && !ShowingSavedList && snapshot is { } scan &&
+        (storeSetupIssue is not null || scan.StoreList is { Listed: null } || scan.Rows.Any(row =>
             row.Catalog.Store is { IsCached: false, Outcome: StoreCheckOutcome.Failed, TimedOut: true }));
     public string StoreLimits
     {
         get
         {
-            if (snapshot is null) return "";
+            if (storeSetupIssue is not null) return storeSetupIssue;
+            if (snapshot is null || !Options.CheckStore) return "";
             var missing = snapshot.Rows.Select(row => row.Catalog.Store)
                 .Where(s => s is { IsCached: false, Outcome: StoreCheckOutcome.Unsupported or StoreCheckOutcome.Failed }).ToArray();
             var skipped = missing.Count(s => s!.DesktopIssue == DesktopCatalogIssue.TermsRequired);
@@ -233,7 +252,8 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
     }
     private string DescribeCoverage()
     {
-        if (snapshot is null) return "";
+        if (snapshot is null || !Options.CheckStore || storeSetupIssue is not null ||
+            snapshot.StoreList is null && snapshot.Rows.All(r => r.Catalog.Store is null)) return "";
         var now = clock.GetUtcNow();
         var packages = snapshot.Rows.Where(r => r.Installed.InstallerType == "msix" && r.Installed.PackageFamilyName is not null).ToArray();
         var checkedCount = packages.Count(r => Upracadabra.Core.Store.StorePreferencePolicy.GetOpinion(r, now)
@@ -250,61 +270,27 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
         return packages.Length == 0 ? status : $"{status}  ·  {packaged}";
     }
 
-    public async Task ConfigureDesktopStoreAsync(Func<DesktopStoreTerms?, int, Task<bool>> review, CancellationToken cancellationToken)
+    private async Task<bool> PrepareStoreAsync(CancellationToken token)
     {
-        if (desktopStore is null || dependencyClosed || RefreshOperationActive || NativeReadsPaused && !desktopStore.Enabled) return;
-        using var command = TryBeginUpdateCommand();
-        if (command is null) return;
-        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, dependencyLifetime.Token);
-        var token = lifetime.Token;
-        var declined = false;
-        var changed = await desktopStore.ConfigureAsync(async terms =>
-        {
-            if (dependencyClosed || ownUpdateBusy || token.IsCancellationRequested) return false;
-            var confirmed = await review(terms, DesktopCandidateCount);
-            declined = terms is not null && !confirmed;
-            return confirmed && !dependencyClosed && !ownUpdateBusy && (!NativeReadsPaused || terms is null);
-        }, token);
-        if (dependencyClosed || token.IsCancellationRequested) return;
-        // Postponing a prompt never grants approval and never switches off packaged Store checks.
-        if (declined || changed)
-        {
-            offeredSetup = true;
-            if (!SavePreferences(Options with { DesktopTermsDeferred = !desktopStore.Enabled }) && declined)
-                throw new IOException("Could not remember the Microsoft Store prompt choice.");
-        }
-        if (!changed) return;
-        if (desktopStore.Enabled) offeredReview = false;
-        Changed(nameof(DesktopStoreEnabled));
-        if (snapshot is not { } scan) return;
-        if (!desktopStore.Enabled)
-        {
-            SetSnapshot(DesktopStorePolicy.WithoutDesktopResults(scan, clock.GetUtcNow()));
-            return;
-        }
-        // Approval is saved. Canceling the scan leaves future checks enabled.
+        storeSetupIssue = null;
+        if (!Options.CheckStore || desktopStore is null) return Options.CheckStore;
+        SetRefreshPhase("Checking Microsoft Store terms…");
         try
         {
-            var updated = await desktopStore.CheckAsync(scan, token);
+            var ready = await desktopStore.PrepareAsync(terms =>
+                ReviewStoreTerms?.Invoke(terms, token) ?? throw new InvalidOperationException("No review window."), token);
             token.ThrowIfCancellationRequested();
-            if (ReferenceEquals(snapshot, scan) && !dependencyClosed && !NativeReadsPaused) SetSnapshot(updated);
+            if (!ready && !SavePreferences(Options with { CheckStore = false }))
+                storeSetupIssue = "Store checks skipped. Couldn’t save your choice. Try again in Settings.";
+            return ready;
         }
-        catch (OperationCanceledException) when (!dependencyClosed && DesktopStoreEnabled && ReferenceEquals(snapshot, scan))
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch (Exception)
         {
-            var waiting = DesktopStorePolicy.Candidates(scan, clock.GetUtcNow()).ToDictionary(r => r, r =>
-                r.Catalog.Store! with { Outcome = StoreCheckOutcome.Unknown, DesktopIssue = null,
-                    Reason = "Desktop check canceled. Select Check now to try again." });
-            SetSnapshot(DesktopStorePolicy.Replace(scan, waiting, clock.GetUtcNow()));
-            throw;
-        }
-        finally
-        {
-            if (!dependencyClosed)
-            {
-                CoverageSummary = DescribeCoverage();
-                Changed(nameof(CoverageSummary));
-                Changed(nameof(DesktopStoreEnabled));
-            }
+            // An unavailable or unrecognized agreement isn't a refusal.
+            // Leave the preference intact and don't send this scan to the Store.
+            storeSetupIssue = "Couldn’t verify Microsoft Store terms. Select Check now to retry.";
+            return false;
         }
     }
     public DateTimeOffset? LastCheckedAt => snapshot?.CompletedAt;
@@ -531,6 +517,8 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
             // A rejected registration needs new evidence. Ageing the previous
             // catalog or Store result cannot establish the installed version.
             if (row is { IsStale:true, Status:AppStatus.NotChecked }) return row;
+            if (row.OwnRelease is { } own)
+                return own.IsFresh(now) ? row : row with { IsStale = true, Status = AppStatus.NotChecked };
             if (row.Catalog.Store is not null || row.Catalog.RuntimeDownload is not null)
             {
                 var evaluated = AppStatusEvaluator.Evaluate(row.Installed, row.Catalog, now);
@@ -593,12 +581,12 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
             AppDetailsAction.For(row, clock.GetUtcNow()) != action) return false;
         return action.Route switch
         {
+            DetailRoute.SelfUpdate => CanReviewOwnUpdate(row),
             DetailRoute.Review => CanApplyUpdate(row),
             DetailRoute.Store => CanOpenStoreOffer(row),
             DetailRoute.CreativeCloud => CanOpenCreativeCloud(row),
             DetailRoute.Page => action.Page is not null && TryGetDownloadUri(RowKey(row), out var page)
                 && page == action.Page && OfficialPagePolicy.IsPageUri(page),
-            DetailRoute.StoreTerms => DesktopStoreAvailable && !DesktopStoreEnabled && !NativeReadsPaused,
             DetailRoute.WindowsUpdate => true,
             _ => false
         };
@@ -715,13 +703,6 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
         // A local check for a pending App Installer activation can still run.
         // Only an explicit scan may resume catalog requests in a saved session.
         if (!Options.AtStartup) activationAutoRefreshSuppressed = true;
-        if (desktopStore is not null)
-        {
-            try { await desktopStore.InitializeAsync(dependencyLifetime.Token); }
-            catch (OperationCanceledException) when (dependencyClosed) { return; }
-            if (dependencyClosed) return;
-            Changed(nameof(DesktopStoreEnabled));
-        }
         if (cache is not null)
         {
             if (await cache.LoadAsync(CancellationToken.None) is { } saved)
@@ -938,7 +919,7 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
     {
         if(refreshOperationDepth++==0)
         {
-            refreshCancellation=new();refreshPublishing=false;publishedScan=false;
+            refreshCancellation=new();refreshPublishing=false;
             SetRefreshCancelledNotice(false);
             RefreshPhaseMessage=dependency is null?"Reading installed applications...":"Checking App Installer status...";
             Changed(nameof(RefreshOperationActive));Changed(nameof(RefreshPhaseMessage));Changed(nameof(CanCancelRefresh));UpdateActionStateChanged();
@@ -969,6 +950,8 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
         var token=refreshCancellation!.Token;var generation=++refreshGeneration;
         initialScanCancelled=false;Changed(nameof(CanRetryScan));Changed(nameof(EmptyMessage));
         AppSnapshot? completed=null;var previous=snapshot;var terminal="";
+        using var releaseLifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
+        Task<Updates.OwnReleaseScanner.Result?>? ownCheck = null;
         try
         {
             token.ThrowIfCancellationRequested();
@@ -982,6 +965,9 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
             if(state.NativeReadsPaused){RefreshMessage=state.Message;return;}
             if(dependencyClosed||IsUpdatingApp||ownUpdateBusy||HasUpdateCommand)return;
             activationRefreshQueued=false;
+            var checkStore = await PrepareStoreAsync(token);
+            token.ThrowIfCancellationRequested();
+            if (dependencyClosed) return;
             IsRefreshing=true;RefreshMessage="Reading installed applications...";SetRefreshPhase(RefreshMessage);
             // Retain observed facts; the operation lifetime disables actions until publication.
             Changed(nameof(IsRefreshing));UpdateActionStateChanged();Changed(nameof(RefreshMessage));Changed(nameof(EmptyMessage));
@@ -991,7 +977,15 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
                 RefreshMessage=phase switch{RefreshPhase.Inventory=>"Reading installed applications...",RefreshPhase.CatalogSource=>"Refreshing public catalog metadata...",RefreshPhase.PackagedStore=>"Checking Microsoft Store updates...",RefreshPhase.RecheckingStore=>"Confirming installed Store versions…",RefreshPhase.DesktopStore=>"Checking desktop apps with Microsoft Store...",_=>"Comparing installed and available versions..."};
                 SetRefreshPhase(RefreshMessage);Changed(nameof(RefreshMessage));
             });
-            var fresh=await coordinator.PrepareRefreshAsync(token,progress);
+            // Overlap the desktop release request with inventory and catalog work.
+            // Automatic verification retries should not issue repeated GitHub requests.
+            if (OwnScanner is not null && !completionRefreshRunning && !UpdateDistribution.IsStore)
+                ownCheck = OwnScanner.CheckAsync(clock, releaseLifetime.Token);
+            var fresh=await coordinator.PrepareRefreshAsync(token, progress, checkStore);
+            if (ownCheck is { IsCompleted: false }) SetRefreshPhase("Checking Upracadabra…");
+            var ownResult = ownCheck is not null ? await ownCheck :
+                previous?.Rows.FirstOrDefault(r => r.OwnRelease is not null && !r.IsStale) is { OwnRelease: { } earlier } prior
+                    && earlier.IsFresh(clock.GetUtcNow()) ? new Updates.OwnReleaseScanner.Result(earlier, prior.Status) : null;
             await ReadAttemptsAsync(token);
             token.ThrowIfCancellationRequested();if(dependencyClosed||generation!=refreshGeneration)return;
             // Saving and publication form the noncancellable commit. Late cancellation cannot
@@ -1010,18 +1004,29 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
                     cacheRecoveryIssue=null;
                 }
                 catch(Exception error) when(error is IOException or UnauthorizedAccessException){cacheRecoveryIssue="Results could not be saved. Select Check now to try again.";terminal+="; results could not be saved";}
-            completed=fresh;
+            // No self-update result or installer token is ever loaded from or written to disk.
+            completed = OwnScanner?.Attach(fresh, ownResult) ?? fresh;
         }
         catch(OperationCanceledException){initialScanCancelled=previous is null;RefreshMessage=initialScanCancelled?"Scan cancelled":RefreshCancelledMessage;activationRefreshQueued=false;}
         catch(Exception error){RefreshMessage=$"Refresh could not finish (0x{error.HResult:X8}). Previous results retained.";}
         finally
         {
+            // A failed inventory provider may exit before the concurrent check.
+            // Retire its request before a second scan can use the controller.
+            if (ownCheck is not null && completed is null)
+            {
+                releaseLifetime.Cancel();
+                try { await ownCheck; }
+                catch (OperationCanceledException) { }
+            }
             IsRefreshing=false;
             if(!dependencyClosed&&generation==refreshGeneration)
             {
-                publishedScan=completed is not null;
                 if(completed is not null){RefreshMessage=terminal;initialScanCancelled=false;ShowingSavedList=false;SetSnapshot(completed);}
-                else if(activatedRows.Count>0)activationRefreshIssue="App Installer registration is verified, but the scan didn’t finish. Select Check now to try again.";
+                else if (ownCheck is not null && previous?.Rows.Any(r => r.OwnRelease?.OfferToken is not null) == true)
+                    SetSnapshot(previous with { Rows = previous.Rows.Select(r => r.OwnRelease?.OfferToken is null ? r :
+                        r with { IsStale = true, Status = AppStatus.NotChecked }).ToArray() });
+                if(completed is null && activatedRows.Count>0)activationRefreshIssue="App Installer registration is verified, but the scan didn’t finish. Select Check now to try again.";
                 ReevaluateFreshness();Changed(nameof(CanRetryScan));
                 Changed(nameof(IsRefreshing));UpdateActionStateChanged();Changed(nameof(RefreshMessage));Changed(nameof(CoverageWarnings));Changed(nameof(EmptyMessage));
             }

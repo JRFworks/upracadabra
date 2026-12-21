@@ -5,7 +5,7 @@
   <TextBlock HorizontalAlignment="Center" TextAlignment="Center" FontSize="13" Margin="0,0,0,14"><Hyperlink x:Name="LicenseLink" Foreground="{DynamicResource Gold}" Click="OnLicense">License</Hyperlink><Run Text="  ·  "/><Hyperlink x:Name="ThirdPartyLink" Foreground="{DynamicResource Gold}" Click="OnThirdPartyNotices">Third-party notices</Hyperlink></TextBlock>
   <TextBlock HorizontalAlignment="Center" FontSize="13" Margin="0,0,0,10" Foreground="{DynamicResource Muted}"><Run x:Name="StoreMessage"/><Hyperlink Foreground="{DynamicResource Gold}" Click="OnPrivacy">Privacy</Hyperlink></TextBlock>
   <TextBlock x:Name="VersionText" HorizontalAlignment="Center" TextAlignment="Center" Foreground="{DynamicResource Muted}" FontSize="13" Margin="0,0,0,10"/>
-  <TextBlock x:Name="CopyrightNotice" HorizontalAlignment="Center" TextAlignment="Center" Foreground="{DynamicResource Muted}" FontSize="12"><Run Text="© 2026 "/><Hyperlink Foreground="{DynamicResource Gold}" NavigateUri="https://github.com/JRFworks/upracadabra" RequestNavigate="OnAuthorLink">JRFworks</Hyperlink></TextBlock>
-  <Button x:Name="InstallButton" Content="_Update Upracadabra!" Click="OnInstall" BorderBrush="{DynamicResource Gold}" Visibility="Collapsed"/>
+  <TextBlock x:Name="CopyrightNotice" HorizontalAlignment="Center" TextAlignment="Center" Foreground="{DynamicResource Muted}" FontSize="12"><Run Text="© 2026 "/><Hyperlink Foreground="{DynamicResource Gold}" NavigateUri="https://www.jrf.works/" RequestNavigate="OnAuthorLink">JRF Works, LLC</Hyperlink></TextBlock>
+  <Button x:Name="InstallButton" Content="Update" Click="OnInstall" BorderBrush="{DynamicResource Gold}" Visibility="Collapsed"/>
  </StackPanel>
 </UserControl>

@@ -24,6 +24,17 @@ internal partial class UpdateAppCard : UserControl
         AutomationProperties.SetName(Technical, "Technical details for " + AppTitle.Text);
     }
 
+    internal static UpdateAppCard OwnUpdate(AppRow row)
+    {
+        var card = new UpdateAppCard(row);
+        card.Target.Text = row.OwnRelease!.Version;
+        card.Source.Text = "GitHub Releases";
+        card.Advice.Text = "Upracadabra will close when Setup is ready. Windows may ask for permission.";
+        AutomationProperties.SetName(card.Disclosure, $"{card.AppTitle.Text}, {card.Installed.Text} to {card.Target.Text}. {card.Advice.Text}");
+        card.Technical.Expanded += (_, _) => card.Diagnostics.Text = RowDetailsFormatter.Facts(row, DateTimeOffset.UtcNow);
+        return card;
+    }
+
     internal UpdateAppCard(AppUpdateReview review) : this(review.Row)
     {
         Review = review;

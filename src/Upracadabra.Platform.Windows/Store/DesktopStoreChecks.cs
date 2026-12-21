@@ -89,28 +89,49 @@ public sealed class DesktopStoreChecks : IDesktopStoreChecks
         catch (OperationCanceledException) when (!token.IsCancellationRequested) { throw new TimeoutException(); }
     }
 
-    public async Task<bool> ConfigureAsync(Func<DesktopStoreTerms?, Task<bool>> confirm, CancellationToken token)
+    private bool noAgreement;
+
+    public void Disable()
     {
-        if (!await operation.WaitAsync(0, token)) return false;
+        if (!operation.Wait(0)) throw new IOException("A Store check is still running.");
         try
         {
-            if (Enabled)
+            approval.Clear();
+            Enabled = ReviewRequired = noAgreement = false;
+        }
+        finally { operation.Release(); }
+    }
+
+    // Read only the source's agreement metadata before any inventory or Store
+    // query. A preference alone never authorizes accepting an agreement.
+    public async Task<bool> PrepareAsync(Func<DesktopStoreTerms, Task<bool>> confirm, CancellationToken token)
+    {
+        await operation.WaitAsync(token);
+        try
+        {
+            noAgreement = false;
+            var saved = await LoadAsync(token);
+            var terms = await TermsAsync(token);
+            if (terms.Reviewable && saved is not null && terms.Fingerprint().AsSpan().SequenceEqual(saved))
             {
-                if (!await confirm(null)) return false;
-                token.ThrowIfCancellationRequested();
-                approval.Clear();
-                Enabled = ReviewRequired = false;
+                ReviewRequired = false;
                 return true;
             }
-            var terms = await TermsAsync(token);
-            if (!terms.Reviewable) throw new InvalidDataException("Unsupported source or agreement.");
-            if (!await confirm(terms)) return false;
-            token.ThrowIfCancellationRequested();
-            if (await TermsAsync(token) != terms)
+            Enabled = false;
+            if (saved is not null || ReviewRequired) approval.Clear();
+            ReviewRequired = !terms.NoAgreement;
+            if (terms.NoAgreement)
             {
-                ReviewRequired = true;
-                throw new InvalidDataException("Terms changed during review.");
+                Enabled = noAgreement = true;
+                return true;
             }
+            if (!terms.Reviewable) throw new InvalidDataException("Unsupported source or agreement.");
+            token.ThrowIfCancellationRequested();
+            var accepted = await confirm(terms);
+            token.ThrowIfCancellationRequested();
+            if (!accepted) return false;
+            if (await TermsAsync(token) != terms)
+                throw new InvalidDataException("Terms changed during review.");
             await approval.SaveAsync(terms.Fingerprint(), token);
             ReviewRequired = false;
             Enabled = true;
@@ -125,9 +146,9 @@ public sealed class DesktopStoreChecks : IDesktopStoreChecks
         tally = null;
         try
         {
-            var saved = await LoadAsync(token);
+            var saved = noAgreement ? null : await LoadAsync(token);
             var now = DateTimeOffset.UtcNow;
-            if (saved is null) return DesktopStorePolicy.WithoutDesktopResults(snapshot, now);
+            if (saved is null && !noAgreement) return DesktopStorePolicy.WithoutDesktopResults(snapshot, now);
             var candidates = DesktopStorePolicy.Candidates(snapshot, now);
             if (candidates.Length == 0) return snapshot;
             var completed = new ConcurrentDictionary<AppRow, StoreAssessment>(ReferenceEqualityComparer.Instance);
@@ -148,7 +169,7 @@ public sealed class DesktopStoreChecks : IDesktopStoreChecks
                     : DesktopCatalogException.Failure(DesktopCatalogIssue.Connection, error.HResult));
                 if (failure.Issue == DesktopCatalogIssue.TermsRequired)
                 {
-                    Enabled = false;
+                    Enabled = noAgreement = false;
                     ReviewRequired = true;
                     approval.Clear();
                 }
@@ -163,7 +184,7 @@ public sealed class DesktopStoreChecks : IDesktopStoreChecks
         finally { operation.Release(); }
     }
 
-    private async Task<AppSnapshot> CheckGroupAsync(AppSnapshot scan, AppRow[] candidates, byte[] saved,
+    private async Task<AppSnapshot> CheckGroupAsync(AppSnapshot scan, AppRow[] candidates, byte[]? saved,
         ConcurrentDictionary<AppRow, StoreAssessment> results, CancellationToken token)
     {
         var valid = new List<Guid>();
@@ -180,13 +201,18 @@ public sealed class DesktopStoreChecks : IDesktopStoreChecks
         var records = await WithCatalogAsync<IReadOnlyList<StoreDesktopRegistration>?>(async catalog =>
         {
             var terms = catalog.Terms;
-            if (!terms.Reviewable || !terms.Fingerprint().AsSpan().SequenceEqual(saved)) return null;
+            // This is a new reference. Revalidate even if the scan took a long time.
+            if (saved is null ? !terms.NoAgreement : !terms.Reviewable || !terms.Fingerprint().AsSpan().SequenceEqual(saved))
+                return null;
             if (valid.Count == 0) return [];
             try
             {
                 token.ThrowIfCancellationRequested();
-                catalog.Accepted = true;
-                if (!catalog.Accepted) throw new InvalidOperationException();
+                if (saved is not null)
+                {
+                    catalog.Accepted = true;
+                    if (!catalog.Accepted) throw new InvalidOperationException();
+                }
                 return await catalog.FindAsync(valid, token);
             }
             finally { catalog.Accepted = false; }
@@ -194,7 +220,7 @@ public sealed class DesktopStoreChecks : IDesktopStoreChecks
         token.ThrowIfCancellationRequested();
         if (records is null)
         {
-            Enabled = false;
+            Enabled = noAgreement = false;
             ReviewRequired = true;
             approval.Clear();
             return DesktopStorePolicy.WithoutDesktopResults(scan, DateTimeOffset.UtcNow);

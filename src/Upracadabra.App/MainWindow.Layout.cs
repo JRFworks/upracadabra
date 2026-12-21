@@ -75,9 +75,9 @@ public partial class MainWindow
   }
   switch (action.Route)
   {
+   case DetailRoute.SelfUpdate: await RunOwnInstallAsync(row); break;
    case DetailRoute.Review: await ReviewAndApplyAppUpdateAsync(row, appUpdates); break;
    case DetailRoute.Scan: await viewModel.RefreshAsync(); break;
-   case DetailRoute.StoreTerms: await ConfigureStoreAsync(); break;
    default: OpenExternal(action); break;
   }
  }

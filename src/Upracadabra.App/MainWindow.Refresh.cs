@@ -13,21 +13,7 @@ public partial class MainWindow
  private void SignalModalHost(){var previous=modalHostChanged;modalHostChanged=new(TaskCreationOptions.RunContinuationsAsynchronously);previous.TrySetResult();}
  private void UpdateRefreshPresentation()
  {
-  if(checkingDesktop && !headerClosing && !ModalActive)
-  {
-   if(refreshContent is null)
-   {
-    refreshInvoker=Keyboard.FocusedElement;
-    refreshContent=new(()=>desktopStoreCancellation?.Cancel(),()=>viewModel.DesktopTally);
-    ParentSurface.IsEnabled=false;
-    ModalPresenter.Content=refreshContent;
-    ModalLayer.Visibility=Visibility.Visible;
-    refreshContent.CancelButton.Focus();
-   }
-   refreshContent.Update("Checking desktop apps with Microsoft Store...",desktopStoreCancellation?.IsCancellationRequested==false,
-    CanAnimate);
-   return;
-  }
+  if(reviewingStore && !headerClosing)return;
   if(viewModel.RefreshOperationActive&&!headerClosing)
   {
    if(!refreshProjectionHeld)
@@ -72,9 +58,9 @@ public partial class MainWindow
  private bool HandleRefreshKey(KeyEventArgs e)
  {
   if(refreshContent is null)return false;
-  if(e.Key==Key.Escape){e.Handled=true;if(checkingDesktop)desktopStoreCancellation?.Cancel();else viewModel.CancelRefresh();}
+  if(e.Key==Key.Escape){e.Handled=true;viewModel.CancelRefresh();}
   else if(e.Key==Key.Tab){e.Handled=true;refreshContent.CancelButton.Focus();}
-  else if(e.Key==Key.Enter&&refreshContent.CancelButton.IsEnabled){e.Handled=true;if(checkingDesktop)desktopStoreCancellation?.Cancel();else viewModel.CancelRefresh();}
+  else if(e.Key==Key.Enter&&refreshContent.CancelButton.IsEnabled){e.Handled=true;viewModel.CancelRefresh();}
   else if(e.Key is Key.F5 or Key.F||e.SystemKey==Key.A)e.Handled=true;
   return true;
  }

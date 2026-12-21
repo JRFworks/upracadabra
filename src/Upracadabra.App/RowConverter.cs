@@ -12,7 +12,7 @@ public sealed class RowConverter:IValueConverter
   if(value is not AppRow row)return "";var now=DateTimeOffset.UtcNow;
   // WPF invokes this converter separately for each binding in every realized row.
   // Defer validation until a binding actually needs that decision.
-  bool CanApply() => RowPresentation.CanReviewHere(row,now);
+  bool CanApply() => RowPresentation.CanReviewOwnUpdate(row,now) || RowPresentation.CanReviewHere(row,now);
   bool Newer() => RowPresentation.HasNewerObservation(row,now);
   bool PageAction() => RowPresentation.HasPageAction(row,now);
   return parameter?.ToString() switch
@@ -27,7 +27,7 @@ public sealed class RowConverter:IValueConverter
    "StoreVersionMissing"=>row.Catalog.Store is { } store && string.IsNullOrWhiteSpace(store.OfferedVersion)
        && RowPresentation.OpensStore(row,now) ? Visibility.Visible : Visibility.Collapsed,
    "ReferenceVisible"=>!Newer()&&RowPresentation.HasVisibleAvailableVersion(row,now)?Visibility.Visible:Visibility.Collapsed,
-   "NewerVisible"=>Newer()&&RowPresentation.HasVisibleAvailableVersion(row,now)?Visibility.Visible:Visibility.Collapsed,"ApplyVisible"=>CanApply()?Visibility.Visible:Visibility.Collapsed,"StatusNoApplyVisible"=>(CanApply()||PageAction())&&!row.IsStale&&row.Status!=AppStatus.CheckFailed?Visibility.Collapsed:Visibility.Visible,"ApplyName"=>$"Review {(row.Catalog.VendorTarget is null?"Microsoft WinGet":"Mozilla")} update to {SelectedExecutionTarget.For(row)?.Version} for {row.Installed.Name}","ApplyLabel"=>RowPresentation.NativeActionLabel(row),
+   "NewerVisible"=>Newer()&&RowPresentation.HasVisibleAvailableVersion(row,now)?Visibility.Visible:Visibility.Collapsed,"ApplyVisible"=>CanApply()?Visibility.Visible:Visibility.Collapsed,"StatusNoApplyVisible"=>(CanApply()||PageAction())&&!row.IsStale&&row.Status!=AppStatus.CheckFailed?Visibility.Collapsed:Visibility.Visible,"ApplyName"=>row.OwnRelease is { } own ? $"Review Upracadabra update to {own.Version}" : $"Review {(row.Catalog.VendorTarget is null?"Microsoft WinGet":"Mozilla")} update to {SelectedExecutionTarget.For(row)?.Version} for {row.Installed.Name}","ApplyLabel"=>RowPresentation.NativeActionLabel(row),
    "PageActionVisible"=>PageAction()?Visibility.Visible:Visibility.Collapsed,"PageActionName"=>RowPresentation.PageActionName(row,now),"PageActionLabel"=>RowPresentation.PageActionLabel(row,now),
    "ProductTip"=>$"View details for {row.Installed.Name}",
    "Summary"=>RowDetailsFormatter.Summary(row,now),

@@ -36,6 +36,12 @@ public static class RowDetailsFormatter
             return facts;
         }
         Add("Checked", row.Catalog.CheckedAt == default ? null : row.Catalog.CheckedAt.ToLocalTime().ToString("g"));
+        if (row.OwnRelease is { } own)
+        {
+            Add("Source", "GitHub Releases");
+            Add("Latest stable", own.Version);
+            return facts;
+        }
         if (row.Catalog is { Confidence: MatchConfidence.High, IdentityConflict: false, Latest: { } release }
             && release.SourceId == ManifestResolver.PublicSourceId)
         {
@@ -100,6 +106,18 @@ public static class RowDetailsFormatter
     {
         if (row.IsStale) return "Select Check now to verify installed versions and available updates.";
         if (row.FollowUp == PreviousUpdate.Restart) return "Restart Windows before trying this update again.";
+        if (row.OwnRelease is { } own)
+        {
+            if (!own.IsFresh(now)) return "Select Check now to check for a newer release.";
+            return row.Status switch
+            {
+                AppStatus.UpdateAvailable => "Setup will close Upracadabra to finish the update.",
+                AppStatus.InstalledNewer => $"You’re running a newer version than the latest release on GitHub ({own.Version}).",
+                AppStatus.NoNewerCatalogVersion => $"Your version matches the latest release on GitHub ({own.Version}).",
+                AppStatus.Unmatched => "No stable release has been published on GitHub yet.",
+                _ => "Couldn’t verify the latest release on GitHub. Select Check now to retry."
+            };
+        }
         if (row.SharedRuntimeReason is { } reason) return reason;
         if (row.SharedOfficeUpdate) return "The Office update covers this app too.";
         var store = Core.Store.StorePreferencePolicy.GetOpinion(row, now);
@@ -159,11 +177,11 @@ public static class RowDetailsFormatter
             };
         }
         if (RowPresentation.IsDesktopPreview(row))
-            return "To update this test build, close Upracadabra and run the newer preview installer.";
+            return "This preview hasn’t been matched to a published release.";
         if (row.Status == AppStatus.Unmatched && Core.Inventory.InstalledComponent.Identify(row.Installed) is { } part)
             return part.Detail;
         if (row.Status == AppStatus.Unmatched && row.Catalog.Store is { IsCached: false, DesktopIssue: Core.Store.DesktopCatalogIssue.TermsRequired })
-            return "Review Microsoft’s terms to check this app in the Store.";
+            return "Select Check now to review Microsoft’s current terms.";
         if (row.Status == AppStatus.Unmatched && row.Catalog.Store is { IsCached: false, DesktopIssue: not null })
             return "The Store couldn’t check this app. No other source confirmed its version.";
         if (row.Status is AppStatus.Unmatched or AppStatus.CheckFailed or AppStatus.NotChecked &&
@@ -198,6 +216,7 @@ public static class RowDetailsFormatter
         : value.Any(char.IsControl) || value != value.Trim() ? System.Text.Json.JsonSerializer.Serialize(value) : value;
     public static string Format(AppRow row)
     {
+        if (row.OwnRelease is not null) return Facts(row, DateTimeOffset.UtcNow);
         static string Known(string? value, string unknown) => string.IsNullOrWhiteSpace(value) ? unknown : value;
         static string Channel(string? value) => value is null ? "unknown" : value.Length == 0 ? "default" : value;
         var latest = row.Catalog.Latest;

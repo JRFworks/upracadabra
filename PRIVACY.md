@@ -15,15 +15,17 @@ Selecting an app name opens its details inside Upracadabra. **Copy details** put
 | WinGet | Checks installed packages against the Windows Package Manager catalog and runs updates you approve. An installer may come from the app publisher. |
 | Microsoft Store | Windows may share your region, app names, IDs and versions with Microsoft to match apps. Review **Microsoft Terms** when prompted. |
 | Publishers | Checks supported release feeds and GitHub projects. A request can reveal which product you’re checking. |
-| GitHub | Provides public package information and selected publisher releases. The standalone edition may also check this repository for Upracadabra releases. Microsoft Store manages updates to the Store edition. |
+| GitHub | Provides public package information and selected publisher releases. The standalone edition, including previews, checks this repository’s public releases and compares versions locally. Microsoft Store manages updates to the Store edition. |
 
 For supported Office and Python installations, Upracadabra reads public release lists. It compares versions and channels locally. Neither lookup sends your product codes or installed versions.
 
 For supported Visual C++ runtimes, Upracadabra may read up to 512 KB of a Microsoft installer in memory to check the version. That check doesn’t save or run the installer.
 
-Each scan uses WinGet, Microsoft Store and supported publishers. This also applies if you disabled a source in an earlier version. Turn off **Scan when Upracadabra opens** in **Settings** to skip the automatic scan and the standalone app’s automatic release check on the next launch. Select **Check now** to start a scan yourself.
+Each scan checks WinGet and supported publishers. Turn off **Scan when Upracadabra opens** in **Settings** to open the saved list without scanning. **Check now** starts a scan, including the standalone app’s release check.
 
-Store matching for desktop apps requires your approval of Microsoft’s terms. Approval applies to this Windows account on this PC and covers future scans, including newly installed apps. **Not now** postpones desktop matching. Store checks for packaged apps continue. In **Scan details**, use **Review Microsoft Terms** to grant approval or **Forget Store approval** to remove it. If the terms change, Upracadabra asks again.
+**Check the Microsoft Store** is on by default. Upracadabra reads the Store catalog’s agreement information before scanning. When Microsoft requires an agreement, the app asks you to review it before the first scan and again if the terms change. Approval is saved for your Windows account on this PC and applies to future scans, including newly installed apps.
+
+**Decline** turns off all Store checks. You can change this in **Settings**. Turning off Store checks removes Upracadabra’s saved approval. This does not change Windows or Microsoft Store settings. If Upracadabra cannot verify the terms, it skips the Store for that scan.
 
 A publisher link opens your browser. **Windows Update** opens Windows Settings.
 

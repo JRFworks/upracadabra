@@ -34,11 +34,11 @@ public sealed class ScanPreferencesTests : IInventoryReader, ICatalogResolver
     }
 
     [Fact]
-    public void OnlyStartupAndMotionAreVisibleAndEachChangeIsSavedBeforeDismissal() => WithSettings((vm, folder) =>
+    public void StartupStoreAndMotionAreSavedBeforeDismissal() => WithSettings((vm, folder) =>
     {
         var panel = ModalContent.Settings(vm, allowsMotion: true);
         var switches = panel.Body.Children.OfType<CheckBox>().ToArray();
-        Assert.Equal(new[] { "Scan when Upracadabra opens", "Play animations" }, switches.Select(s => s.Content.ToString()));
+        Assert.Equal(new[] { "Scan when Upracadabra opens", "Check the Microsoft Store", "Play animations" }, switches.Select(s => s.Content.ToString()));
         Assert.All(switches, s => Assert.True(s.IsChecked));
         Assert.DoesNotContain(panel.Body.Children.OfType<TextBlock>(), b => b.Visibility == Visibility.Visible);
         Assert.Equal("Close", panel.CancelButton.Content);
@@ -53,6 +53,9 @@ public sealed class ScanPreferencesTests : IInventoryReader, ICatalogResolver
         switches[0].IsChecked = false;
         Assert.Equal(new ScanOptions(AtStartup: false), new ScanPreferences(folder.FullName).Current);
         switches[1].IsChecked = false;
+        Assert.Equal(new ScanOptions(AtStartup: false, CheckStore: false), new ScanPreferences(folder.FullName).Current);
+        switches[1].IsChecked = true;
+        switches[2].IsChecked = false;
         Assert.Equal(new ScanOptions(AtStartup: false, Animations: false), vm.Options);
         switches[0].IsChecked = true;
         Assert.Equal(new ScanOptions(Animations: false), new ScanPreferences(folder.FullName).Current);
@@ -164,7 +167,7 @@ public sealed class ScanPreferencesTests : IInventoryReader, ICatalogResolver
     }
 
     [Fact]
-    public void OldSkippedStoreSettingDefersTheInvitationWithoutGrantingApproval()
+    public void ExistingStoreOptOutSurvivesUpgradeAndOtherSettingsChanges()
     {
         var directory = Directory.CreateTempSubdirectory("upr-settings-");
         try
@@ -172,9 +175,9 @@ public sealed class ScanPreferencesTests : IInventoryReader, ICatalogResolver
             File.WriteAllText(Path.Combine(directory.FullName, "scan-settings.json"),
                 """{"CheckStore":false,"AtStartup":true,"Animations":false}""");
             var prefs = new ScanPreferences(directory.FullName);
-            Assert.Equal(new ScanOptions(Animations: false, DesktopTermsDeferred: true), prefs.Current);
+            Assert.Equal(new ScanOptions(Animations: false, CheckStore: false), prefs.Current);
             prefs.Save(prefs.Current with { Animations = true });
-            Assert.Equal(new ScanOptions(DesktopTermsDeferred: true), new ScanPreferences(directory.FullName).Current);
+            Assert.Equal(new ScanOptions(CheckStore: false), new ScanPreferences(directory.FullName).Current);
         }
         finally { directory.Delete(true); }
     }

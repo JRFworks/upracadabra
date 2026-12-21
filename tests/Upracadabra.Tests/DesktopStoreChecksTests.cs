@@ -29,7 +29,7 @@ public sealed class DesktopStoreChecksTests
             "https://aka.ms/microsoft-store-terms-of-transaction", "");
         public StoreDesktopRegistration? Match = new(PowerToysStore.Sku, Code, Version, "user", PowerToysStore.StoreName, "StoreEdgeFD");
         public bool Closed = true, BadHelp, Throw;
-        public int RegistryReads, InvalidAt, References, Grants, Searches;
+        public int InventoryReads, RegistryReads, InvalidAt, References, Grants, Searches;
         public string Output = Fixture("current-powertoys");
         public readonly List<StoreCliRequest> Requests = [];
         public readonly TaskCompletionSource Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -69,7 +69,7 @@ public sealed class DesktopStoreChecksTests
         {
             Searches++;
             Codes = codes.ToArray();
-            Assert.True(Accepted);
+            Assert.Equal(Terms.Count > 0, Accepted);
             Started.TrySetResult();
             if (Pause is not null) await Pause.Task;
             if (Throw) throw new UnauthorizedAccessException();
@@ -93,6 +93,7 @@ public sealed class DesktopStoreChecksTests
         }
         public Task<InventorySnapshot> ReadAsync(CancellationToken token)
         {
+            InventoryReads++;
             var others = Enumerable.Range(1, 55).Select(i => RegistryInventoryParser.Parse(new(
                 $"{{11111111-2222-3333-4444-{i:D12}}}", $"Other {i}", "1", "Fixture", "machine", "64", false))!);
             return Task.FromResult(new InventorySnapshot([App, .. others], ["Another source warning"], DateTimeOffset.UtcNow));
@@ -129,7 +130,7 @@ public sealed class DesktopStoreChecksTests
     {
         var fake = new Fake();
         var checks = fake.Check();
-        Assert.False(await checks.ConfigureAsync(_ => Task.FromResult(false), default));
+        Assert.False(await checks.PrepareAsync(_ => Task.FromResult(false), default));
         Assert.Null(fake.Saved);
         Assert.False(checks.Enabled);
         var scan = await fake.Coordinator(checks).RefreshAsync(default);
@@ -144,7 +145,7 @@ public sealed class DesktopStoreChecksTests
     {
         var fake = new Fake();
         var checks = fake.Check();
-        await Assert.ThrowsAsync<InvalidDataException>(() => checks.ConfigureAsync(terms =>
+        await Assert.ThrowsAsync<InvalidDataException>(() => checks.PrepareAsync(terms =>
         {
             fake.Terms = fake.Terms with { Text = "A change" };
             return Yes(terms);
@@ -166,7 +167,7 @@ public sealed class DesktopStoreChecksTests
         })
         {
             var fake = new Fake();
-            Assert.True(await fake.Check().ConfigureAsync(Yes, default));
+            Assert.True(await fake.Check().PrepareAsync(Yes, default));
             fake.Terms = changed;
             var next = fake.Check();
             var result = await fake.Coordinator(next).RefreshAsync(default);
@@ -178,31 +179,81 @@ public sealed class DesktopStoreChecksTests
             Assert.Contains(result.CoverageWarnings, w => w.Contains("terms"));
             Assert.DoesNotContain(fake.Requests, r => r.Operation == StoreCliOperation.Query);
             if (!changed.Reviewable)
-                await Assert.ThrowsAsync<InvalidDataException>(() => next.ConfigureAsync(_ => throw new Exception("unsupported prompt"), default));
+                await Assert.ThrowsAsync<InvalidDataException>(() => next.PrepareAsync(_ => throw new Exception("unsupported prompt"), default));
         }
     }
 
     [Fact]
-    public async Task FreshScanOffersSetupOnceAndKeepsOtherSourceWarnings()
+    public async Task FirstScanDeclinePrecedesInventoryAndDisablesAllStoreTraffic()
     {
         var fake = new Fake();
-        var checks = fake.Check();
-        var coordinator = fake.Coordinator(checks);
-        var vm = new MainWindowViewModel(coordinator, desktopStore: checks);
-        vm.SetSnapshot(await coordinator.RefreshAsync(default));
-        Assert.False(vm.TakeStoreInvitation());
-        await vm.InitializeAsync();
-        Assert.Equal(56, vm.DesktopCandidateCount);
-        Assert.True(vm.TakeStoreInvitation());
-        Assert.False(vm.TakeStoreInvitation());
-        Assert.Contains(vm.CoverageWarnings, w => w.Contains("56 desktop apps"));
-        Assert.Contains("Store matching needs approval for 56 desktop apps", vm.StoreLimits);
+        var service = fake.Check();
+        var vm = new MainWindowViewModel(fake.Coordinator(service), desktopStore: service);
+        var review = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var prompt = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        vm.ReviewStoreTerms = (terms, _) =>
+        {
+            Assert.Equal(fake.Terms, terms);
+            prompt.SetResult();
+            return review.Task;
+        };
+        var scan = vm.InitializeAsync();
+        await prompt.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(vm.Options.CheckStore);
+        Assert.True(vm.RefreshOperationActive);
+        Assert.Equal(0, fake.InventoryReads);
+        Assert.Empty(fake.Requests);
+        review.SetResult(false);
+        await scan;
+        Assert.False(vm.Options.CheckStore);
+        Assert.Equal(1, fake.InventoryReads);
+        Assert.Equal(56, vm.TotalCount);
+        Assert.Empty(vm.CoverageSummary);
+        Assert.Empty(vm.StoreLimits);
         Assert.Equal("Another source warning", Assert.Single(vm.MainWarnings));
-        Assert.DoesNotContain("Unverified", vm.EmptyMessage);
         await vm.RefreshAsync();
-        Assert.False(vm.TakeStoreInvitation());
+        Assert.Equal(2, fake.InventoryReads);
+        Assert.Empty(fake.Requests);
         Assert.Equal(0, fake.Grants);
+    }
+
+    [Fact]
+    public async Task VerifiedCatalogWithoutAgreementsUsesNoPromptOrAcceptanceFlag()
+    {
+        var fake = new Fake { Terms = new("StoreEdgeFD", true, true, 0, null, null, null) };
+        var service = fake.Check();
+        var vm = new MainWindowViewModel(fake.Coordinator(service), desktopStore: service);
+        vm.ReviewStoreTerms = (_, _) => throw new Exception("Unnecessary prompt");
+        await vm.InitializeAsync();
+        Assert.True(vm.Options.CheckStore);
+        Assert.True(vm.DesktopStoreEnabled);
+        Assert.Null(fake.Saved);
+        Assert.Equal(0, fake.Grants);
+        Assert.Equal(1, fake.Searches);
+        Assert.Contains("1 of 56", vm.CoverageSummary);
+    }
+
+    [Fact]
+    public async Task UnrecognizedAgreementStopsStoreOnlyAndCanRecoverWithoutChangingThePreference()
+    {
+        var fake = new Fake();
+        var original = fake.Terms;
+        fake.Terms = original with { Url = "https://example.org/" };
+        var service = fake.Check();
+        var vm = new MainWindowViewModel(fake.Coordinator(service), desktopStore: service);
+        var prompts = 0;
+        vm.ReviewStoreTerms = (terms, _) => { prompts++; return Yes(terms); };
+        await vm.InitializeAsync();
+        Assert.Empty(fake.Requests);
         Assert.Equal(0, fake.Searches);
+        Assert.True(vm.Options.CheckStore);
+        Assert.Equal(56, vm.TotalCount);
+        Assert.Contains("couldn’t", vm.StoreLimits, StringComparison.OrdinalIgnoreCase);
+        fake.Terms = original;
+        await vm.RefreshAsync();
+        Assert.Equal(1, prompts);
+        Assert.Equal(1, fake.Grants);
+        Assert.DoesNotContain("couldn’t", vm.StoreLimits, StringComparison.OrdinalIgnoreCase);
     }
 
     [Theory]
@@ -224,8 +275,8 @@ public sealed class DesktopStoreChecksTests
             await cache.SaveAsync(scan, default);
             var vm = new MainWindowViewModel(coordinator, desktopStore: checks);
             vm.SetSnapshot((await cache.LoadAsync(default))!);
-            Assert.False(vm.TakeStoreInvitation());
-            Assert.Equal(0, vm.DesktopCandidateCount);
+            Assert.Equal(0, fake.Grants);
+            Assert.False(vm.DesktopStoreEnabled);
             Assert.Empty(vm.StoreLimits);
             Assert.Equal("Another source warning", Assert.Single(vm.MainWarnings));
         }
@@ -233,41 +284,44 @@ public sealed class DesktopStoreChecksTests
     }
 
     [Fact]
-    public async Task SkipSurvivesRestartAndCannotAcceptOrBypassChangedTerms()
+    public async Task ApprovalDeclineAndOffSurviveRestartAndChangedTermsNeedNewApproval()
     {
         var folder = Directory.CreateTempSubdirectory("upr-settings-");
         try
         {
             var fake = new Fake();
-            MainWindowViewModel Start()
+            var prompts = 0;
+            MainWindowViewModel Start(bool accept)
             {
                 var service = fake.Check();
-                return new(fake.Coordinator(service, new ScanPreferences(folder.FullName)), desktopStore: service);
+                var model = new MainWindowViewModel(fake.Coordinator(service, new ScanPreferences(folder.FullName)), desktopStore: service);
+                model.ReviewStoreTerms = (terms, _) => { prompts++; return Task.FromResult(accept); };
+                return model;
             }
-            var vm = Start();
+            var vm = Start(false);
             await vm.InitializeAsync();
-            Assert.True(vm.TakeStoreInvitation());
-            await vm.ConfigureDesktopStoreAsync((terms, _) => { Assert.NotNull(terms); return Task.FromResult(false); }, default);
-            Assert.True(vm.Options.DesktopTermsDeferred);
-            var next = Start();
+            Assert.False(vm.Options.CheckStore);
+            var next = Start(true);
             await next.InitializeAsync();
-            Assert.False(next.TakeStoreInvitation());
-            Assert.False(next.DesktopStoreEnabled);
-            Assert.Equal(0, fake.Grants);
-            Assert.True(next.Options.DesktopTermsDeferred);
-            Assert.Equal(56, next.DesktopCandidateCount);
-            await next.ConfigureDesktopStoreAsync((terms, _) => Yes(terms), default);
+            Assert.False(next.Options.CheckStore);
+            Assert.Equal(1, prompts);
+            Assert.Empty(fake.Requests);
+            Assert.True(next.TrySaveOptions(next.Options with { CheckStore = true }));
+            await next.RefreshAsync();
             Assert.True(next.DesktopStoreEnabled);
-            Assert.False(next.Options.DesktopTermsDeferred);
-            Assert.False(Start().Options.DesktopTermsDeferred);
-            await next.RefreshAsync();
-            Assert.False(next.TakeStoreInvitation());
+            Assert.Equal(2, prompts);
+            var approved = Start(false);
+            await approved.InitializeAsync();
+            Assert.Equal(2, prompts);
+            Assert.Equal(2, fake.Searches);
             fake.Terms = fake.Terms with { Text = "New agreement" };
-            await next.RefreshAsync();
-            Assert.True(next.DesktopReviewRequired);
-            Assert.True(next.TakeStoreInvitation());
-            Assert.False(next.TakeStoreInvitation());
-            Assert.False(next.DesktopStoreEnabled);
+            fake.Requests.Clear();
+            await approved.RefreshAsync();
+            Assert.Equal(3, prompts);
+            Assert.Equal(2, fake.Searches);
+            Assert.Empty(fake.Requests);
+            Assert.False(approved.Options.CheckStore);
+            Assert.False(Start(true).Options.CheckStore);
             Assert.Null(fake.Saved);
         }
         finally { folder.Delete(true); }
@@ -280,17 +334,16 @@ public sealed class DesktopStoreChecksTests
         var checks = fake.Check();
         var coordinator = fake.Coordinator(checks);
         var vm = new MainWindowViewModel(coordinator, desktopStore: checks) { AllApps = true };
-        vm.SetSnapshot(await coordinator.RefreshAsync(default));
         var reviews = 0;
-        await vm.ConfigureDesktopStoreAsync((terms,count) =>
+        vm.ReviewStoreTerms = (terms, _) =>
         {
-            Assert.True(vm.HasUpdateCommand);
+            Assert.True(vm.RefreshOperationActive);
             Assert.False(vm.AreUpdateActionsEnabled);
-            Assert.Equal(56, count);
             Assert.Equal(fake.Terms, terms);
             reviews++;
             return Yes(terms);
-        }, default);
+        };
+        await vm.InitializeAsync();
         Assert.True(checks.Enabled);
         Assert.Equal(1, reviews);
         Assert.Equal(1, fake.Grants);
@@ -320,11 +373,9 @@ public sealed class DesktopStoreChecksTests
         Assert.True(later.DesktopStoreEnabled);
         Assert.Equal(2, fake.Grants);
         Assert.Equal(1, later.UpdateCount);
-        await later.ConfigureDesktopStoreAsync((terms, _) => { Assert.Null(terms); return Task.FromResult(false); }, default);
-        Assert.True(later.DesktopStoreEnabled);
-        await later.ConfigureDesktopStoreAsync((terms, _) => { Assert.Null(terms); return Yes(terms); }, default);
+        Assert.True(later.TrySaveOptions(later.Options with { CheckStore = false }));
         Assert.False(later.DesktopStoreEnabled);
-        Assert.True(later.Options.DesktopTermsDeferred);
+        Assert.False(later.Options.CheckStore);
         Assert.Null(fake.Saved);
         Assert.Equal(0, later.UpdateCount);
         Assert.Equal(56, later.UnresolvedCount);
@@ -338,12 +389,12 @@ public sealed class DesktopStoreChecksTests
     {
         var fake = new Fake { FailSave = true };
         var service = fake.Check();
-        await Assert.ThrowsAsync<IOException>(() => service.ConfigureAsync(Yes, default));
+        await Assert.ThrowsAsync<IOException>(() => service.PrepareAsync(Yes, default));
         Assert.False(service.Enabled);
         fake.FailSave = false;
-        await service.ConfigureAsync(Yes, default);
+        await service.PrepareAsync(Yes, default);
         fake.FailClear = true;
-        await Assert.ThrowsAsync<IOException>(() => service.ConfigureAsync(Yes, default));
+        Assert.Throws<IOException>(service.Disable);
         Assert.True(service.Enabled);
         fake.Corrupt = true;
         var fresh = fake.Check();
@@ -405,7 +456,7 @@ public sealed class DesktopStoreChecksTests
         if (fault == "duplicateSku") fake.Extra = [Machine with { ProductId = PowerToysStore.Sku }];
         if (fault == "duplicateCode") fake.Extra = [Machine with { ProductCode = Code }];
         var checks = fake.Check();
-        await checks.ConfigureAsync(Yes, default);
+        await checks.PrepareAsync(Yes, default);
         var scan = await fake.Coordinator(checks).RefreshAsync(default);
         var result = Assert.Single(scan.Rows, r => r.Installed.ProductCode == Code).Catalog.Store;
         Assert.True(result!.Outcome is StoreCheckOutcome.Unknown or StoreCheckOutcome.Failed or StoreCheckOutcome.Unsupported);
@@ -427,12 +478,11 @@ public sealed class DesktopStoreChecksTests
         var checks = fake.Check();
         var coordinator = fake.Coordinator(checks);
         var vm = new MainWindowViewModel(coordinator, desktopStore: checks);
-        vm.SetSnapshot(await coordinator.RefreshAsync(default));
-        using var cancel = new CancellationTokenSource();
-        var pending = vm.ConfigureDesktopStoreAsync((t, _) => Yes(t), cancel.Token);
+        vm.ReviewStoreTerms = (terms, _) => Yes(terms);
+        var pending = vm.InitializeAsync();
         await fake.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        cancel.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
+        vm.CancelRefresh();
+        await pending.WaitAsync(TimeSpan.FromSeconds(5));
         fake.Pause.SetResult();
         await fake.Cleared.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.True(vm.DesktopStoreEnabled);
@@ -445,13 +495,13 @@ public sealed class DesktopStoreChecksTests
     public async Task CanTurnOffAtStartupWithoutRunningAnotherScan()
     {
         var fake = new Fake();
-        Assert.True(await fake.Check().ConfigureAsync(Yes, default));
+        Assert.True(await fake.Check().PrepareAsync(Yes, default));
         var restarted = fake.Check();
         await restarted.InitializeAsync(default);
         Assert.True(restarted.Enabled);
         var vm = new MainWindowViewModel(fake.Coordinator(restarted), desktopStore: restarted);
         Assert.True(vm.DesktopStoreEnabled);
-        await vm.ConfigureDesktopStoreAsync((terms, _) => { Assert.Null(terms); return Task.FromResult(true); }, default);
+        Assert.True(vm.TrySaveOptions(vm.Options with { CheckStore = false }));
         Assert.False(vm.DesktopStoreEnabled);
         Assert.Null(fake.Saved);
         Assert.Equal(0, fake.Grants);
@@ -463,7 +513,7 @@ public sealed class DesktopStoreChecksTests
     {
         var fake = new Fake { Extra = [Machine], SlowQuery = PowerToysStore.Sku };
         var checks = fake.Check(TimeSpan.FromSeconds(1));
-        await checks.ConfigureAsync(Yes, default);
+        await checks.PrepareAsync(Yes, default);
         var scan = await fake.Coordinator(checks).RefreshAsync(default);
         Assert.Equal(AppStatus.UpdateAvailable, Assert.Single(scan.Rows, r => r.Installed.ProductCode == Machine.ProductCode).Status);
         Assert.Equal(DesktopCatalogIssue.Search, Assert.Single(scan.Rows, r => r.Installed.ProductCode == Code).Catalog.Store!.DesktopIssue);
@@ -476,13 +526,13 @@ public sealed class DesktopStoreChecksTests
     {
         var fake = new Fake();
         var checks = fake.Check();
-        await checks.ConfigureAsync(Yes, default);
+        await checks.PrepareAsync(Yes, default);
         fake.Terms = fake.Terms with { Text = "Revised terms" };
         var coordinator = fake.Coordinator(checks);
         await coordinator.RefreshAsync(default);
         Assert.True(checks.ReviewRequired);
         Assert.Equal(0, fake.Grants);
-        await checks.ConfigureAsync(terms =>
+        await checks.PrepareAsync(terms =>
         {
             Assert.Equal("Revised terms", terms!.Text);
             return Yes(terms);
@@ -524,13 +574,13 @@ public sealed class DesktopStoreChecksTests
     {
         var fake = new Fake { Pause = new(TaskCreationOptions.RunContinuationsAsynchronously) };
         var check = fake.Check();
-        await check.ConfigureAsync(Yes, default);
+        await check.PrepareAsync(Yes, default);
         using var cancellation = new CancellationTokenSource();
         var pending = fake.Coordinator(check).RefreshAsync(cancellation.Token);
         await fake.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
         cancellation.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
-        await check.ConfigureAsync(Yes, default);
+        check.Disable();
         Assert.Null(fake.Saved);
         fake.Pause.SetResult();
         await fake.Cleared.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -544,7 +594,7 @@ public sealed class DesktopStoreChecksTests
     {
         var fake = new Fake { Output = Offer, Extra = [Machine with { Version = "wrong" }] };
         var checks = fake.Check();
-        await checks.ConfigureAsync(Yes, default);
+        await checks.PrepareAsync(Yes, default);
         var scan = await fake.Coordinator(checks).RefreshAsync(default);
         var row = Assert.Single(scan.Rows, r => r.Status == AppStatus.UpdateAvailable);
         Assert.Equal(Code, row.Installed.ProductCode);
@@ -591,9 +641,9 @@ public sealed class DesktopStoreChecksTests
                 checkbox.IsChecked = false;
                 Assert.False(content.ConfirmButton.IsEnabled);
                 Assert.DoesNotContain(content.Body.Children.OfType<TextBlock>(), t => t.Text.Contains("56"));
-                Assert.Equal("Not now", content.CancelButton.Content);
+                Assert.Equal("Decline", content.CancelButton.Content);
                 Assert.False(content.DismissOnBackdrop);
-                Assert.DoesNotContain("Settings", checkbox.ToolTip?.ToString() ?? "");
+                Assert.DoesNotContain("Scan details", checkbox.ToolTip?.ToString() ?? "");
                 Assert.Contains(content.Body.Children.OfType<TextBlock>(), t => t.Text.Contains("region"));
             }
             catch (Exception ex) { failure = ex; }

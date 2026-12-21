@@ -70,15 +70,19 @@ public sealed class DesktopReleaseTests
             throw new NotSupportedException();
         }
     }
-    [Fact]
-    public async Task LegacyDisabledSourcesCannotSuppressAnExplicitScan()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LegacySettingsKeepTheStoreChoiceAndAlwaysCheckPublishers(bool checkStore)
     {
         var folder = Directory.CreateTempSubdirectory("scan-migration-");
         try
         {
             File.WriteAllText(Path.Combine(folder.FullName, "scan-settings.json"),
-                """{"CheckPublishers":false,"CheckStore":false,"AtStartup":false,"Animations":false}""");
-            await ScanWithLegacyOptions(new ScanPreferences(folder.FullName));
+                JsonSerializer.Serialize(new { CheckPublishers = false, CheckStore = checkStore, AtStartup = false, Animations = false }));
+            var preferences = new ScanPreferences(folder.FullName);
+            Assert.Equal(checkStore, preferences.Current.CheckStore);
+            await ScanWithLegacyOptions(preferences);
         }
         finally { folder.Delete(true); }
     }
@@ -96,7 +100,7 @@ public sealed class DesktopReleaseTests
         await coordinator.RefreshAsync(default);
         Assert.NotEmpty(catalog.Codes);
         Assert.Single(source.Requests);
-        Assert.Equal(1, store.Calls);
+        Assert.Equal(preferences.Current.CheckStore ? 1 : 0, store.Calls);
     }
 
     private static async Task<AppRow> Resolve(InstalledApp app, Source source, Catalog? catalog = null)

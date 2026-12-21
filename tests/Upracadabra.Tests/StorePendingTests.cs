@@ -499,10 +499,15 @@ public sealed class StorePendingTests
         Assert.True(RowPresentation.HasNewerObservation(row, DateTimeOffset.UtcNow));
         Assert.Equal(new[] { "updates", "--apply", "false" }, Assert.Single(runner.Requests, x => x.Operation == StoreCliOperation.Pending).Arguments());
         runner.Requests.Clear();
-        preferences.Save(new(AtStartup: false, DesktopTermsDeferred: true));
+        preferences.Save(new(AtStartup: false, CheckStore: false));
         var next = await coordinator.RefreshAsync(default);
-        Assert.Equal(scan.StoreList, next.StoreList);
-        Assert.Equal(StoreCheckOutcome.UpdateAvailable, StorePreferencePolicy.GetOpinion(Assert.Single(next.Rows), DateTimeOffset.UtcNow));
+        Assert.Null(next.StoreList);
+        Assert.Null(Assert.Single(next.Rows).Catalog.Store);
+        Assert.Empty(runner.Requests);
+        preferences.Save(new());
+        var resumed = await coordinator.RefreshAsync(default);
+        Assert.Equal(scan.StoreList, resumed.StoreList);
+        Assert.Equal(StoreCheckOutcome.UpdateAvailable, StorePreferencePolicy.GetOpinion(Assert.Single(resumed.Rows), DateTimeOffset.UtcNow));
         Assert.Equal(new[] { "updates", "--apply", "false" }, Assert.Single(runner.Requests, x => x.Operation == StoreCliOperation.Pending).Arguments());
     }
 

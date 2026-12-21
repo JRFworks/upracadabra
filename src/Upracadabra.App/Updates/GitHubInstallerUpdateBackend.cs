@@ -9,6 +9,9 @@ public sealed class GitHubInstallerUpdateBackend(SelfUpdatePolicy policy,HttpCli
 {
  public const string ManifestName="upracadabra-win-x64-stable.json";
  private readonly SemaphoreSlim gate=new(1,1);
+ private const string LatestEndpoint = "https://api.github.com/repos/JRFworks/upracadabra/releases/latest";
+ private const string FirstReleaseEndpoint = "https://api.github.com/repos/JRFworks/upracadabra/releases?per_page=1";
+ public string? PublishedVersion { get; private set; }
  private Receipt? receipt;
  private sealed record Receipt(SelfUpdateOffer Offer,InstallerReleaseManifest Manifest,Uri AssetUri);
  private async Task Enter(CancellationToken ct){if(!await gate.WaitAsync(0,ct))throw new InvalidOperationException("Another own-update operation is still active.");}
@@ -17,16 +20,29 @@ public sealed class GitHubInstallerUpdateBackend(SelfUpdatePolicy policy,HttpCli
   await Enter(ct);
   try
   {
+   PublishedVersion=null;
    receipt=null;if(!OwnReleaseSources.IsPublicRepository(policy.FeedDirectory))throw new InvalidDataException("Only the approved public release repository is supported.");
    using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(30));using var linked=CancellationTokenSource.CreateLinkedTokenSource(ct,timeout.Token);
-   using var response=await GetAsync(new("https://api.github.com/repos/JRFworks/upracadabra/releases/latest"),true,linked.Token);
-   if(response.StatusCode==HttpStatusCode.NotFound)throw new InvalidDataException("The approved release source has no readable current release. Check again later; this does not establish that Upracadabra is up to date.");
+   using var response=await GetAsync(new(LatestEndpoint),true,linked.Token);
+   if (response.StatusCode == HttpStatusCode.NotFound)
+   {
+    // GitHub returns 404 for both an empty feed and an inaccessible repository.
+    using var list = await GetAsync(new(FirstReleaseEndpoint), true, linked.Token);
+    if (list.StatusCode == HttpStatusCode.OK)
+    {
+     using var page = JsonDocument.Parse(await ReadBounded(list, 524288, linked.Token), new JsonDocumentOptions { MaxDepth=16 });
+     if (page.RootElement.ValueKind == JsonValueKind.Array && page.RootElement.GetArrayLength() == 0) return null;
+    }
+    throw new InvalidDataException("The stable release could not be confirmed.");
+   }
    response.EnsureSuccessStatusCode();var json=await ReadBounded(response,524288,linked.Token);
    using var release=JsonDocument.Parse(json,new JsonDocumentOptions{MaxDepth=16});var root=release.RootElement;
    if(root.GetProperty("draft").GetBoolean()||root.GetProperty("prerelease").GetBoolean())return null;
    var tag=root.GetProperty("tag_name").GetString()??"";var version=tag.StartsWith("v",StringComparison.Ordinal)?tag[1..]:"";
-   if(!Version.TryParse(version,out var next)||!Version.TryParse(policy.CurrentVersion,out var current))throw new InvalidDataException("Release version is invalid.");
-   if(next<=current)return null;
+   if (!Version.TryParse(version, out var next) || next.Build < 0 || next.Revision >= 0 || next.ToString(3) != version ||
+       next.Major > ushort.MaxValue || next.Minor > ushort.MaxValue || next.Build > ushort.MaxValue ||
+       !Version.TryParse(policy.CurrentVersion, out var current)) throw new InvalidDataException("Release version is invalid.");
+   if (next <= current) { PublishedVersion = version; return null; }
    policy.Validate(new(Guid.Empty,policy.PackageId,version,policy.Channel,policy.Architecture,policy.FeedDirectory));
    var assets=root.GetProperty("assets").EnumerateArray().ToArray();
    Uri Asset(string name)
@@ -44,7 +60,7 @@ public sealed class GitHubInstallerUpdateBackend(SelfUpdatePolicy policy,HttpCli
    if(asset.GetProperty("size").GetInt64()!=manifest.Size)throw new InvalidDataException("Manifest and installer asset size differ.");
    var notes=root.TryGetProperty("body",out var body)?body.GetString()??"":"";
    var offer=new SelfUpdateOffer(Guid.NewGuid(),manifest.PackageId,manifest.Version,manifest.Channel,manifest.Architecture,policy.FeedDirectory){ReleaseNotes=notes[..Math.Min(2000,notes.Length)]};
-   receipt=new(offer,manifest,assetUri);return offer;
+   receipt=new(offer,manifest,assetUri);PublishedVersion=version;return offer;
   }
   catch(Exception error)when(error is JsonException or KeyNotFoundException or InvalidOperationException){throw new InvalidDataException("The release metadata is invalid or incomplete.",error);}
   finally{gate.Release();}
@@ -103,11 +119,15 @@ public sealed class GitHubInstallerUpdateBackend(SelfUpdatePolicy policy,HttpCli
  {
   for(var redirects=0;redirects<5;redirects++)
   {
-   ValidateUri(uri,api);using var request=new HttpRequestMessage(HttpMethod.Get,uri);request.Headers.UserAgent.ParseAdd("Upracadabra/0.1.12");
+   ValidateUri(uri,api);using var request=new HttpRequestMessage(HttpMethod.Get,uri);request.Headers.UserAgent.ParseAdd("Upracadabra");
    var response=await client.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,ct);
-   if(response.RequestMessage?.RequestUri is { } actual)ValidateUri(actual,api);
+   if(response.RequestMessage?.RequestUri is { } actual)
+   {
+    try { ValidateUri(actual,api); if (api && actual != uri) throw new InvalidDataException("Unexpected GitHub API route."); }
+    catch { response.Dispose(); throw; }
+   }
    if(response.StatusCode is HttpStatusCode.Moved or HttpStatusCode.Redirect or HttpStatusCode.RedirectMethod or HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect)
-   {var location=response.Headers.Location;response.Dispose();if(location is null)throw new InvalidDataException("Release redirect is missing.");uri=location.IsAbsoluteUri?location:new Uri(uri,location);continue;}
+   {var location=response.Headers.Location;response.Dispose();if(api)throw new InvalidDataException("Unexpected GitHub API redirect.");if(location is null)throw new InvalidDataException("Release redirect is missing.");uri=location.IsAbsoluteUri?location:new Uri(uri,location);continue;}
    return response;
   }
   throw new InvalidDataException("Release download redirected too many times.");
@@ -115,7 +135,7 @@ public sealed class GitHubInstallerUpdateBackend(SelfUpdatePolicy policy,HttpCli
  private static void ValidateUri(Uri uri,bool api)
  {
   if(uri.Scheme!="https"||!uri.IsDefaultPort||uri.UserInfo.Length>0||uri.Fragment.Length>0||
-   (api?uri.AbsoluteUri!="https://api.github.com/repos/JRFworks/upracadabra/releases/latest":uri.Host is not ("github.com" or "release-assets.githubusercontent.com" or "objects.githubusercontent.com")))
+   (api?uri.AbsoluteUri is not (LatestEndpoint or FirstReleaseEndpoint):uri.Host is not ("github.com" or "release-assets.githubusercontent.com" or "objects.githubusercontent.com")))
    throw new InvalidDataException("Release connection is outside approved HTTPS endpoints.");
   if(!api&&uri.Host=="github.com"&&(!uri.AbsolutePath.StartsWith("/JRFworks/upracadabra/releases/download/",StringComparison.Ordinal)||uri.Query.Length>0))
    throw new InvalidDataException("Release connection is outside the approved repository.");

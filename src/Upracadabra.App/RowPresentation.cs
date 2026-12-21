@@ -6,9 +6,16 @@ using Upracadabra.Core.Inventory;
 namespace Upracadabra.App;
 public static class RowPresentation
 {
+    internal static bool CanReviewOwnUpdate(AppRow row, DateTimeOffset now) =>
+        !UpdateDistribution.IsStore && row is { IsStale: false, Status: AppStatus.UpdateAvailable,
+            FollowUp: PreviousUpdate.None, OwnRelease: { OfferToken: { } id, Version: { } version } release }
+        && id != Guid.Empty && release.IsFresh(now) && !row.Catalog.IdentityConflict
+        && Version.TryParse(version, out var next) && Version.TryParse(row.Installed.InstalledVersion, out var current)
+        && next > current;
+
     // The Store package has no administrator worker or custom Mozilla installer.
     internal static bool CanReviewHere(AppRow row, DateTimeOffset now) =>
-        row.FollowUp != PreviousUpdate.Restart &&
+        row.OwnRelease is null && row.FollowUp != PreviousUpdate.Restart &&
         (!UpdateDistribution.IsStore || (row.Catalog.VendorTarget is null
             && !NativeElevationPolicy.NeedsWindowsServicing(row.Catalog.Latest)))
         && AppUpdateEligibility.CanReview(row, now);
@@ -28,7 +35,8 @@ public static class RowPresentation
         row.FollowUp == PreviousUpdate.ReviewIndividually ? "Review again" : "Update";
     // The primary version is the action's exact target; keep other observations explicitly secondary.
     public static string AvailableVersion(AppRow row) => AvailableVersion(row, DateTimeOffset.UtcNow);
-    public static string AvailableVersion(AppRow row, DateTimeOffset now) => StorePreferencePolicy.GetOpinion(row, now) == StoreCheckOutcome.UpdateAvailable
+    public static string AvailableVersion(AppRow row, DateTimeOffset now) => row.OwnRelease is { } own
+        ? CanReviewOwnUpdate(row, now) ? own.Version! : "Unknown" : StorePreferencePolicy.GetOpinion(row, now) == StoreCheckOutcome.UpdateAvailable
         ? row.Catalog.Store!.OfferedVersion ?? "Unknown" : RowPresentation.CanReviewHere(row, now)
         ? SelectedExecutionTarget.For(row)!.Version : row.Catalog.RuntimeDownload is { } download
         ? VCRuntimeServicingPolicy.CompareDownload(row.Installed, row.Catalog, now) == VersionRelation.Greater ? download.Version! : "Unknown"
@@ -55,6 +63,7 @@ public static class RowPresentation
     public static string Title(AppRow row, DateTimeOffset now) =>
         row.InstallationLabel is { } label ? $"{BaseTitle(row,now)} ({label})" : BaseTitle(row,now);
     private static string BaseTitle(AppRow row, DateTimeOffset now) =>
+        row.OwnRelease is not null ? row.Installed.Name.EndsWith(" preview", StringComparison.Ordinal) ? "Upracadabra! (preview)" : "Upracadabra!" :
         !row.SharedRuntimeListedSeparately && row.Status == AppStatus.UpdateAvailable
         && RuntimeArchitecture(row) is { } arch && (CurrentServicing(row, now)
             || row.Catalog.InstalledCopy is { State: InstalledCopyState.Exact } copy && copy.Binds(row.Installed, row.Catalog.Latest!))
@@ -234,7 +243,8 @@ public static class RowPresentation
     private static bool CurrentComparison(AppRow row, ReleaseObservation observation, DateTimeOffset now) =>
         observation.Binding.ProviderId != "winget" || row.Catalog.Servicing is null || CurrentServicing(row, now);
     public static bool HasNewerObservation(AppRow row) => HasNewerObservation(row, DateTimeOffset.UtcNow);
-    public static bool HasNewerObservation(AppRow row, DateTimeOffset now) => row.SharedRuntimeListedSeparately || StorePreferencePolicy.GetOpinion(row, now) == StoreCheckOutcome.Current ? false
+    public static bool HasNewerObservation(AppRow row, DateTimeOffset now) => row.OwnRelease is not null
+        ? CanReviewOwnUpdate(row, now) : row.SharedRuntimeListedSeparately || StorePreferencePolicy.GetOpinion(row, now) == StoreCheckOutcome.Current ? false
         : StorePreferencePolicy.GetOpinion(row, now) == StoreCheckOutcome.UpdateAvailable ? true : RowPresentation.CanReviewHere(row, now)
         || !row.IsStale && row.Status == AppStatus.UpdateAvailable
         && !row.Catalog.IdentityConflict && !row.Installed.ConflictingVersions
@@ -244,16 +254,17 @@ public static class RowPresentation
             : (row.Catalog.NativeBinding is null || row.Catalog.NativeBinding.Binds(row.Installed))
                 && !AppStatusEvaluator.IsStale(row.Catalog, now) && row.Catalog.Relation == VersionRelation.Greater
                 && (row.Catalog.Servicing is null || CurrentServicing(row, now)));
-    public static bool CanSayUpToDate(AppRow row, DateTimeOffset now) => StorePreferencePolicy.GetOpinion(row, now) == StoreCheckOutcome.Current
+    public static bool CanSayUpToDate(AppRow row, DateTimeOffset now) => row.OwnRelease is { } own
+        ? !row.IsStale && own.IsFresh(now) && row.Status == AppStatus.NoNewerCatalogVersion : StorePreferencePolicy.GetOpinion(row, now) == StoreCheckOutcome.Current
         || CatalogStatusPresentation.CanSayUpToDate(row, now)
         && row.Catalog.Observations.All(x => x.Binding.Binds(row.Installed) && x.IsFresh(now) && x.Relation == VersionRelation.Equal);
     // Label only a matching Inno preview registration. This grants no update
     // authority and never supplies a download destination.
     internal static bool IsDesktopPreview(AppRow row)
     {
-        const string key = "{D7A67FE3-EC90-4F6C-9E39-27EA940C0197}_is1";
+        const string key = Updates.OwnReleaseScanner.SetupKey;
         var app = row.Installed;
-        return row is { Status: AppStatus.Unmatched, IsStale: false, Catalog.IdentityConflict: false }
+        return row is { Status: AppStatus.Unmatched, IsStale: false, Catalog.IdentityConflict: false, OwnRelease: null }
             && app is { Scope: "machine", InstallerType: "exe", Publisher: "JRFworks", ConflictingVersions: false,
                 HasConflictingKnownChannels: false, IdentityEvidenceIncomplete: false, PackageFamilyName: null }
             && string.Equals(app.ProductCode, key, StringComparison.OrdinalIgnoreCase)
@@ -268,6 +279,15 @@ public static class RowPresentation
     public static string Status(AppRow row, DateTimeOffset now)
     {
         if(row.IsStale)return "Check needed";
+        if (row.OwnRelease is { } own)
+            return !own.IsFresh(now) ? "Check needed" : row.Status switch
+            {
+                AppStatus.UpdateAvailable => "Update",
+                AppStatus.NoNewerCatalogVersion => "Up to date",
+                AppStatus.InstalledNewer => "Ahead of release",
+                AppStatus.Unmatched => "No release yet",
+                _ => "Check unavailable"
+            };
         if(row.SharedRuntimeListedSeparately)return "Shared runtime";
         if (row.FollowUp == PreviousUpdate.Restart) return "Restart required";
         var store = StorePreferencePolicy.GetOpinion(row, now);
@@ -302,7 +322,8 @@ public static class RowPresentation
         return status + (row.NoCompatibleInstaller ? "\nNative applicability needs review" : "");
     }
     public static string VersionTip(AppRow row) => VersionTip(row, DateTimeOffset.UtcNow);
-    public static string VersionTip(AppRow row, DateTimeOffset now) => AutomaticUpdateReason(row,now)+"\n" + (row.Catalog.VendorTarget is {} vendor ? $"Mozilla update target: {vendor.Version}; proven Release / x64 / en-US\n" : "") + $"Installed: {InstalledVersion(row)}\n{(row.Catalog.DisplayLatest is not null && CurrentDisplay(row, now) is null ? "Historical observation" : "Latest observed")}: {row.Catalog.DisplayLatest?.Version ?? row.Catalog.Latest?.Version ?? "Unknown"} ({row.Catalog.DisplayLatest?.Binding.ProviderId ?? "winget"})\nNative update target: {(row.Catalog.VendorTarget is null && RowPresentation.CanReviewHere(row,now) ? SelectedExecutionTarget.For(row)?.Version ?? "unavailable" : "unavailable")}\nChannel: {row.Catalog.Latest?.Channel ?? "unresolved"}; installed architecture: {row.Installed.Architecture ?? "unknown"}"
+    public static string VersionTip(AppRow row, DateTimeOffset now) => row.OwnRelease is not null
+        ? RowDetailsFormatter.Summary(row, now) : AutomaticUpdateReason(row,now)+"\n" + (row.Catalog.VendorTarget is {} vendor ? $"Mozilla update target: {vendor.Version}; proven Release / x64 / en-US\n" : "") + $"Installed: {InstalledVersion(row)}\n{(row.Catalog.DisplayLatest is not null && CurrentDisplay(row, now) is null ? "Historical observation" : "Latest observed")}: {row.Catalog.DisplayLatest?.Version ?? row.Catalog.Latest?.Version ?? "Unknown"} ({row.Catalog.DisplayLatest?.Binding.ProviderId ?? "winget"})\nNative update target: {(row.Catalog.VendorTarget is null && RowPresentation.CanReviewHere(row,now) ? SelectedExecutionTarget.For(row)?.Version ?? "unavailable" : "unavailable")}\nChannel: {row.Catalog.Latest?.Channel ?? "unresolved"}; installed architecture: {row.Installed.Architecture ?? "unknown"}"
         + (RowPresentation.BlockReasonHere(row) is {} reason ? "\n" + reason : "")
         + (row.Catalog.InstalledCopy is { State: not InstalledCopyState.Exact } copy ? "\n" + copy.Reason : "")
         + (IsIndependentReference(row, now) ? "\n" + ComparisonLimit(row, now) : "") + (row.Catalog.Latest?.IsApplicable == false ? "\n" + GenericPreviewAdvisory : "")

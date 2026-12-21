@@ -27,26 +27,26 @@ public sealed class StoreRefreshTests
     private sealed class Progress(Action<CatalogResult> callback) : IProgress<CatalogResult> { public void Report(CatalogResult value) => callback(value); }
     private sealed class Inventory : IInventoryReader { public Task<InventorySnapshot> ReadAsync(CancellationToken ct) => Task.FromResult(new InventorySnapshot([StorePrecedenceTests.NativeRow().Installed], [], DateTimeOffset.UtcNow)); }
     [Fact]
-    public async Task DeferringTermsStillRunsStoreChecksAndCountsCompletions()
+    public async Task DisablingStoreSkipsAllStoreWorkAndKeepsOtherSourcesAndCounts()
     {
         var store = new Store();
         var native = new Resolver { Pending = new(TaskCreationOptions.RunContinuationsAsynchronously) };
         var desktop = new Desktop();
         var coordinator = new RefreshCoordinator(new Inventory(), new StoreSupplementingResolver(native, store), desktopStore: desktop);
-        coordinator.Preferences.Save(new(AtStartup: false, DesktopTermsDeferred: true));
+        coordinator.Preferences.Save(new(AtStartup: false, CheckStore: false));
         var pending = coordinator.RefreshAsync(default);
         Assert.True(SpinWait.SpinUntil(() => coordinator.Tally?.CurrentApp is not null, TimeSpan.FromSeconds(2)));
         Assert.Equal(new ScanTally(0,1,StorePrecedenceTests.NativeRow().Installed.Name), coordinator.Tally);
         native.Pending.SetResult(StorePrecedenceTests.NativeRow().Catalog);
         var row = Assert.Single((await pending).Rows);
-        Assert.NotNull(row.Catalog.Store);
+        Assert.Null(row.Catalog.Store);
         Assert.Equal(new ScanTally(1,1), coordinator.Tally);
-        Assert.Equal(1, store.Resets);
-        Assert.Equal(1, desktop.Checks);
+        Assert.Equal(0, store.Resets);
+        Assert.Equal(0, desktop.Checks);
         coordinator.Preferences.Save(new());
         await coordinator.RefreshAsync(default);
-        Assert.Equal(2, store.Resets);
-        Assert.Equal(2, desktop.Checks);
+        Assert.Equal(1, store.Resets);
+        Assert.Equal(1, desktop.Checks);
     }
 
     [Fact]
@@ -72,7 +72,8 @@ public sealed class StoreRefreshTests
         public bool Enabled => true;
         public bool ReviewRequired => false;
         public Task InitializeAsync(CancellationToken token) => Task.CompletedTask;
-        public Task<bool> ConfigureAsync(Func<DesktopStoreTerms?, Task<bool>> confirm, CancellationToken token) => throw new Exception();
+        public void Disable() => throw new Exception();
+        public Task<bool> PrepareAsync(Func<DesktopStoreTerms, Task<bool>> confirm, CancellationToken token) => throw new Exception();
         public Task<AppSnapshot> CheckAsync(AppSnapshot snapshot, CancellationToken token) { Checks++; return Task.FromResult(snapshot); }
     }
 

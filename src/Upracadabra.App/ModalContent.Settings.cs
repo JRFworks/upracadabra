@@ -48,6 +48,7 @@ internal sealed partial class ModalContent
         }
 
         Switch("Scan when Upracadabra opens", o => o.AtStartup, (o, v) => o with { AtStartup = v });
+        Switch("Check the Microsoft Store", o => o.CheckStore, (o, v) => o with { CheckStore = v });
         var motion = Switch("Play animations", o => o.Animations, (o, v) => o with { Animations = v });
         motion.IsEnabled = allowsMotion;
         motion.ToolTip = allowsMotion ? "Animate the header and progress indicators." : "Motion is reduced by Windows.";

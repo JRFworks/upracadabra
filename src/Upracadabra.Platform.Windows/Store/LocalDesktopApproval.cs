@@ -57,5 +57,9 @@ internal sealed class LocalDesktopApproval(string dataDirectory) : IDesktopAppro
         finally { File.Delete(temporary); }
     }
 
-    public void Clear() => File.Delete(file);
+    public void Clear()
+    {
+        try { File.Delete(file); }
+        catch (DirectoryNotFoundException) { /* No approval was saved. */ }
+    }
 }

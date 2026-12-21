@@ -53,6 +53,8 @@ public enum PreviousUpdate { None, ReviewIndividually, Restart }
 public sealed record AppRow(InstalledApp Installed, CatalogResult Catalog, AppStatus Status, bool IsStale)
 {
     [System.Text.Json.Serialization.JsonIgnore]
+    public Updates.OwnReleaseObservation? OwnRelease { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
     public PreviousUpdate FollowUp { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyList<RelatedRegistration> Related { get; init; } = [];

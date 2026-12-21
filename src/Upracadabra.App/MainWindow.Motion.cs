@@ -32,7 +32,7 @@ public partial class MainWindow
  private bool AllowsMotion=>SystemParameters.ClientAreaAnimation&&!((App)Application.Current).IsHighContrast&&!((App)Application.Current).ReducedMotionPreview;
  private bool CanAnimate=>!headerClosing&&!magicPaused&&IsVisible&&WindowState!=WindowState.Minimized&&AllowsMotion;
  private bool CanAnimateHeader=>CanAnimate&&(IsActive||presentationOnly)&&!ModalLayer.IsVisible
-  &&!viewModel.RefreshOperationActive&&!checkingDesktop;
+  &&!viewModel.RefreshOperationActive;
  private void SetInlineProgress(double? percent)
  {
   inlineIndeterminate=percent is null;

@@ -9,7 +9,7 @@ namespace Upracadabra.App;
 
 // The dialog proposes a destination, never a launch permission. Recheck the
 // displayed row, destination and busy state after dismissal.
-internal enum DetailRoute { None, Review, Page, Store, CreativeCloud, Scan, StoreTerms, WindowsUpdate }
+internal enum DetailRoute { None, Review, SelfUpdate, Page, Store, CreativeCloud, Scan, WindowsUpdate }
 
 internal sealed record AppDetailsAction(DetailRoute Route, string Label, Uri? Page = null)
 {
@@ -18,6 +18,12 @@ internal sealed record AppDetailsAction(DetailRoute Route, string Label, Uri? Pa
         if (row.IsStale) return new(DetailRoute.Scan, "Check now");
         if (row.FollowUp == PreviousUpdate.Restart || row.SharedOfficeUpdate || row.SharedRuntimeListedSeparately)
             return new(DetailRoute.None, "");
+        if (row.OwnRelease is { } own)
+        {
+            if (RowPresentation.CanReviewOwnUpdate(row, now)) return new(DetailRoute.SelfUpdate, "Update");
+            if (!own.IsFresh(now) || row.Status == AppStatus.CheckFailed) return new(DetailRoute.Scan, "Check now");
+            return new(DetailRoute.None, "");
+        }
         if (RowPresentation.CanReviewHere(row, now)) return new(DetailRoute.Review, RowPresentation.NativeActionLabel(row));
         if (RowPresentation.OpensStore(row, now)) return new(DetailRoute.Store, "Update in Store");
         if (RowPresentation.UsesCreativeCloud(row, now)) return new(DetailRoute.CreativeCloud, "Open Creative Cloud");
@@ -28,7 +34,7 @@ internal sealed record AppDetailsAction(DetailRoute Route, string Label, Uri? Pa
             Core.Inventory.InstalledComponent.Identify(row.Installed) is { UsesWindowsUpdate: true })
             return new(DetailRoute.WindowsUpdate, "Windows Update");
         if (row.Status == AppStatus.Unmatched && row.Catalog.Store is { IsCached: false, DesktopIssue: DesktopCatalogIssue.TermsRequired })
-            return new(DetailRoute.StoreTerms, "Review Microsoft Terms");
+            return new(DetailRoute.Scan, "Check now");
         if (row.Status is AppStatus.CheckFailed or AppStatus.NotChecked ||
             row.Catalog.Store is { IsCached: false, Outcome: StoreCheckOutcome.Failed } && row.Status == AppStatus.Unmatched ||
             row.Status == AppStatus.UnknownVersion && row.Catalog.RuntimeDownload is not null)

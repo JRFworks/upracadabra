@@ -12,8 +12,9 @@ public sealed record DesktopStoreTerms(string Source, bool Predefined, bool NoAu
     int Count, string? Label, string? Url, string? Text)
 {
     public const string MicrosoftTermsUrl = "https://aka.ms/microsoft-store-terms-of-transaction";
-    public bool Reviewable => Source == StorePreferencePolicy.StoreCatalogId && Predefined && NoAuthentication
-        && Count == 1 && !string.IsNullOrWhiteSpace(Label) && Label.Length <= 128 && !Label.Any(char.IsControl)
+    private bool TrustedSource => Source == StorePreferencePolicy.StoreCatalogId && Predefined && NoAuthentication;
+    public bool NoAgreement => TrustedSource && Count == 0 && Label is null && Url is null && Text is null;
+    public bool Reviewable => TrustedSource && Count == 1 && !string.IsNullOrWhiteSpace(Label) && Label.Length <= 128 && !Label.Any(char.IsControl)
         && Url is MicrosoftTermsUrl or "https://www.microsoft.com/en-us/store/b/terms-of-sale"
         && (Text is null || Text.Length <= 16384 && !Text.Any(c => char.IsControl(c) && c is not ('\n' or '\r' or '\t')));
 
@@ -28,7 +29,8 @@ public interface IDesktopStoreChecks
     bool Enabled { get; }
     bool ReviewRequired { get; }
     Task InitializeAsync(CancellationToken token);
-    Task<bool> ConfigureAsync(Func<DesktopStoreTerms?, Task<bool>> confirm, CancellationToken token);
+    Task<bool> PrepareAsync(Func<DesktopStoreTerms, Task<bool>> confirm, CancellationToken token);
+    void Disable();
     Task<AppSnapshot> CheckAsync(AppSnapshot snapshot, CancellationToken token);
 }
 

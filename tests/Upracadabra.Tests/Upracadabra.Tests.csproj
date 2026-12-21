@@ -30,6 +30,7 @@
     <Compile Include="../../src/Upracadabra.App/RowPresentation.cs" Link="RowPresentation.cs" />
     <Compile Include="../../src/Upracadabra.App/RowConverter.cs" Link="RowConverter.cs" />
     <Compile Include="../Diagnostics/IndependentProviderUiFixtures.cs" Link="IndependentProviderUiFixtures.cs" />
+    <Compile Include="../../src/Upracadabra.App/Updates/OwnReleaseScanner.cs" Link="OwnReleaseScanner.cs" />
     <Compile Include="../../src/Upracadabra.App/Updates/OwnUpdateController.cs" Link="OwnUpdateController.cs" />
     <Compile Include="../../src/Upracadabra.App/Updates/WindowsInstallerLauncher.cs" Link="WindowsInstallerLauncher.cs" />
     <Compile Include="../../src/Upracadabra.App/Updates/GitHubInstallerUpdateBackend.cs" Link="GitHubInstallerUpdateBackend.cs" />

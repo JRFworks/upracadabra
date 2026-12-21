@@ -11,14 +11,16 @@ public sealed class GitHubInstallerBackendTests
  private sealed class Http:HttpMessageHandler
  {
   public byte[] Installer=Encoding.UTF8.GetBytes("Illustrative installer bytes; never execute.");
-  public string? BadHash,WrongRepo;public bool Prerelease,FailDownload,MissingRelease;public int Downloads;
+  public string? BadHash,WrongRepo;public string Tag="v0.1.12";public bool EmptyList;public bool Prerelease,FailDownload,MissingRelease;public int Downloads;
   public InstallerReleaseManifest Manifest=>new(1,"JRF.Upracadabra","0.1.12","win-x64-stable","x64",InstallerReleaseManifest.AssetName("0.1.12"),Installer.Length,BadHash??Convert.ToHexString(SHA256.HashData(Installer)));
   protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct)
   {
    var uri=request.RequestUri!;HttpResponseMessage response;
    var prefix="https://github.com/"+(WrongRepo??"JRFworks/upracadabra")+"/releases/download/v0.1.12/";
+   if(uri.AbsoluteUri=="https://api.github.com/repos/JRFworks/upracadabra/releases?per_page=1" && EmptyList)
+    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){RequestMessage=request,Content=new StringContent("[]")});
    if(uri.Host=="api.github.com"&&MissingRelease)return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound){RequestMessage=request});
-   if(uri.Host=="api.github.com")response=new(HttpStatusCode.OK){Content=new StringContent(JsonSerializer.Serialize(new{tag_name="v0.1.12",draft=false,prerelease=Prerelease,body="Fixture notes",assets=new[]{new{name="upracadabra-win-x64-stable.json",browser_download_url=prefix+"upracadabra-win-x64-stable.json",size=1024},new{name=Manifest.FileName,browser_download_url=prefix+Manifest.FileName,size=Installer.Length}}}))};
+   if(uri.Host=="api.github.com")response=new(HttpStatusCode.OK){Content=new StringContent(JsonSerializer.Serialize(new{tag_name=Tag,draft=false,prerelease=Prerelease,body="Fixture notes",assets=new[]{new{name="upracadabra-win-x64-stable.json",browser_download_url=prefix+"upracadabra-win-x64-stable.json",size=1024},new{name=Manifest.FileName,browser_download_url=prefix+Manifest.FileName,size=Installer.Length}}}))};
    else if(uri.AbsolutePath.EndsWith(".json"))response=new(HttpStatusCode.OK){Content=new ByteArrayContent(JsonSerializer.SerializeToUtf8Bytes(Manifest))};
    else{Downloads++;response=new(FailDownload?HttpStatusCode.ServiceUnavailable:HttpStatusCode.OK){Content=new ByteArrayContent(Installer)};}
    response.RequestMessage=request;return Task.FromResult(response);
@@ -55,6 +57,53 @@ public sealed class GitHubInstallerBackendTests
   f.Verifier.State=InstallerSignatureState.Unsigned;
   await Assert.ThrowsAsync<InvalidDataException>(()=>f.Backend.LaunchInstallerAsync(offer,CancellationToken.None));
   Assert.Equal(0,f.Launcher.Calls);
+ }
+ [Theory]
+ [InlineData("v0.1.11")]
+ [InlineData("v0.1.9")]
+ public async Task OlderOrEqualReleaseIsInformationalOnly(string tag)
+ {
+  using var f=new Fixture();
+  f.Http.Tag=tag;
+  using var controller=new OwnUpdateController(new(f.Backend,Policy,()=>true));
+  await controller.CheckAsync();
+  Assert.Equal(tag[1..],controller.PublishedVersion);
+  Assert.Null(controller.Offer);
+  Assert.False(controller.CheckFailed);
+  await controller.InstallAsync();
+  Assert.Equal(0,f.Http.Downloads);
+  Assert.Equal(0,f.Launcher.Calls);
+ }
+ [Fact]
+ public async Task EmptyPublicReleaseListIsDistinctFromAnUnreachableRepository()
+ {
+  using var f=new Fixture();
+  using var controller=new OwnUpdateController(new(f.Backend,Policy,()=>true));
+  await controller.CheckAsync();
+  Assert.NotNull(controller.Offer);
+  f.Http.MissingRelease=f.Http.EmptyList=true;
+  await controller.CheckAsync();
+  Assert.Null(controller.Offer);
+  Assert.Null(controller.PublishedVersion);
+  Assert.False(controller.CheckFailed);
+  Assert.Equal(0,f.Http.Downloads);
+ }
+ [Theory]
+ [InlineData("v0.1")]
+ [InlineData("v00.1.10")]
+ [InlineData("v0.1.10.1")]
+ [InlineData("0.1.10")]
+ [InlineData("v0.1.12-preview")]
+ [InlineData("v0.01.10")]
+ [InlineData("v0.0.65536")]
+ [InlineData("v0.1.11.0")]
+ public async Task UnrecognizedTagCannotClaimAnAppIsCurrent(string tag)
+ {
+  using var f=new Fixture();
+  f.Http.Tag=tag;
+  await Assert.ThrowsAsync<InvalidDataException>(()=>f.Backend.CheckAsync(default));
+  Assert.Null(f.Backend.PublishedVersion);
+  Assert.Equal(0, f.Http.Downloads);
  }
  [Fact]public async Task CheckReturnsExactOfferWithoutInstallerBytes(){using var f=new Fixture();var offer=await f.Backend.CheckAsync(CancellationToken.None);Assert.Equal("0.1.12",offer?.Version);Assert.Equal(0,f.Http.Downloads);Assert.False(System.IO.Directory.Exists(f.Directory));}
  [Fact]public async Task OtherRepositoryAssetIsRejectedBeforeDownload(){using var f=new Fixture();f.Http.WrongRepo="SomeoneElse/app";await Assert.ThrowsAsync<InvalidDataException>(()=>f.Backend.CheckAsync(CancellationToken.None));Assert.Equal(0,f.Http.Downloads);}

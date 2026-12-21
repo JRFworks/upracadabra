@@ -43,15 +43,17 @@ Unresolved updates stay out of the batch. Use **Check now** after updating throu
 
 **Settings** saves each change immediately. Turn off **Scan when Upracadabra opens** to open **Saved apps** instead. The saved list keeps related entries together when the last scan recorded their relationship. You can still find each version by searching or opening app details. **Check now** checks every registration again before enabling updates.
 
-Every scan checks WinGet, Microsoft Store and supported publishers. **Not now** postpones Store matching for desktop apps. Packaged apps still get checked. Use **Scan details** to review Microsoft’s terms or forget a previous approval.
+Every scan checks WinGet and supported publishers. **Check the Microsoft Store** is on by default. If the Store catalog requires an agreement, Upracadabra asks before the first scan. **Decline** turns off both packaged and desktop Store checks. You can turn them back on in **Settings**. If the terms change, Upracadabra asks again.
 
 Read [how update checks use your data](PRIVACY.md) before sharing a report. GitHub issues are public.
 
 ## Update Upracadabra
 
-- For a desktop preview, close the app and run the next preview installer.
-- The stable desktop build can check GitHub for a newer release when startup scans are on. It asks before installing and requires a verified checksum and a trusted signature.
-- Microsoft Store manages updates to the Store edition.
+Both desktop previews and stable installations check [GitHub Releases](https://github.com/JRFworks/upracadabra/releases) during a scan. **Check now** works even when startup scanning is off. A newer stable release with a matching Windows x64 installer and manifest appears in **Updates**. Choose **Update** to review it separately because Setup closes Upracadabra. The app checks the file size, checksum, product, version and trusted Windows signature before launching Setup.
+
+If your installed version is newer, you can see the published version in **All apps** under Upracadabra. The app never offers a downgrade. Branch commits and private builds are excluded. If there’s no published release yet, use the installer supplied for testing.
+
+Microsoft Store manages the Store edition. When Store checks are enabled, a confirmed update for that package appears with **Update in Store**.
 
 ## Build from source
 

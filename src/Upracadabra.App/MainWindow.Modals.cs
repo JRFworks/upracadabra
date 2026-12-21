@@ -81,11 +81,19 @@ public partial class MainWindow
         {
             legalDocument=null;
             var content=new ModalContent("About Upracadabra!",no:"OK",confirmation:false,showHeading:false){PreferredWidth=480,PreferredHeight=360};
-            hostedAbout=new(ownUpdates,OpenUri);content.Body.Children.Add(hostedAbout);hostedAbout.MoveActionsTo(content.Actions);
-            hostedAbout.InstallRequested+=()=>{_=RunOwnInstallAsync();};
+            var requested = false;
+            hostedAbout = new(ownUpdates, OpenUri, () => viewModel.OwnUpdateRow is not null);
+            content.Body.Children.Add(hostedAbout);
+            hostedAbout.MoveActionsTo(content.Actions);
+            hostedAbout.InstallRequested += () => { requested = true; CompleteModal(false); };
             hostedAbout.ThirdPartyNoticesRequested+=()=>{legalDocument="Third-party notices";CompleteModal(false);};
             hostedAbout.LicenseRequested+=()=>{legalDocument="License";CompleteModal(false);};
             await ShowModalAsync(content);
+            if (requested && !headerClosing)
+            {
+                if (viewModel.OwnUpdateRow is { } row) await RunOwnInstallAsync(row);
+                else await ShowErrorAsync("Select Check now to verify this update again.");
+            }
             if(legalDocument is not null)
             {
                 var legal=new ModalContent(legalDocument,no:"Close",confirmation:false){PreferredWidth=600,PreferredHeight=520};
@@ -113,7 +121,6 @@ public partial class MainWindow
                 else if(e.Key is Key.F5 or Key.F||e.SystemKey==Key.A)e.Handled=true;
                 return true;
             }
-            if(desktopStoreCancellation is { } check && e.Key==Key.Escape){e.Handled=true;check.Cancel();return true;}
             if(activeUpdateProgress is {Hidden:true}&&e.Key==Key.Escape){e.Handled=true;return true;}
             if(viewModel.IsUpdatingApp&&e.Key==Key.Escape){e.Handled=true;if(CancelAppUpdateButton.IsEnabled)OnCancelAppUpdate(this,new());return true;}
             if(updateModalSessionDepth==0)return false;

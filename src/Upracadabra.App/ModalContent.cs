@@ -70,6 +70,17 @@ internal sealed partial class ModalContent : UserControl
         var content=new ModalContent("Review update");
         content.SetReviews([new(review.Row,review,null)],review.Fingerprint);return content;
     }
+    internal static ModalContent OwnUpdate(AppRow row)
+    {
+        if (!RowPresentation.CanReviewOwnUpdate(row, DateTimeOffset.UtcNow)) throw new InvalidOperationException();
+        var content = new ModalContent("Review update", "Update", "Cancel") { PreferredWidth = 540, IsUpdatePanel = true };
+        content.Body.Children.Add(UpdateAppCard.OwnUpdate(row));
+        content.ConfirmButton.SetResourceReference(BackgroundProperty, "Gold");
+        content.ConfirmButton.SetResourceReference(ForegroundProperty, "OnAccent");
+        content.ConfirmButton.FontWeight = FontWeights.SemiBold;
+        return content;
+    }
+
     private static string ReviewName(AppRow row) => DesktopUpgrade.Applies(row.Catalog.Latest?.PackageId)
         ? RowPresentation.Title(row,DateTimeOffset.UtcNow) : row.Installed.Name;
     internal static ModalContent Batch(BatchUpdatePreparation preparation, IReadOnlyList<AppRow>? detected = null)
@@ -192,9 +203,9 @@ internal sealed partial class ModalContent : UserControl
     internal static ModalContent DesktopStoreReview(DesktopStoreTerms terms, Action<Uri> open)
     {
         if (!terms.Reviewable) throw new System.IO.InvalidDataException();
-        var content = new ModalContent("Microsoft Store updates", "Check now", "Not now")
+        var content = new ModalContent("Microsoft Store updates", "Continue", "Decline")
             { PreferredWidth = 462 };
-        content.CancelButton.ToolTip = "Skip desktop matching. You can review the terms later in Scan details.";
+        content.CancelButton.ToolTip = "Turn off Microsoft Store checks. You can enable them in Settings.";
         content.Add("To check app updates from the Microsoft Store, Windows may share your region, app names, IDs and versions with Microsoft.");
         if (!string.IsNullOrWhiteSpace(terms.Text)) content.Add(terms.Text, 13, false, 8);
         var url = new Uri(terms.Url!);
@@ -206,7 +217,7 @@ internal sealed partial class ModalContent : UserControl
         link.Click += (_, _) => open(url);
         content.Body.Children.Add(link);
         const string label = "I accept the Microsoft Store terms.";
-        var accept = new CheckBox { ToolTip = "Remember for this Windows user. Manage approval in Scan details.", Content = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap },
+        var accept = new CheckBox { ToolTip = "Remember for this Windows user.", Content = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap },
             FontSize = 14, IsChecked = false, Margin = new(0, 12, 0, 4) };
         accept.SetResourceReference(StyleProperty, "SettingChoice");
         AutomationProperties.SetName(accept, label);

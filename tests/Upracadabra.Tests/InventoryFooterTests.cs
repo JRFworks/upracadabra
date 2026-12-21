@@ -157,7 +157,7 @@ public sealed class InventoryFooterTests
     }
 
     [Fact]
-    public void OnlyThePreviewSetupRegistrationExplainsHowToGetANewerDesktopPreview()
+    public void OnlyThePreviewSetupRegistrationIsLabeledWhenTheReleaseCheckHasNotRun()
     {
         const string key = "{D7A67FE3-EC90-4F6C-9E39-27EA940C0197}_is1";
         const string name = "Upracadabra! 1.2.3 preview";
@@ -170,7 +170,7 @@ public sealed class InventoryFooterTests
         var row = new AppRow(app, new(MatchConfidence.None, CheckOutcome.Unmatched, null,
             VersionRelation.Unknown, now, "fixture"), AppStatus.Unmatched, false);
         Assert.Equal("Local preview", RowPresentation.Status(row, now));
-        Assert.Contains("preview installer", RowDetailsFormatter.NextStep(row, now));
+        Assert.DoesNotContain("preview installer", RowDetailsFormatter.NextStep(row, now));
         Assert.Equal(DetailRoute.None, AppDetailsAction.For(row, now).Route);
         Assert.False(RowPresentation.CanSayUpToDate(row, now));
         foreach (var other in new[] { app with { ProductCode = "other" }, app with { Publisher = "other" },

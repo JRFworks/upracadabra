@@ -23,16 +23,35 @@ public partial class MainWindow
   {
    viewModel.SetSnapshot(new(MockupRows(),[],DateTimeOffset.UtcNow,DateTimeOffset.UtcNow,true));await Idle();
    Require(!((App)Application.Current).HasExclusiveInstance,"Fixture cannot authorize production own updates");
-   await ownUpdates.CheckAsync();await Idle();aboutTask=ShowAboutAsync();about=hostedAbout!;await Idle();
-   Require(OwnUpdateBanner.Visibility==Visibility.Visible&&about.InstallButton.IsEnabled,"Shared main/About checked offer");
-   Require(about.InstallButton.Content.ToString()!.Contains("Install update"),"Installer action label");
-   ownUpdates.Later();Require(!ownUpdates.OfferVisible&&handoffFixture!.Downloads==0,"Later downloads nothing");
-   CompleteModal(false);await aboutTask;handoffFixture!.HoldDownload=true;
-   OnOwnInstall(OwnUpdateInstall,new RoutedEventArgs());await Idle();about=hostedAbout!;aboutTask=modalCompletion!.Task;
-   Require(ModalActive&&ownUpdates.IsBusy&&handoffFixture.Downloads==1&&!about.InstallButton.IsEnabled&&about.CancelButton.IsVisible,"Production own-Install starts immediately while shared About remains open");
-   SaveWindowScreenshot(this,Path.Combine(directory,"handoff-immediate-open-about.png"));
-   ownUpdates.Cancel();for(var i=0;i<100&&ownUpdates.IsBusy;i++)await Task.Delay(25);await Idle();Require(!ownUpdates.IsBusy&&!ownUpdates.InstallerHandoffStarted&&handoffFixture.Launches==0&&IsVisible,"Preparation cancellation keeps app open without launch");
-   CompleteModal(false);await aboutTask;await Idle();
+   await ShowFixtureReleaseAsync();await Idle();
+   var row = viewModel.OwnUpdateRow!;
+   Require(viewModel.UpdateCount == 1 && viewModel.AutomaticUpdateCount == 0, "One self-update, excluded from batches");
+   Require(ownUpdates.Offer is not null && handoffFixture!.Downloads == 0, "Discovery alone never downloads");
+   SaveWindowScreenshot(this, Path.Combine(directory, "own-update-row.png"));
+   var cancelledReview = RunOwnInstallAsync(row);
+   await Idle();
+   Require(currentModal?.IsUpdatePanel == true && handoffFixture!.Downloads == 0, "Explicit review before download");
+   SaveWindowScreenshot(this, Path.Combine(directory, "own-update-review.png"));
+   CompleteModal(false);
+   await cancelledReview;
+   Require(handoffFixture!.Downloads == 0, "Cancel before approval downloads nothing");
+   aboutTask = ShowAboutAsync();
+   await Idle();
+   about = hostedAbout!;
+   Require(about.InstallButton.IsEnabled && about.InstallButton.Content.ToString() == "Update", "About links to the same review");
+   handoffFixture.HoldDownload = true;
+   about.InstallButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+   await Idle();
+   Require(currentModal?.IsUpdatePanel == true && handoffFixture.Downloads == 0, "About also requires confirmation");
+   CompleteModal(true);
+   await Idle();
+   Require(!ModalActive && ownUpdates.IsBusy && handoffFixture.Downloads == 1, "Confirmed offer starts preparation once");
+   SaveWindowScreenshot(this,Path.Combine(directory,"handoff-progress.png"));
+   OnCancelAppUpdate(this, new());
+   await aboutTask.WaitAsync(TimeSpan.FromSeconds(5));
+   await Idle();
+   Require(!ownUpdates.IsBusy && !ownUpdates.InstallerHandoffStarted && handoffFixture.Launches == 0 && IsVisible,
+       "Preparation cancellation keeps app open without launch");
    var dismissalFailures=new List<string>();
    void RecordDismissal(bool value,string text){checks.Add((value?"PASS: ":"FAIL: ")+text);if(!value)dismissalFailures.Add(text);}
    foreach(var downloading in new[]{false,true})
@@ -50,8 +69,8 @@ public partial class MainWindow
     var persisted=ownUpdates.IsBusy&&!pending.IsCompleted;
     RecordDismissal(persisted,"About "+dismissal+" only unsubscribes while held "+kind+" continues");
     aboutTask=ShowAboutAsync();await Idle();about=hostedAbout!;var cancelledBefore=handoffFixture.Cancellations;
-    about.CancelButton.RaiseEvent(new(System.Windows.Controls.Button.ClickEvent));await pending.WaitAsync(TimeSpan.FromSeconds(5));await Idle();
-    RecordDismissal(persisted&&!ownUpdates.IsBusy&&handoffFixture.Cancellations==cancelledBefore+1&&handoffFixture.Launches==0&&IsVisible,"Explicit About Cancel stops the retained "+kind+" after "+dismissal);
+    ownUpdates.Cancel();await pending.WaitAsync(TimeSpan.FromSeconds(5));await Idle();
+    RecordDismissal(persisted&&!ownUpdates.IsBusy&&handoffFixture.Cancellations==cancelledBefore+1&&handoffFixture.Launches==0&&IsVisible,"Explicit controller cancellation stops the retained "+kind+" after "+dismissal);
     CompleteModal(false);await aboutTask;handoffFixture.HoldCheck=false;handoffFixture.HoldDownload=false;await Idle();
    }
    if(dismissalFailures.Count>0)throw new InvalidOperationException(string.Join("; ",dismissalFailures));
@@ -61,7 +80,7 @@ public partial class MainWindow
    SaveWindowScreenshot(this,Path.Combine(directory,"handoff-cancelled-about.png"));
    handoffFixture.Result=InstallerHandoffResult.Started;await ownUpdates.InstallAsync();await Idle();
    Require(ownUpdates.InstallerHandoffStarted&&ownUpdates.Offer is null&&!about.InstallButton.IsEnabled,"Accepted fake wizard consumes offer");
-   Require(ownUpdates.Message.Contains("Complete its wizard")&&!ownUpdates.Message.Contains("Restarting"),"No false installation or restart success");
+   Require(ownUpdates.Message.Contains("installer is ready")&&!ownUpdates.Message.Contains("installed", StringComparison.OrdinalIgnoreCase)&&!ownUpdates.Message.Contains("Restarting"),"No false installation or restart success");
    Require(IsVisible&&!ownShutdownQueued,"Fixture prevents actual application shutdown handoff");
    SaveWindowScreenshot(this,Path.Combine(directory,"handoff-started-about.png"));
    File.WriteAllText(Path.Combine(directory,"result.json"),JsonSerializer.Serialize(new{Passed=true,Checks=checks,FakeDownloads=handoffFixture.Downloads,FakeLaunches=handoffFixture.Launches,FakeCancellations=handoffFixture.Cancellations,RealNetworkRequests=0,RealInstallerLaunches=0,InstalledDataUsed=false,ActualUacOrInstallTested=false},new JsonSerializerOptions{WriteIndented=true}));CompleteModal(false);await aboutTask;await Idle();Close();

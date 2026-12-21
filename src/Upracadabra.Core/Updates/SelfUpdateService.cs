@@ -2,6 +2,8 @@ namespace Upracadabra.Core.Updates;
 public sealed class SelfUpdateService(ISelfUpdateBackend backend, SelfUpdatePolicy policy, Func<bool> hasExclusiveInstance)
 {
     private readonly SemaphoreSlim gate = new(1, 1);
+    public string CurrentVersion => policy.CurrentVersion;
+    public string? PublishedVersion => checkedOffer?.Version ?? backend.PublishedVersion;
     private SelfUpdateOffer? checkedOffer;
     public async Task<SelfUpdateOffer?> CheckAsync(CancellationToken cancellationToken)
     {

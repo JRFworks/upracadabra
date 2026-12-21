@@ -39,6 +39,7 @@ public partial class MainWindow:Window
 #endif
   var backend=appUpdateBackend??new PresentationOnlyUpdateBackend();appUpdates=new(backend);batchUpdates=new(backend);
   InitializeComponent();viewModel=vm;this.presentationOnly=presentationOnly;ownUpdates=updateController??CreateOwnUpdates();DataContext=vm;projectedItemsSource=ApplicationsGrid.ItemsSource;
+  vm.ReviewStoreTerms = ReviewStoreTermsAsync;
   InitializeDependencyReconciliation();
   freshnessTimer.Tick+=(_,_)=>vm.ReevaluateFreshness();Activated+=(_,_)=>vm.ReevaluateFreshness();freshnessTimer.Start();
   SystemParameters.StaticPropertyChanged+=OnSystemAccessibilityChanged;
@@ -47,8 +48,6 @@ public partial class MainWindow:Window
   vm.PropertyChanged+=(_,e)=>{
    if(e.PropertyName==nameof(MainWindowViewModel.Options))magicPaused=!viewModel.Options.Animations;
    UpdateRefreshPresentation();
-   if(e.PropertyName==nameof(MainWindowViewModel.RefreshOperationActive)&&!vm.RefreshOperationActive)
-    _=Dispatcher.InvokeAsync(OfferStoreSetup,System.Windows.Threading.DispatcherPriority.ApplicationIdle);
    if(e.PropertyName is nameof(MainWindowViewModel.SelectedKey) or nameof(MainWindowViewModel.SelectedRow) or nameof(MainWindowViewModel.HasVisibleSelection))UpdateDetailsVisibility();else UpdateSummary();
    if(e.PropertyName==nameof(MainWindowViewModel.RefreshMessage))UIElementAutomationPeer.CreatePeerForElement(RefreshButton)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
    if(!viewModel.RefreshOperationActive&&e.PropertyName is nameof(MainWindowViewModel.VisibleApps) or nameof(MainWindowViewModel.SelectedKey)){pendingSelectionProjection?.Abort();var expectedKey=viewModel.SelectedKey;pendingSelectionProjection=Dispatcher.BeginInvoke(()=>{
@@ -75,7 +74,7 @@ public partial class MainWindow:Window
   await viewModel.InitializeAsync();
  }
  private async void OnRefresh(object sender,RoutedEventArgs e)
- {if(desktopStoreCancellation is { } check){check.Cancel();return;}if(viewModel.IsUpdatingApp||viewModel.HasUpdateCommand)return;AppUpdateBanner.Visibility=Visibility.Collapsed;if(viewModel.RefreshOperationActive)viewModel.CancelRefresh();else await viewModel.RefreshAsync();}
+ {if(viewModel.IsUpdatingApp||viewModel.HasUpdateCommand)return;AppUpdateBanner.Visibility=Visibility.Collapsed;if(viewModel.RefreshOperationActive)viewModel.CancelRefresh();else await viewModel.RefreshAsync();}
  private async void OnClosing(object? sender,CancelEventArgs e)
  {
   if(viewModel.IsUpdatingApp&&!allowMonitorClose){e.Cancel=true;if(closePromptPending)return;closePromptPending=true;
@@ -91,11 +90,10 @@ public partial class MainWindow:Window
   NativeConstellation.Visibility=app.IsHighContrast?Visibility.Collapsed:Visibility.Visible;
   ApprovedHeaderArtwork.Visibility=NativeConstellation.Visibility;
   NativeWordmark.Visibility=app.IsHighContrast?Visibility.Visible:Visibility.Collapsed;
-  var checking=desktopStoreCancellation is not null;
-  RefreshButton.IsEnabled=checking||!viewModel.IsUpdatingApp&&!viewModel.HasUpdateCommand&&!viewModel.RefreshOperationActive;
-  RefreshLabel.Text=checking?"Cancel":"Check now";
-  RefreshButton.ToolTip=checking?"Cancel Store check (Esc)":"Check for updates (F5)";
-  AutomationProperties.SetName(RefreshButton,checking?"Cancel Store check":"Check for updates");
+  RefreshButton.IsEnabled=!viewModel.IsUpdatingApp&&!viewModel.HasUpdateCommand&&!viewModel.RefreshOperationActive&&!ownUpdates.BlocksOtherUpdates;
+  RefreshLabel.Text="Check now";
+  RefreshButton.ToolTip="Check for updates (F5)";
+  AutomationProperties.SetName(RefreshButton,"Check for updates");
   AutomationProperties.SetHelpText(RefreshButton,(string)RefreshButton.ToolTip);
   UpdateHeaderMagic();UpdateRefreshRotation();UpdateRefreshPresentation();
   var ready=viewModel.AutomaticUpdateCount;
@@ -113,7 +111,7 @@ public partial class MainWindow:Window
   EmptyState.Visibility=viewModel.VisibleApps.Count==0?Visibility.Visible:Visibility.Collapsed;
   RetryScanButton.Visibility=viewModel.CanRetryScan?Visibility.Visible:Visibility.Collapsed;
   ClearSearchButton.Visibility=viewModel.CanClearSearch?Visibility.Visible:Visibility.Collapsed;
-  FooterText.Text=checking?"Checking Microsoft Store…":viewModel.ShowRefreshCancelledNotice?MainWindowViewModel.RefreshCancelledMessage:
+  FooterText.Text=viewModel.ShowRefreshCancelledNotice?MainWindowViewModel.RefreshCancelledMessage:
    viewModel.LastCheckedAt is { } date?(viewModel.ShowingSavedList?"Saved list · ":"Last checked ")+date.ToLocalTime().ToString(date.LocalDateTime.Date==DateTime.Today?"t":"g"):"";
   FooterText.ToolTip=viewModel.InventorySummary;
   var partialStore=viewModel.PartialStoreScan;
@@ -176,13 +174,6 @@ public partial class MainWindow:Window
     break;
    case DetailRoute.Page when action.Page is { } page: OpenUri(page); break;
   }
- }
- private CancellationTokenSource? desktopStoreCancellation;
- private bool checkingDesktop;
- private async void OfferStoreSetup()
- {
-  if(IsHarness||presentationOnly||headerClosing||ModalActive||updateModalSessionDepth>0)return;
-  if(viewModel.TakeStoreInvitation())await ConfigureStoreAsync();
  }
  private async void OnSettings(object sender,RoutedEventArgs e)
  {
@@ -250,18 +241,7 @@ public partial class MainWindow:Window
    }
   }
   foreach (var notice in viewModel.MainWarnings) details.Add(notice, 13, true, 6);
-  var manageApproval = false;
-  var approved = viewModel.DesktopStoreEnabled;
-  if (viewModel.DesktopStoreAvailable && (approved || !viewModel.ShowingSavedList && viewModel.DesktopCandidateCount > 0))
-  {
-   var link = new Button { Content = approved ? "Forget Store approval" : "Review Microsoft Terms",
-       HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 10, 0, 0) };
-   link.SetResourceReference(StyleProperty, "FlatLink");
-   link.Click += (_, _) => { manageApproval = true; CompleteModal(false); };
-   details.Body.Children.Add(link);
-  }
   await ShowModalAsync(details);
-  if (manageApproval) await ConfigureStoreAsync(forget: approved);
 
   static DockPanel Line(string label, string value)
   {
@@ -276,37 +256,36 @@ public partial class MainWindow:Window
    return line;
   }
  }
- private async Task ConfigureStoreAsync(bool forget = false)
+ private bool reviewingStore;
+ private async Task<bool> ReviewStoreTermsAsync(Core.Store.DesktopStoreTerms terms, CancellationToken token)
  {
-  if (forget != viewModel.DesktopStoreEnabled) return;
-  if(IsHarness||presentationOnly||headerClosing||ModalActive||desktopStoreCancellation is not null)return;
-  using var cancellation=new CancellationTokenSource();
-  ModalContent? error=null;
+  token.ThrowIfCancellationRequested();
+  if (headerClosing || presentationOnly || IsHarness) throw new InvalidOperationException("Review unavailable.");
+  // Temporarily give the scan's modal host to the agreement. No inventory
+  // or source requests can start while this decision is pending.
+  reviewingStore = true;
   try
   {
-   desktopStoreCancellation=cancellation;
-   await viewModel.ConfigureDesktopStoreAsync(async (terms,_)=>
+   if (refreshContent is { } progress)
    {
-    if ((terms is null) != forget) return false;
-    if (terms is null)
-    {
-     var confirm = new ModalContent("Forget Store approval?", "Forget", "Cancel");
-     confirm.Add("Desktop matching will pause until you accept Microsoft’s terms again. Store apps will still be checked.");
-     return await ShowModalAsync(confirm, cancellation.Token);
-    }
-    var review=ModalContent.DesktopStoreReview(terms,OpenUri);
-    var accepted=await ShowModalAsync(review,cancellation.Token);
-    if(headerClosing||cancellation.IsCancellationRequested)return false;
-    if(accepted){checkingDesktop=true;UpdateHeaderMagic();UpdateRefreshPresentation();}
-    return accepted;
-   },cancellation.Token);
+    progress.Stop();
+    refreshContent = null;
+    if (ReferenceEquals(ModalPresenter.Content, progress)) ModalPresenter.Content = null;
+    SignalModalHost();
+   }
+   var review = ModalContent.DesktopStoreReview(terms, OpenUri);
+   var declined = false;
+   review.CancelButton.Click += (_, _) => declined = true;
+   var accepted = await ShowModalAsync(review, token);
+   if (!accepted && !declined) viewModel.CancelRefresh();
+   token.ThrowIfCancellationRequested();
+   return accepted;
   }
-  catch(OperationCanceledException) { }
-  catch(InvalidDataException){error=ModalContent.Error("Microsoft’s terms changed or couldn’t be verified. Review them again in Scan details.");}
-  catch(TimeoutException){error=ModalContent.Error("Microsoft Store didn’t respond in time. Try again later.");}
-  catch(Exception ex){error=ModalContent.Error("Couldn’t save your choice. Try again in Scan details.",$"0x{ex.HResult:X8}");}
-  finally{checkingDesktop=false;desktopStoreCancellation=null;if(!headerClosing)UpdateSummary();}
-  if(error is not null&&!headerClosing)await ShowModalAsync(error);
+  finally
+  {
+   reviewingStore = false;
+   if (!headerClosing) UpdateRefreshPresentation();
+  }
  }
  private void OpenStoreUpdates()
  {

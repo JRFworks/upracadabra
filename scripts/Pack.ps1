@@ -1,5 +1,5 @@
 #requires -Version 7.2
-param([ValidatePattern('^(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\z')][string]$Version='0.3.47',[switch]$Candidate,[switch]$PerMachine,[switch]$Harness,[switch]$Dev,[string]$CompilerPath)
+param([ValidatePattern('^(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\z')][string]$Version='0.3.48',[switch]$Candidate,[switch]$PerMachine,[switch]$Harness,[switch]$Dev,[string]$CompilerPath)
 $ErrorActionPreference='Stop'
 if(@($Version.Split('.') | Where-Object { [int]$_ -gt 65535 }).Count -gt 0){throw 'Version components must fit the Windows/Inno version range (0..65535).'}
 $projectRoot=[IO.Path]::GetFullPath([IO.Path]::Combine($PSScriptRoot,'..'))

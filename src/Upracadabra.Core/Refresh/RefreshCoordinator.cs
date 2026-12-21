@@ -113,12 +113,12 @@ public sealed class RefreshCoordinator(IInventoryReader inventory, ICatalogResol
         => providerWork.InvokeAsync(provider, cancellationToken, settings.OperationBudget ?? TimeSpan.FromSeconds(30), clock);
 
     public Task<AppSnapshot> RefreshAsync(CancellationToken cancellationToken, IProgress<RefreshPhase>? progress = null)
-        => RefreshAsync(cancellationToken,progress,deferPublication:false);
+        => RefreshAsync(cancellationToken,progress,deferPublication:false, allowStore: true);
 
     // UI callers retain coordinator state until their noncancellable publication phase starts.
     // Standalone refresh keeps its existing immediate-commit contract.
-    public Task<AppSnapshot> PrepareRefreshAsync(CancellationToken cancellationToken, IProgress<RefreshPhase>? progress = null)
-        => RefreshAsync(cancellationToken,progress,deferPublication:true);
+    public Task<AppSnapshot> PrepareRefreshAsync(CancellationToken cancellationToken, IProgress<RefreshPhase>? progress = null,
+        bool allowStore = true) => RefreshAsync(cancellationToken,progress,deferPublication:true, allowStore);
     public void PublishPreparedSnapshot(AppSnapshot snapshot)
     {
         lock(gate)
@@ -131,7 +131,7 @@ public sealed class RefreshCoordinator(IInventoryReader inventory, ICatalogResol
         }
     }
     private Task<AppSnapshot> RefreshAsync(CancellationToken cancellationToken, IProgress<RefreshPhase>? progress,
-        bool deferPublication)
+        bool deferPublication, bool allowStore)
     {
         CancellationTokenSource run; long id; AppSnapshot? previous;
         lock (gate)
@@ -139,11 +139,12 @@ public sealed class RefreshCoordinator(IInventoryReader inventory, ICatalogResol
             active?.Cancel(); preparedPublication=null; tally=null; storeTally=null; run = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             active = run; id = ++generation; previous = CommittedSnapshot;
         }
-        return Task.Run(async () => { try { return await RunAsync(id, run, previous, progress, deferPublication, cancellationToken); } finally { lock (gate) { if (ReferenceEquals(active, run)) active = null; } run.Dispose(); } }, CancellationToken.None);
+        var checkStore = allowStore && Preferences.Current.CheckStore;
+        return Task.Run(async () => { try { return await RunAsync(id, run, previous, progress, deferPublication, cancellationToken, checkStore); } finally { lock (gate) { if (ReferenceEquals(active, run)) active = null; } run.Dispose(); } }, CancellationToken.None);
     }
 
     private async Task<AppSnapshot> RunAsync(long id, CancellationTokenSource run, AppSnapshot? previous,
-        IProgress<RefreshPhase>? progress, bool deferPublication, CancellationToken callerCancellation)
+        IProgress<RefreshPhase>? progress, bool deferPublication, CancellationToken callerCancellation, bool checkStore)
     {
         using var total = new CancellationTokenSource(settings.TotalBudget ?? TimeSpan.FromSeconds(120), clock);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(run.Token, total.Token);
@@ -203,7 +204,9 @@ public sealed class RefreshCoordinator(IInventoryReader inventory, ICatalogResol
                     if (!apps.ContainsKey(key))
                         rows[key] = Failed(old.Installed, "Previous installation retained because inventory coverage is incomplete.");
                 }
-            var activeResolver = resolver;
+            // Bypass both the Store lifecycle and the per-row fallback when disabled.
+            var activeResolver = !checkStore && resolver is StoreSupplementingResolver combined
+                ? combined.OtherSources : resolver;
             if (activeResolver is ICatalogRefreshLifecycle lifecycle) lifecycle.BeginRefresh(token);
             var combinedResolver = activeResolver as StoreSupplementingResolver;
             Task? storeWork = null;
@@ -323,7 +326,7 @@ public sealed class RefreshCoordinator(IInventoryReader inventory, ICatalogResol
             .ThenBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Value).ToList(), warnings,
             started, clock.GetUtcNow(), warnings.Count == 0) { StoreList = storeList, InventoryLinks = links };
         var comparisonEnd = watch.Elapsed;
-        if (desktopStore is not null)
+        if (checkStore && desktopStore is not null)
         {
             progress?.Report(RefreshPhase.DesktopStore);
             snapshot = await desktopStore.CheckAsync(snapshot, run.Token);
