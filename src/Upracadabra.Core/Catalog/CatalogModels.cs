@@ -70,14 +70,17 @@ public sealed record AppRow(InstalledApp Installed, CatalogResult Catalog, AppSt
     public bool NoCompatibleInstaller => Catalog.Latest?.IsApplicable == false;
 }
 public sealed record RelatedRegistration(AppRow Row, bool OtherVersion);
-// Display associations apply only to a fresh scan. They never modify provider
-// bindings, give authority to install or remove a registration from the scan.
+// Display associations never modify provider bindings, give authority to
+// install or remove a registration from the scan.
 public sealed record InventoryLink(string OwnerKey, string MemberKey, bool OtherVersion);
 public sealed record AppSnapshot(IReadOnlyList<AppRow> Rows, IReadOnlyList<string> CoverageWarnings,
     DateTimeOffset StartedAt, DateTimeOffset CompletedAt, bool Complete)
 {
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyList<InventoryLink> InventoryLinks { get; init; } = [];
+    // Presentation only. A scan must establish its own InventoryLinks.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<InventoryLink> SavedGroups { get; internal init; } = [];
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Store.StoreListSummary? StoreList { get; init; }
 }

@@ -316,7 +316,7 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
             var updates = UpdateCount; var applications = TotalCount;
             if (LastCheckedAt is not { } date) return "Select Check now to scan installed apps.";
             var checkedAt = date.ToLocalTime().ToString("g");
-            if (ShowingSavedList) return $"Saved list  •  {RegistrationCount} registrations  •  {checkedAt}";
+            if (ShowingSavedList) return $"Saved list  •  {applications} {(applications == 1 ? "application" : "applications")}  •  {checkedAt}";
             var label = updates == AutomaticUpdateCount ? $"{updates} {(updates == 1 ? "update" : "updates")} available"
                 : $"{updates} newer {(updates == 1 ? "release" : "releases")}";
             return $"{label} • {applications} {(applications == 1 ? "application" : "applications")} • {checkedAt}";
@@ -411,7 +411,8 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
     {
         var now = clock.GetUtcNow();
         var rows = PrepareDisplayRows(value.Rows, now);
-        overview = ProjectInventory(rows, value.InventoryLinks, now);
+        var links = ShowingSavedList ? value.SavedGroups : value.InventoryLinks;
+        overview = ProjectInventory(rows, DisplayGroups(rows, links, now, ShowingSavedList));
         snapshot = value with { Rows = rows };
         storeWarning = RefreshCoordinator.StoreWarning(rows);
         CoverageSummary = DescribeCoverage();
@@ -425,31 +426,41 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
         foreach (var property in new[] { nameof(VisibleApps), nameof(SelectedRow), nameof(HasVisibleSelection), nameof(DetectedUpdates), nameof(AutomaticUpdateQueue), nameof(AutomaticUpdateCount), nameof(CanStartBatch), nameof(UnresolvedCount), nameof(UpdateCount), nameof(TotalCount), nameof(InventorySummary), nameof(CoverageWarnings), nameof(LastCheckedAt), nameof(EmptyMessage) }) Changed(property);
     }
 
-    private static AppRow[] ProjectInventory(AppRow[] rows, IReadOnlyList<InventoryLink> links, DateTimeOffset now)
+    private static IEnumerable<(int Owner, int Member, bool OtherVersion)> DisplayGroups(
+        AppRow[] rows, IReadOnlyList<InventoryLink> links, DateTimeOffset now, bool saved)
     {
-        if (links.Count == 0) { RowPresentation.LabelCopies(rows); return rows; }
+        if (links.Count == 0) yield break;
         var indices = Enumerable.Range(0, rows.Length).GroupBy(i => RowKey(rows[i]))
             .Where(g => g.Count() == 1).ToDictionary(g => g.Key, g => g.Single());
         var parents = links.Select(x => x.OwnerKey).ToHashSet();
-        var grouped = new Dictionary<int,List<RelatedRegistration>>();
-        var nested = new HashSet<int>();
         foreach (var link in links.GroupBy(x => x.MemberKey).Where(g => g.Count() == 1).Select(g => g.Single()))
         {
             if (!indices.TryGetValue(link.OwnerKey, out var owner) || !indices.TryGetValue(link.MemberKey, out var member)
-                || parents.Contains(link.MemberKey) || rows[owner].IsStale || rows[owner].Catalog.IdentityConflict) continue;
+                || parents.Contains(link.MemberKey) || rows[owner].IsStale != saved || rows[owner].Catalog.IdentityConflict) continue;
             var row = rows[member];
             // A family lookup cannot disprove an offer. Leave any action, failed
             // comparison or conflicting identity attached to its own top-level row.
-            if (row.IsStale || row.Status is AppStatus.UpdateAvailable or AppStatus.Ambiguous or AppStatus.CheckFailed
+            if (row.IsStale != saved || row.Status is AppStatus.UpdateAvailable or AppStatus.Ambiguous or AppStatus.CheckFailed
                 || row.Catalog.IdentityConflict || row.Catalog.Relation == VersionRelation.Greater
                 || row.Catalog.DisplayLatest?.Relation == VersionRelation.Greater || row.Catalog.VendorTarget is not null
                 || row.Catalog.Store?.Outcome is StoreCheckOutcome.UpdateAvailable or StoreCheckOutcome.Failed
                 || row.Catalog.Observations.Any(x => x.Relation == VersionRelation.Greater)
                 || RowPresentation.HasPageAction(row, now) || RowPresentation.CanReviewHere(row, now)) continue;
+            yield return (owner, member, link.OtherVersion);
+        }
+    }
+
+    private static AppRow[] ProjectInventory(AppRow[] rows, IEnumerable<(int Owner, int Member, bool OtherVersion)> groups)
+    {
+        var grouped = new Dictionary<int,List<RelatedRegistration>>();
+        var nested = new HashSet<int>();
+        foreach (var (owner, member, otherVersion) in groups)
+        {
             if (!grouped.TryGetValue(owner, out var related)) grouped[owner] = related = [];
-            related.Add(new(row, link.OtherVersion));
+            related.Add(new(rows[member], otherVersion));
             nested.Add(member);
         }
+        if (nested.Count == 0) { RowPresentation.LabelCopies(rows); return rows; }
         foreach (var (index, related) in grouped)
             rows[index] = rows[index] with { Related = related.OrderBy(x => x.Row.Installed.Name, StringComparer.CurrentCultureIgnoreCase).ToArray() };
         var visible = Enumerable.Range(0, rows.Length).Where(i => !nested.Contains(i)).ToArray();
@@ -818,12 +829,20 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
         completionRefreshRunning=true;UpdateActionStateChanged();
         return completionRefreshTask=ReconcileCompletedUpdatesAsync();
     }
+    private Task SaveInventoryAsync(AppSnapshot value)
+    {
+        if (cache is null) return Task.CompletedTask;
+        if (value.InventoryLinks.Count == 0) return cache.SaveAsync(value, CancellationToken.None);
+        var now = clock.GetUtcNow();
+        var groups = DisplayGroups(PrepareDisplayRows(value.Rows, now), value.InventoryLinks, now, saved:false);
+        return cache.SaveAsync(value, CancellationToken.None, groups.ToArray());
+    }
     private async Task SaveInstallationResultsAsync(AppSnapshot updated)
     {
         if (cache is null) return;
         try
         {
-            await cache.SaveAsync(updated, CancellationToken.None);
+            await SaveInventoryAsync(updated);
             if (cacheRecoveryIssue is not null)
             {
                 cacheRecoveryIssue = null;
@@ -986,7 +1005,7 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
             if(cache is not null && (fresh.Complete || coordinator.LastTimings is { Installations: > 0 }))
                 try
                 {
-                    await cache.SaveAsync(fresh,CancellationToken.None);
+                    await SaveInventoryAsync(fresh);
                     // Source coverage and the ability to persist the inventory are independent.
                     cacheRecoveryIssue=null;
                 }

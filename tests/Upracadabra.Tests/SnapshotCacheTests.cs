@@ -79,6 +79,45 @@ public class SnapshotCacheTests : IDisposable
     }
     [Fact] public async Task UncommittedTemporaryFileCannotReplaceSnapshot()
     { var cache = new SnapshotCache(directory); await cache.SaveAsync(Snapshot, CancellationToken.None); await File.WriteAllTextAsync(Path.Combine(directory, "snapshot.json.tmp"), "bad"); Assert.NotNull(await cache.LoadAsync(CancellationToken.None)); }
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UnreadableSizeNeverReplacesTheLastGoodInventory(bool tooManyRows)
+    {
+        var cache = new SnapshotCache(directory);
+        var initial = Snapshot;
+        await cache.SaveAsync(initial,default);
+        var large = tooManyRows
+            ? initial with { Rows = Enumerable.Repeat(initial.Rows.Single(),10_001).ToArray() }
+            : initial with { CoverageWarnings = [new string('x',8_000_000)] };
+        await Assert.ThrowsAsync<IOException>(()=>cache.SaveAsync(large,default));
+        var restored = await cache.LoadAsync(default);
+        Assert.Equal(initial.CompletedAt,restored!.CompletedAt);
+        Assert.Single(restored.Rows);
+        Assert.Single(Directory.GetFiles(directory));
+        Assert.Null(cache.LastLoadIssue);
+    }
+    [Fact]
+    public async Task OptionalLayoutCannotPushAReadableInventoryOverTheLimit()
+    {
+        var cache = new SnapshotCache(directory);
+        var initial = Snapshot;
+        var owner = initial.Rows.Single();
+        var member = owner with { Installed = owner.Installed with {
+            Identity = "member", InstallerType = "msix", PackageFamilyName = "Example_8wekyb3d8bbwe" } };
+        var data = initial with { Rows = [owner,member], CoverageWarnings = [""] };
+        await cache.SaveAsync(data,default);
+        var file = Path.Combine(directory,"snapshot.json");
+        var size = checked((int)new FileInfo(file).Length);
+        await cache.SaveAsync(data with { CoverageWarnings = [new string('x',8_000_000-size)] },
+            default,[(0,1,false)]);
+        Assert.Equal(8_000_000,new FileInfo(file).Length);
+        var saved = await cache.LoadAsync(default);
+        Assert.NotNull(saved);
+        Assert.Equal(2,saved.Rows.Count);
+        Assert.Empty(saved.SavedGroups);
+        Assert.Null(cache.LastLoadIssue);
+    }
     public void Dispose()
     {
         var resolved = Path.GetFullPath(directory); var tempRoot = Path.GetFullPath(Path.GetTempPath());

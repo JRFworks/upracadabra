@@ -4,7 +4,7 @@
 
 ## What Upracadabra saves on your PC
 
-Upracadabra stores your settings, consent choices, last scan and update recovery records in your Windows account’s local application data folder. These records can contain app names, versions, identifiers and installation paths. Recovery records help Upracadabra determine whether an interrupted update needs attention.
+Upracadabra stores your settings, consent choices, last scan and update recovery records in your Windows account’s local application data folder. These records can contain app names, versions, identifiers and installation paths. The saved list also remembers which entries were grouped together. Recovery records help Upracadabra determine whether an interrupted update needs attention.
 
 Selecting an app name opens its details inside Upracadabra. **Copy details** puts the displayed technical facts on your Windows clipboard. Check the text for personal information before sharing it.
 

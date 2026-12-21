@@ -201,7 +201,11 @@ public partial class MainWindow:Window
   var details = new ModalContent("Scan details", no: "Done", confirmation: false) { PreferredWidth = 500 };
   details.Add(viewModel.InventorySummary);
   if (viewModel.ShowingSavedList)
-   details.Add("Saved registrations are shown separately. Select Check now to group related apps and verify updates.", 14, true, 6);
+  {
+   if (viewModel.RegistrationCount > viewModel.TotalCount)
+    details.Add($"{viewModel.RegistrationCount} registrations  ·  {viewModel.RegistrationCount - viewModel.TotalCount} grouped with apps", 13, true);
+   details.Add("Select Check now to check for updates.", 14, true, 6);
+  }
   else if (viewModel.LastCheckedAt is not null)
   {
    var missing = viewModel.UnresolvedCount;

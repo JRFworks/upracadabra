@@ -2,15 +2,21 @@ using Upracadabra.Core.Catalog;
 using System.Text.Json;
 using Upracadabra.Core.Providers;
 using Upracadabra.Core.Inventory;
+using Upracadabra.Core.AppUpdates;
 
 namespace Upracadabra.Core.Refresh;
 
 public sealed class SnapshotCache(string directory)
 {
+    private const int MaxBytes = 8_000_000;
+    private const int MaxRows = 10_000;
     private readonly string root = Path.GetFullPath(directory);
     private readonly SemaphoreSlim writes = new(1, 1);
     public string? LastLoadIssue { get; private set; }
-    private sealed record Envelope(int Schema, AppSnapshot Snapshot);
+    private sealed record Envelope(int Schema, AppSnapshot Snapshot,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        JsonElement? Groups = null);
+    private sealed record SavedPair(int Owner, int Member, bool OtherVersion, string OwnerRecord, string MemberRecord);
 
     public async Task<AppSnapshot?> LoadAsync(CancellationToken cancellationToken)
     {
@@ -19,12 +25,12 @@ public sealed class SnapshotCache(string directory)
         if (!File.Exists(path)) return null;
         try
         {
-            if (new FileInfo(path).Length > 8_000_000) throw new JsonException("Cache exceeds size limit.");
             await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 8192, true);
+            if (stream.Length > MaxBytes) throw new JsonException("Cache exceeds size limit.");
             var envelope = await JsonSerializer.DeserializeAsync<Envelope>(stream, cancellationToken: cancellationToken);
             if (envelope is null || envelope.Schema != 1 || envelope.Snapshot is null || envelope.Snapshot.Rows is null ||
                 envelope.Snapshot.CoverageWarnings is null || envelope.Snapshot.CoverageWarnings.Any(w => w is null) ||
-                envelope.Snapshot.Rows.Count > 10000 ||
+                envelope.Snapshot.Rows.Count > MaxRows ||
                 envelope.Snapshot.Rows.Any(x => x?.Installed is null || x.Catalog is null || string.IsNullOrWhiteSpace(x.Installed.Identity) ||
                     x.Installed.Name is null || x.Installed.Publisher is null || x.Installed.Origins is null || x.Installed.ObservedVersions is null ||
                     x.Installed.IdentityEvidence.Distinct().Count() != x.Installed.IdentityEvidence.Count ||
@@ -41,6 +47,7 @@ public sealed class SnapshotCache(string directory)
             var oldStoreNotice = RefreshCoordinator.StoreWarning(envelope.Snapshot.Rows);
             return envelope.Snapshot with {
                 StoreList = null,
+                SavedGroups = ReadGroups(envelope),
                 CoverageWarnings = envelope.Snapshot.CoverageWarnings.Where(w => w != oldStoreNotice &&
                     !w.StartsWith("Desktop Store checks are off for ", StringComparison.Ordinal)).ToArray(),
                 Rows = envelope.Snapshot.Rows.Select(x => x with { IsStale = true,
@@ -71,20 +78,73 @@ public sealed class SnapshotCache(string directory)
         return !binding.IndependentIdentity || binding.IdentityEvidence.Count > 0 && binding.ReleaseChannel is "stable" or "esr";
     }
 
-    public async Task SaveAsync(AppSnapshot snapshot, CancellationToken cancellationToken)
+    // Only the pairs actually nested in the last overview are remembered.
+    // Bind both endpoints to the saved records, including their versions. An
+    // older, damaged or inconsistent layout must never cost us the inventory.
+    private static IReadOnlyList<InventoryLink> ReadGroups(Envelope envelope)
+    {
+        var rows = envelope.Snapshot.Rows;
+        if (envelope.Groups is not { ValueKind: JsonValueKind.Array } groups
+            || groups.GetArrayLength() >= rows.Count) return [];
+        var links = new List<InventoryLink>();
+        var children = new HashSet<int>();
+        var owners = new HashSet<int>();
+        try
+        {
+            foreach (var element in groups.EnumerateArray())
+            {
+                if (element.Deserialize<SavedPair>() is not { } pair
+                    || (uint)pair.Owner >= rows.Count || (uint)pair.Member >= rows.Count
+                    || pair.Owner == pair.Member || !children.Add(pair.Member)
+                    || owners.Contains(pair.Member) || children.Contains(pair.Owner)) return [];
+                owners.Add(pair.Owner);
+                var owner = rows[pair.Owner];
+                var member = rows[pair.Member];
+                if (owner.IsStale || member.IsStale || member.Installed.InstallerType != "msix"
+                    || string.IsNullOrEmpty(member.Installed.PackageFamilyName)
+                    || (pair.OtherVersion
+                        ? !StringComparer.OrdinalIgnoreCase.Equals(owner.Installed.PackageFamilyName, member.Installed.PackageFamilyName)
+                        : owner.Installed.PackageFamilyName is not null)
+                    || UpdatePlanningRequest.Fingerprint(owner.Installed) != pair.OwnerRecord
+                    || UpdatePlanningRequest.Fingerprint(member.Installed) != pair.MemberRecord) return [];
+                links.Add(new(InstalledInstanceKey.For(owner.Installed), InstalledInstanceKey.For(member.Installed), pair.OtherVersion));
+            }
+        }
+        catch (JsonException) { return []; }
+        return links;
+    }
+
+    public async Task SaveAsync(AppSnapshot snapshot, CancellationToken cancellationToken,
+        IReadOnlyList<(int Owner, int Member, bool OtherVersion)>? displayGroups = null)
     {
         await writes.WaitAsync(cancellationToken);
         var temporary = Path.Combine(root, "snapshot-" + Guid.NewGuid().ToString("N") + ".tmp");
         try
         {
-            cancellationToken.ThrowIfCancellationRequested(); Directory.CreateDirectory(root);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (snapshot.Rows.Count > MaxRows) throw new IOException("Too many registrations for the saved list.");
+            Directory.CreateDirectory(root);
             await using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 8192, true))
             {
                 // Manual download evidence is live-only. Older readers also understand NotChecked.
                 if (snapshot.Rows.Any(row => row.Status == AppStatus.NoNewerDownload))
                     snapshot = snapshot with { Rows = snapshot.Rows.Select(row => row.Status == AppStatus.NoNewerDownload
                         ? row with { Status = AppStatus.NotChecked } : row).ToArray() };
-                await JsonSerializer.SerializeAsync(stream, new Envelope(1, snapshot), cancellationToken: cancellationToken);
+                JsonElement? groups = displayGroups is { Count: > 0 }
+                    ? JsonSerializer.SerializeToElement(displayGroups.Select(pair => new SavedPair(
+                        pair.Owner, pair.Member, pair.OtherVersion,
+                        UpdatePlanningRequest.Fingerprint(snapshot.Rows[pair.Owner].Installed),
+                        UpdatePlanningRequest.Fingerprint(snapshot.Rows[pair.Member].Installed))))
+                    : null;
+                await JsonSerializer.SerializeAsync(stream, new Envelope(1, snapshot, groups), cancellationToken: cancellationToken);
+                if (stream.Length > MaxBytes && groups is not null)
+                {
+                    // A complete inventory takes precedence over its optional display groups.
+                    stream.SetLength(0);
+                    stream.Position = 0;
+                    await JsonSerializer.SerializeAsync(stream, new Envelope(1, snapshot), cancellationToken: cancellationToken);
+                }
+                if (stream.Length > MaxBytes) throw new IOException("The saved list exceeds the size limit.");
                 await stream.FlushAsync(cancellationToken); stream.Flush(flushToDisk: true);
             }
             cancellationToken.ThrowIfCancellationRequested(); File.Move(temporary, Path.Combine(root, "snapshot.json"), overwrite: true);

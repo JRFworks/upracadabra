@@ -41,7 +41,7 @@ Unresolved updates stay out of the batch. Use **Check now** after updating throu
 
 ## Settings and privacy
 
-**Settings** saves each change immediately. Turn off **Scan when Upracadabra opens** to skip the next startup scan. **Saved apps** lists the registrations from your last scan. Select **Check now** to verify versions, group related registrations and enable updates. You can find related versions by searching or opening app details.
+**Settings** saves each change immediately. Turn off **Scan when Upracadabra opens** to open **Saved apps** instead. The saved list keeps related entries together when the last scan recorded their relationship. You can still find each version by searching or opening app details. **Check now** checks every registration again before enabling updates.
 
 Every scan checks WinGet, Microsoft Store and supported publishers. **Not now** postpones Store matching for desktop apps. Packaged apps still get checked. Use **Scan details** to review Microsoft’s terms or forget a previous approval.
 

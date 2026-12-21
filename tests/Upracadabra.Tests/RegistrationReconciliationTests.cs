@@ -292,6 +292,132 @@ public sealed class RegistrationReconciliationTests
     }
 
     [Theory]
+    [InlineData("legacy")]
+    [InlineData("changed")]
+    [InlineData("ambiguous")]
+    [InlineData("update")]
+    [InlineData("failed")]
+    [InlineData("stale")]
+    [InlineData("shape")]
+    [InlineData("identity")]
+    [InlineData("index")]
+    [InlineData("self")]
+    [InlineData("duplicate")]
+    public async Task UnreliableSavedGroupsLeaveEveryRegistrationAccessible(string fault)
+    {
+        var owner = Package("Example.App","2.0.0.0",true);
+        var part = Package("Example.App","1.0.0.0",false);
+        var other = Package("Example.Other","1.0.0.0",true);
+        var scan = new Scan(owner,part,other);
+        var dir = System.IO.Directory.CreateTempSubdirectory("upr-layout-");
+        try
+        {
+            var live = new MainWindowViewModel(new RefreshCoordinator(scan,scan,
+                groupInventory:(apps,_)=>Links([Full(owner)],apps.Values.ToArray())),new SnapshotCache(dir.FullName));
+            await live.InitializeAsync();
+            Assert.Equal(2,live.TotalCount);
+            new ScanPreferences(dir.FullName).Save(new(AtStartup:false));
+            var path = System.IO.Path.Combine(dir.FullName,"snapshot.json");
+            var data = System.Text.Json.Nodes.JsonNode.Parse(await System.IO.File.ReadAllTextAsync(path))!.AsObject();
+            var pair = data["Groups"]!.AsArray()[0]!;
+            var rows = data["Snapshot"]!["Rows"]!.AsArray();
+            var member = rows[pair["Member"]!.GetValue<int>()]!;
+            switch(fault)
+            {
+                case "legacy": data.Remove("Groups"); break;
+                case "changed": member["Installed"]!["InstalledVersion"]="1.5.0.0"; break;
+                case "ambiguous": member["Status"]=(int)AppStatus.Ambiguous; break;
+                case "update": member["Status"]=(int)AppStatus.UpdateAvailable; break;
+                case "failed": member["Status"]=(int)AppStatus.CheckFailed; break;
+                case "stale": member["IsStale"]=true; break;
+                case "shape": pair["Owner"]="bad"; break;
+                case "identity": pair["MemberRecord"]="bad"; break;
+                case "index": pair["Member"]=-1; break;
+                case "self": pair["Member"]=pair["Owner"]!.GetValue<int>(); break;
+                case "duplicate": data["Groups"]!.AsArray().Add(pair.DeepClone()); break;
+            }
+            await System.IO.File.WriteAllTextAsync(path,data.ToJsonString());
+            var cache = new SnapshotCache(dir.FullName);
+            var source = new RefreshCoordinator(scan,scan,preferences:new ScanPreferences(dir.FullName));
+            var saved = new MainWindowViewModel(source,cache);
+            await saved.InitializeAsync();
+            Assert.Null(cache.LastLoadIssue);
+            Assert.Empty(source.CommittedSnapshot!.InventoryLinks);
+            Assert.Equal(3,scan.Checks);
+            Assert.True(saved.ShowingSavedList);
+            Assert.Equal(3,saved.TotalCount);
+            Assert.Equal(3,saved.VisibleApps.Count);
+            Assert.All(saved.VisibleApps,row=>Assert.Empty(row.Related));
+            Assert.Empty(saved.AutomaticUpdateQueue);
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SavedListKeepsDisplayGroupsWithoutNewLookupsOrUpdateAuthority(bool earlier)
+    {
+        var part = earlier ? Package("Example.App","1.0.0.0",false)
+            : Package("Microsoft.MicrosoftEdge.Stable","152.0.4191.53",true);
+        var r = new RegistryRecord("Microsoft Edge","Microsoft Edge","150.0.1000.10","Microsoft Corporation","machine","32",false,@"C:\Browser\");
+        var owner = earlier ? Package("Example.App","2.0.0.0",true)
+            : Assert.Single(InventoryReader.Merge([WinGet(r,r.Version!),Registry(r)]));
+        var names = new[] { Full(earlier ? owner : part) };
+        var scan = new Scan(part,owner);
+        var lookups = 0;
+        var dir = System.IO.Directory.CreateTempSubdirectory("upr-saved-");
+        try
+        {
+            MainWindowViewModel Open() => new(new RefreshCoordinator(scan,scan,
+                preferences:new ScanPreferences(dir.FullName), groupInventory:(apps,_) =>
+                {
+                    lookups++;
+                    return Links(names,apps.Values.ToArray());
+                }),new SnapshotCache(dir.FullName));
+            var live = Open();
+            await live.InitializeAsync();
+            Assert.Equal(1,live.TotalCount);
+            Assert.Equal(2,live.RegistrationCount);
+            Assert.True(live.TrySaveOptions(live.Options with { AtStartup=false }));
+            var saved = Open();
+            await saved.InitializeAsync();
+            Assert.Equal(2,scan.Checks);
+            Assert.Equal(1,lookups);
+            Assert.Equal(2,saved.RegistrationCount);
+            Assert.Equal(live.TotalCount,saved.TotalCount);
+            Assert.Equal("Saved apps 1",saved.AppsTabName);
+            Assert.True(saved.ShowingSavedList);
+            Assert.Empty(saved.AutomaticUpdateQueue);
+            Assert.Empty(saved.DetectedUpdates);
+            saved.SearchText=part.InstalledVersion!;
+            var top = Assert.Single(saved.VisibleApps);
+            Assert.Equal(owner.Name,top.Installed.Name);
+            Assert.True(top.IsStale);
+            var related = Assert.Single(top.Related);
+            Assert.Equal(earlier,related.OtherVersion);
+            Assert.True(related.Row.IsStale);
+            Assert.False(saved.CanApplyUpdate(related.Row));
+            Assert.Equal(part.InstalledVersion,related.Row.Installed.InstalledVersion);
+            // Windows no longer confirms the association. A fresh scan still
+            // checks and shows both installations independently.
+            names=[];
+            saved.SearchText="";
+            await saved.RefreshAsync();
+            Assert.Equal(4,scan.Checks);
+            Assert.Equal(2,lookups);
+            Assert.Equal(2,saved.TotalCount);
+            Assert.Equal(2,saved.VisibleApps.Count);
+            Assert.All(saved.VisibleApps,row=>Assert.Empty(row.Related));
+            var again = Open();
+            await again.InitializeAsync();
+            Assert.Equal(2,again.TotalCount);
+            Assert.Equal(4,scan.Checks);
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task AnIndependentStoreOfferAlwaysSurfacesWithItsOwnIdentity(bool older)
