@@ -34,8 +34,20 @@ internal static class CompletedInstallation
             && assessment.Binds(installed, copy, native, now) && assessment.InstalledAtOrBeyond(target);
     }
 
+    public static bool CanReplace(IReadOnlyList<AppRow> rows, int index, AppRow replacement)
+    {
+        var next = replacement.Installed;
+        if (InstalledInstanceKey.For(next) == InstalledInstanceKey.For(rows[index].Installed)) return true;
+        if (!Guid.TryParse(next.ProductCode, out var id) || id == Guid.Empty) return false;
+        return !rows.Where((_, i) => i != index).Any(other =>
+            string.Equals(other.Installed.Identity, next.Identity, StringComparison.OrdinalIgnoreCase)
+            || Guid.TryParse(other.Installed.ProductCode, out var product) && id == product
+            || other.Installed.IdentityEvidence.Any(w => w.Kind is "registry" or "winget-arp" or "msi"
+                && Guid.TryParse(w.Key.Split('\\').Last(), out var key) && id == key));
+    }
+
     // Only replace the exact reviewed offer. A second installation, new offer,
-    // successor registration or competing update needs independent reconciliation.
+    // unproven successor or competing update needs independent reconciliation.
     public static AppRow? Project(BatchItemOutcome item, AppRow current)
     {
         if (item.Row.Catalog.PythonSetup is not null)
@@ -66,6 +78,9 @@ internal static class CompletedInstallation
             return current with { IsStale = true, Status = AppStatus.NotChecked };
         }
 
+        if (result.PythonCompletion is not null)
+            return PythonWinGetPolicy.Project(item, current, DateTimeOffset.UtcNow);
+
         if (result is not { VerifiedUpdated: true, ReconciliationRequired: false, Installation: { } observed }
             || item.Disposition != BatchItemDisposition.Updated
             || observed.InstalledFingerprint != UpdatePlanningRequest.Fingerprint(review.Installed)
@@ -79,11 +94,23 @@ internal static class CompletedInstallation
             || current.Catalog.Observations.Any(o => o.Relation == VersionRelation.Greater && o.Version != target.Version))
             return null;
 
-        // Keep historical witnesses unchanged. Discard every old action, binding
-        // and comparison. The installed display version can differ from the package version.
-        var installed = current.Installed with { InstalledVersion = observed.InstalledVersion,
-            ObservedVersions = [observed.InstalledVersion], InstallerType = review.Installed.InstallerType };
-        if (InstalledInstanceKey.For(installed) != InstalledInstanceKey.For(original)) return null;
+        InstalledApp installed;
+        if (observed.Replacement is { } replacement)
+        {
+            if (replacement.Project(review) is not { } successor
+                || observed.InstalledVersion != successor.InstalledVersion
+                || observed.ComparedToTarget != replacement.After.ComparedToTarget
+                || UpdatePlanningRequest.Fingerprint(current.Installed) != UpdatePlanningRequest.Fingerprint(original))
+                return null;
+            installed = successor;
+        }
+        else
+        {
+            // Keep historical witnesses unchanged for an in-place update only.
+            installed = current.Installed with { InstalledVersion = observed.InstalledVersion,
+                ObservedVersions = [observed.InstalledVersion], InstallerType = review.Installed.InstallerType };
+            if (InstalledInstanceKey.For(installed) != InstalledInstanceKey.For(original)) return null;
+        }
         var equal = observed.ComparedToTarget == VersionRelation.Equal;
         return new(installed, new(MatchConfidence.High, CheckOutcome.Success, target with { InstallerUri = null },
             equal ? VersionRelation.Equal : VersionRelation.Less, current.Catalog.CheckedAt,

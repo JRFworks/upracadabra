@@ -335,15 +335,24 @@ internal sealed partial class ModalContent : UserControl
     {
         var failure=outcome.PreparationFailure??outcome.NativeResult?.PreparationFailure;
         var text=$"{outcome.Row.Installed.Name}\n{outcome.Message}";
-        if(outcome.ConfirmedRow is {} confirmed)text+=$"\nConfirmed target: {SelectedExecutionTarget.For(confirmed)?.Version}; source: {SelectedExecutionTarget.For(confirmed)?.SourceId}\nOriginal scan target: {SelectedExecutionTarget.For(outcome.Row)?.Version}";
+        if (outcome.ConfirmedRow is { } confirmed && SelectedExecutionTarget.For(confirmed) is { } target)
+        {
+            text += $"\nConfirmed target: {target.Version}\nSource: {target.SourceId}";
+            if (SelectedExecutionTarget.For(outcome.Row) is { } initial && initial.Version != target.Version)
+                text += $"\nOriginal scan target: {initial.Version}";
+        }
         if(failure is not null)text+="\n"+FailureDetails(failure);
         if(outcome.NativeResult is { } native)
         {
-            if(!string.IsNullOrWhiteSpace(native.Status))text+=$"\nStatus: {native.Status}";
-            if(native.NativeStatus is { } status)text+=$"\nNative status: {status}";
+            if (outcome.Disposition == BatchItemDisposition.RestartRequired)
+                text += "\nVersion check: pending restart";
+            else if (!string.IsNullOrWhiteSpace(native.Status)) text += $"\nStatus: {native.Status}";
+            if (native.NativeStatus is { } status && (status != native.Status || outcome.Disposition == BatchItemDisposition.RestartRequired))
+                text += $"\nNative status: {status}";
             if(native.HResult is { } code)text+=$"\nNative HRESULT: 0x{code:X8}";
             if(native.InstallerCode is { } installer)text+=$"\nInstaller code: {installer}";
-            if(native.RestartReported)text+="\nA restart was reported. Follow the installer's guidance.";
+            if(native.RestartReported && outcome.Disposition != BatchItemDisposition.RestartRequired)
+                text+="\nRestart requested.";
         }
         return text;
     }

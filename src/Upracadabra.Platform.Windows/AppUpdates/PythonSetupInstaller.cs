@@ -89,15 +89,15 @@ internal sealed class PythonSetupInstaller(string storage, IPythonSetupSource so
     private static AppUpdateResult NoStart(string status) => new(false, PythonSetupPolicy.StopReason(status), status)
         { CompletionEvidence = UpdateCompletionEvidence.NoMutation };
 
-    private static bool Ready(PythonInstallation current, PythonSetupProof target)
+    internal static bool Ready(PythonInstallation current, PythonSetupProof target)
     {
         if (current.Product != target.Original || current.Family != target.Family || current.Layout != target.Layout
             || current.Registration != target.Registration) throw new InvalidOperationException("Python changed.");
         return PythonUseCheck.Idle([Path.Combine(current.Root, "python.exe"), Path.Combine(current.Root, "pythonw.exe"),
-            Path.Combine(current.Root, "python315.dll")]);
+            Path.Combine(current.Root, PythonInstallationReader.Library(target.Version))]);
     }
 
-    private static async Task<PythonSuccessor?> ObserveAsync(PythonSetupProof target, CancellationToken ct)
+    internal static async Task<PythonSuccessor?> ObserveAsync(PythonSetupProof target, CancellationToken ct)
     {
         var current = PythonInstallationReader.Read(target.Product, target.Version);
         var snapshot = await new InventoryReader([new WinGetInventorySource(), new RegistryInventorySource()]).ReadAsync(ct);

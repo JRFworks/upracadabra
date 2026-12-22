@@ -42,6 +42,34 @@ public static partial class AppUpdateGuards
         }
         catch(Exception error)when(error is YamlException or ArgumentException){return null;}
     }
+    // Burn is not MSI. Interpret 3010 only for the official v14 redistributable
+    // when the exact reviewed manifest declares it a successful exit.
+    public static bool DeclaresRuntimeRestart(Inventory.InstalledApp app, ReleaseMetadata release, string yaml)
+    {
+        if (!VCRuntimeServicingPolicy.MayApply(app, release.SourceId, release.PackageId)
+            || release.Channel != "" || !release.Version.StartsWith("14.", StringComparison.Ordinal)
+            || !System.Version.TryParse(release.Version, out _) || app.IdentityEvidenceIncomplete || app.ConflictingVersions
+            || app.HasConflictingKnownChannels || NativeManifestFingerprint(release, yaml) is null) return false;
+        var arch = VCRuntimeServicingPolicy.ArchitectureFor(release.SourceId, release.PackageId)!;
+        if (app.Architecture is not null && app.Architecture != arch) return false;
+
+        var root = ReadManifest(release, yaml)!;
+        if (root.Children[new YamlScalarNode("Installers")] is not YamlSequenceNode { Children: [YamlMappingNode installer] }
+            || Inherited(installer, root, "InstallerType", "") != "burn" || Inherited(installer, root, "Scope", "") != "machine"
+            || Scalar(installer, "Architecture") != arch
+            || Identifiers(installer, root, "ProductCode") is not [var code] || !Guid.TryParse(code, out var product) || product == Guid.Empty
+            || Identifiers(installer, root, "UpgradeCode") is not [var family]
+            || !Guid.TryParse(family, out var upgrade) || upgrade != Guid.Parse(VCRuntimeServicingPolicy.UpgradeCode(arch))
+            || !Uri.TryCreate(Scalar(installer, "InstallerUrl"), UriKind.Absolute, out var uri)
+            || uri.Host != "download.visualstudio.microsoft.com" || !uri.IsDefaultPort
+            || !uri.AbsolutePath.EndsWith($"/VC_redist.{arch}.exe", StringComparison.OrdinalIgnoreCase)
+            || root.Children.ContainsKey(new YamlScalarNode("ExpectedReturnCodes"))
+            || installer.Children.ContainsKey(new YamlScalarNode("ExpectedReturnCodes"))) return false;
+        var field = new YamlScalarNode("InstallerSuccessCodes");
+        return (installer.Children.TryGetValue(field, out var codes) || root.Children.TryGetValue(field, out codes))
+            && codes is YamlSequenceNode values && values.Children.Any(v => v is YamlScalarNode { Value: "3010" });
+    }
+
     public static string? ReadPeArchitecture(ReadOnlySpan<byte> header)
     {
         if(header.Length<64 || header[0]!=0x4d || header[1]!=0x5a)return null;

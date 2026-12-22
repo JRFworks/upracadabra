@@ -12,6 +12,10 @@ internal static class NativeInstallerAccess
     {
         // The installed product may itself be MSI-based while the reviewed
         // update runs an EXE. Never guess from the previous registration.
+        internal bool SupportsRuntimeRestart(Core.Inventory.InstalledApp app, ReleaseMetadata target, string yaml) =>
+            Type == "burn" && Check.Matches(target) && Check.Access is InstallerAccess.Standard or InstallerAccess.SelfElevating
+            && AppUpdateGuards.DeclaresRuntimeRestart(app, target, yaml);
+
         internal bool SupportsMsiCodes(bool onlyWindowsInstaller) =>
             onlyWindowsInstaller && Type is "msi" or "wix"
             && Check.Access is InstallerAccess.Standard or InstallerAccess.SelfElevating
@@ -35,6 +39,7 @@ internal static class NativeInstallerAccess
             if (candidate is null) return Result(InstallerAccess.Unconfirmed);
             if (options.InstallerType != PackageInstallerType.Unknown && candidate.InstallerType != options.InstallerType
                 || options.PackageInstallScope == PackageInstallScope.System && candidate.Scope != PackageInstallerScope.System
+                || options.PackageInstallScope == PackageInstallScope.User && candidate.Scope != PackageInstallerScope.User
                 || options.AllowedArchitectures.Count != 0 && !options.AllowedArchitectures.Contains(candidate.Architecture))
                 return Result(InstallerAccess.Unconfirmed);
             var auth = candidate.AuthenticationInfo?.AuthenticationType ?? AuthenticationType.None;

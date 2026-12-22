@@ -83,7 +83,9 @@ public sealed class ReviewRegressionTests
             _ => { if (count == 1) return Task.CompletedTask; started.SetResult(); return new TaskCompletionSource().Task; });
         await coordinator.RefreshAsync(CancellationToken.None);
         var run = coordinator.RefreshAsync(CancellationToken.None); await started.Task.WaitAsync(TimeSpan.FromSeconds(5)); clock.Advance(TimeSpan.FromSeconds(121));
-        Assert.Empty((await run.WaitAsync(TimeSpan.FromSeconds(5))).Rows);
+        var snapshot = await run.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Empty(snapshot.Rows);
+        Assert.Contains("The scan timed out. Some apps couldn’t be checked. Select Check now to try again.", snapshot.CoverageWarnings);
     }
 
     [Fact] public async Task SuccessfulSaveClearsLoadWarningEvenIfAnotherSourceWasUnavailable()

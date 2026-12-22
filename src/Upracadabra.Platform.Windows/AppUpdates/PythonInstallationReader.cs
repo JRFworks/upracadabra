@@ -21,13 +21,14 @@ internal static class PythonInstallationReader
 
     internal static PythonInstallation Read(Guid product, string version)
     {
-        var encoded = PythonSetupPolicy.RegistrationVersion(version);
+        var encoded = Encoded(version);
+        var line = PythonWinGetPolicy.Stable(version) ? "3.14" : "3.15";
         using var user = RegistryKey.OpenBaseKey(RegistryHive.CurrentUser, RegistryView.Registry64);
         using var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
         using var arp = user.OpenSubKey($@"{Uninstall}\{product:B}") ?? throw Unconfirmed();
         if (Value(arp, "DisplayName") != $"Python {version} (64-bit)" || Value(arp, "Publisher") != PythonSetupPolicy.Publisher
             || Value(arp, "DisplayVersion") != encoded || Value(arp, "BundleVersion") != encoded
-            || Value(arp, "BundleProviderKey") != "CPython-3.15" || arp.GetValue("Installed") is not 1
+            || Value(arp, "BundleProviderKey") != "CPython-" + line || arp.GetValue("Installed") is not 1
             || arp.GetValue("SystemComponent") is 1 || arp.GetValue("WindowsInstaller") is 1
             || arp.GetValue("BundleUpgradeCode") is not string[] { Length: 1 } codes
             || !Guid.TryParseExact(codes[0], "B", out var family) || family == Guid.Empty) throw Unconfirmed();
@@ -39,10 +40,10 @@ internal static class PythonInstallationReader
         using var stub = JournalFileAccess.OpenVendorFile(folder, name);
         VerifyBundle(stub, Path.Combine(cache, name), product, version);
 
-        using var key = machine.OpenSubKey(Core + @"\3.15") ?? throw Unconfirmed();
+        using var key = machine.OpenSubKey(Core + @"\" + line) ?? throw Unconfirmed();
         using var path = key.OpenSubKey("InstallPath") ?? throw Unconfirmed();
         using var features = key.OpenSubKey("InstalledFeatures") ?? throw Unconfirmed();
-        if (Value(key, "Version") != version || Value(key, "SysArchitecture") != "64bit" || Value(key, "SysVersion") != "3.15")
+        if (Value(key, "Version") != version || Value(key, "SysArchitecture") != "64bit" || Value(key, "SysVersion") != line)
             throw Unconfirmed();
         var location = Value(path, "") ?? throw Unconfirmed();
         var root = JournalFileAccess.NormalizeLocalRoot(location);
@@ -53,16 +54,18 @@ internal static class PythonInstallationReader
             options.Any(o => o is not ("exe" or "lib" or "dev" or "test" or "tcltk" or "doc" or "doc_shortcut" or "pip"
                 or "Shortcuts" or "path") || Value(features, o) != encoded)) throw Unconfirmed();
 
-        VerifyComponents(product, family, version, encoded, options);
+        VerifyComponents(product, family, version, encoded, options, line);
 
         var machinePath = Environment.GetEnvironmentVariable("Path", EnvironmentVariableTarget.Machine) ?? "";
         var userPath = Environment.GetEnvironmentVariable("Path", EnvironmentVariableTarget.User) ?? "";
-        if (!SafePath(root, machinePath, options.Contains("path")) || !SafePath(root, userPath, false))
+        var onPath = options.Contains("path");
+        var ahead = line == "3.14" && onPath && !SafePath(root, machinePath, true) ? FirstInterpreter(machine) : null;
+        if (!SafePath(root, machinePath, onPath, ahead) || !SafePath(root, userPath, false))
             throw new InvalidOperationException("Python Setup could change which interpreter runs first. Use the release page.");
 
         using var runtime = JournalFileAccess.AcquireRoot(root, false);
         var binaries = new List<string>();
-        foreach (var file in new[] { "python.exe", "pythonw.exe", "python315.dll" })
+        foreach (var file in new[] { "python.exe", "pythonw.exe", Library(version) })
         {
             using var locked = JournalFileAccess.OpenVendorFile(runtime, file);
             var full = Path.Combine(root, file);
@@ -92,7 +95,7 @@ internal static class PythonInstallationReader
         };
     }
 
-    private static void VerifyComponents(Guid product, Guid family, string version, string encoded, string[] options)
+    private static void VerifyComponents(Guid product, Guid family, string version, string encoded, string[] options, string line)
     {
         var expected = options.Where(o => o is not ("Shortcuts" or "doc_shortcut")).Append("core").ToHashSet();
         foreach (var hive in new[] { RegistryHive.CurrentUser, RegistryHive.LocalMachine })
@@ -100,8 +103,8 @@ internal static class PythonInstallationReader
         {
             using var registry = RegistryKey.OpenBaseKey(hive, view);
             using var core = registry.OpenSubKey(Core);
-            if (core is not null && core.GetSubKeyNames().Any(tag => tag.StartsWith("3.15", StringComparison.OrdinalIgnoreCase)
-                && !(hive == RegistryHive.LocalMachine && view == RegistryView.Registry64 && tag == "3.15"))) throw Unconfirmed();
+            if (core is not null && core.GetSubKeyNames().Any(tag => tag.StartsWith(line, StringComparison.OrdinalIgnoreCase)
+                && !(hive == RegistryHive.LocalMachine && view == RegistryView.Registry64 && tag == line))) throw Unconfirmed();
             using var entries = registry.OpenSubKey(Uninstall);
             if (entries is null) continue;
             if (entries.SubKeyCount > 8192) throw Unconfirmed();
@@ -109,11 +112,11 @@ internal static class PythonInstallationReader
             {
                 if (hive == RegistryHive.CurrentUser && Same(name, product.ToString("B"))) continue;
                 using var other = entries.OpenSubKey(name) ?? throw Unconfirmed();
-                if (Same(name, product.ToString("B")) || Value(other, "BundleProviderKey") == "CPython-3.15"
+                if (Same(name, product.ToString("B")) || Value(other, "BundleProviderKey") == "CPython-" + line
                     || other.GetValue("BundleUpgradeCode") is string[] codes
                         && codes.Any(code => Guid.TryParse(code, out var id) && id == family)) throw Unconfirmed();
                 if (Value(other, "DisplayName") is not { } display
-                    || !display.StartsWith("Python 3.15.", StringComparison.OrdinalIgnoreCase)
+                    || !display.StartsWith("Python " + line + ".", StringComparison.OrdinalIgnoreCase)
                     || !display.EndsWith("(64-bit)", StringComparison.OrdinalIgnoreCase)) continue;
                 // A second bundle, duplicate MSI, mixed releases, or a partial install
                 // cannot authorize an all-users maintenance operation.
@@ -128,7 +131,7 @@ internal static class PythonInstallationReader
 
     internal static void VerifyBundle(FileStream locked, string fullPath, Guid product, string version)
     {
-        var expected = PythonSetupPolicy.RegistrationVersion(version);
+        var expected = Encoded(version);
         var info = VerifiedInfo(locked, fullPath);
         if (info.ProductVersion != expected || info.FileVersion != expected
             || info.ProductName != $"Python {version} (64-bit)" || info.FileDescription != info.ProductName
@@ -162,13 +165,40 @@ internal static class PythonInstallationReader
         bytes.Length >= 24 && product != Guid.Empty && BinaryPrimitives.ReadUInt32LittleEndian(bytes) == 0x00F14300
         && BinaryPrimitives.ReadUInt32LittleEndian(bytes[4..]) == 2 && new Guid(bytes.Slice(8, 16)) == product;
 
-    internal static bool SafePath(string root, string entries, bool onPath)
+    private static string Encoded(string version) => PythonWinGetPolicy.Stable(version)
+        ? PythonWinGetPolicy.RegistrationVersion(version) : PythonSetupPolicy.RegistrationVersion(version);
+
+    internal static string Library(string version) => PythonWinGetPolicy.Stable(version) ? "python314.dll" : "python315.dll";
+
+    // A second interpreter may already be first on PATH. Only recognize the
+    // registered system-wide 3.15 pair. Never prepend a different interpreter.
+    private static string FirstInterpreter(RegistryKey machine)
+    {
+        using var core = machine.OpenSubKey(Core + @"\3.15") ?? throw Unconfirmed();
+        using var path = core.OpenSubKey("InstallPath") ?? throw Unconfirmed();
+        using var features = core.OpenSubKey("InstalledFeatures") ?? throw Unconfirmed();
+        var location = Value(path, "") ?? throw Unconfirmed();
+        var root = JournalFileAccess.NormalizeLocalRoot(location);
+        if (Value(core, "SysArchitecture") != "64bit" || Value(core, "SysVersion") != "3.15"
+            || Value(core, "Version") is not { } version || !PythonSetupPolicy.Stable(version)
+            || Value(features, "path") != PythonSetupPolicy.RegistrationVersion(version)
+            || !Same(root, location.TrimEnd('\\')) || !Same(Path.Combine(root, "python.exe"), Value(path, "ExecutablePath")))
+            throw Unconfirmed();
+        return root;
+    }
+
+    internal static bool SafePath(string root, string entries, bool onPath, string? precedingRoot = null)
     {
         var paths = entries.Split(';').Select(p => p.Trim().Trim('"').TrimEnd('\\')).ToArray();
         string scripts = Path.Combine(root, "Scripts");
         bool Is(string path, string expected) => path.Equals(expected, StringComparison.OrdinalIgnoreCase);
         var matches = paths.Count(p => Is(p, root) || Is(p, scripts));
-        return onPath ? matches == 2 && paths.Length >= 2 && Is(paths[0], scripts) && Is(paths[1], root)
-            : matches == 0;
+        if (!onPath) return matches == 0;
+        if (matches != 2 || paths.Length < 2) return false;
+        if (Is(paths[0], scripts) && Is(paths[1], root)) return true;
+        if (precedingRoot is null || paths.Length < 4 || !Is(paths[2], scripts) || !Is(paths[3], root)) return false;
+        string firstScripts = Path.Combine(precedingRoot, "Scripts");
+        return Is(paths[0], firstScripts) && Is(paths[1], precedingRoot)
+            && paths.Count(p => Is(p, precedingRoot) || Is(p, firstScripts)) == 2;
     }
 }

@@ -31,7 +31,7 @@ public sealed class WinGetAppUpdateBackend(INativeProductIdentityGuard? identity
     private readonly INativeProductIdentityGuard identityGuard = identityGuard ?? new NativeProductIdentityGuard();
     private sealed record Resolved(PackageManager Manager, CatalogPackage? Package, PackageVersionId? Key,
         InstallOptions? Options, AppUpdateReview Review, MsiUpgradeIdentity? OriginalMsi = null, PackageCatalog? Catalog = null,
-        bool SupportsMsiCodes = false);
+        bool SupportsMsiCodes = false, bool SupportsRuntimeRestart = false, PythonSetupProof? Python = null);
     private sealed record LocalInstalledSnapshot(string Id,string Version,string Channel,string InstallerType,string Scope);
     private sealed record MsixFacts(string Version, string Architecture);
     private readonly ConditionalWeakTable<AppUpdateReview, InitialSelectionIssuance> initialSelections = new();
@@ -233,6 +233,13 @@ public sealed class WinGetAppUpdateBackend(INativeProductIdentityGuard? identity
             DesktopUpgradeGuard.RequireReady(release.PackageId, expected, null);
             manifestFingerprint = "silent-notepad-x64-v1:" + manifestFingerprint;
         }
+        PythonSetupProof? python = null;
+        if (release.PackageId == PythonWinGetPolicy.Package && PythonWinGetPolicy.Current(expected) is not null)
+        {
+            python = PythonNativeMaintenance.Bind(expected, release, mappedVersion, latestManifest!, CopyNative(version.ProductCodes));
+            NativeUpdateOptions.SetPythonMode(options, installedScope);
+            manifestFingerprint = $"{PythonWinGetPolicy.Selection}:{python.Layout}:{python.Registration}:{manifestFingerprint}";
+        }
         var selection = NativeInstallerAccess.Inspect(version, release, installedScope, options);
         var access = selection.Check.Access;
         var supportsMsiCodes = selection.SupportsMsiCodes(onlyWindowsInstaller);
@@ -265,6 +272,10 @@ public sealed class WinGetAppUpdateBackend(INativeProductIdentityGuard? identity
         boundRelease = boundRelease with { OfficialPage = OfficialPagePolicy.IsPageUri(selectedPage) ? selectedPage : null };
         boundRow = boundRow with { Catalog = boundRow.Catalog with { Latest = boundRelease } };
         var terms = CopyNative(metadata.Agreements).Select(x => new UpdateAgreement(x.Label, x.Text, x.Url)).ToArray();
+        if (python is not null && (metadata.Publisher != PythonSetupPolicy.Publisher || terms.Length != 0
+            || selection.Type != "burn" || access is not (InstallerAccess.Standard or InstallerAccess.SelfElevating)
+            || manifestElevation || Elevation.WindowsProcessIdentity.IsElevated()))
+            throw new InvalidOperationException("Couldn’t confirm the standard Python installer. Use the release page.");
         // SDK COM explicit-version upgrades bypass the CLI pin evaluator. Require
         // its separate, installed-aware pin result for this exact reviewed target.
         // DefaultInstallVersion alone is unsafe: it falls back when no update is allowed.
@@ -290,8 +301,15 @@ public sealed class WinGetAppUpdateBackend(INativeProductIdentityGuard? identity
             RequiresAdministratorApproval=!UpdateDistribution.IsStore && manifestElevation,
             InstallerSignature = $"{key.PackageCatalogId}|native-installed-aware-v1|access:{access}|type:{selection.Type}|manifest:{manifestFingerprint}|installed:{currentFacts.Version}:{mappedVersion}:{currentFacts.Architecture}:{currentFacts.Scope}:{currentFacts.InstallerType}:{installedPublisher}"
         };
+        var record = CreateAttemptRecord(review);
+        if (!FileUpdateAttemptJournal.CanRecordNative(record.Request, record.Target, DateTimeOffset.UtcNow))
+            throw new AppUpdatePreparationException(new(AppUpdatePreparationStage.Reconciliation,
+                "Upracadabra can’t safely track this installation. No installer started.",
+                "The reviewed installation or target cannot be recorded for verification.",
+                UpdateErrorOrigin.ManagedPolicy, null, null, trace.Steps));
         trace.Complete($"Issued review={review.Fingerprint}; native-installed-aware-v1");
-        return new(manager, package, key, options, review, originalMsi, connected.PackageCatalog, supportsMsiCodes);
+        return new(manager, package, key, options, review, originalMsi, connected.PackageCatalog, supportsMsiCodes,
+            selection.SupportsRuntimeRestart(boundRow.Installed, boundRelease, latestManifest!), python);
     }
     public async Task<AppUpdateResult> ApplyAsync(AppUpdateReview review, IProgress<AppUpdateProgress> progress, CancellationToken ct)
     {
@@ -362,6 +380,11 @@ public sealed class WinGetAppUpdateBackend(INativeProductIdentityGuard? identity
         try
         {
             DesktopUpgradeGuard.RequireReady(review.Row.Catalog.Latest!.PackageId, review.Row.Installed, resolved.OriginalMsi);
+            if (resolved.Python is { } python && !PythonNativeMaintenance.Ready(python, review.Row.Installed))
+                return new(false, PythonWinGetPolicy.BusyMessage, PythonWinGetPolicy.Busy)
+                    { CompletionEvidence = UpdateCompletionEvidence.NoMutation };
+            if (ct.IsCancellationRequested)
+                return new(false, "Update canceled.", "Cancelled") { CompletionEvidence = UpdateCompletionEvidence.NoMutation };
             resolved.Options!.AcceptPackageAgreements=true;
             progress.Report(new(AppUpdatePhase.Queued));
         }
@@ -374,7 +397,7 @@ public sealed class WinGetAppUpdateBackend(INativeProductIdentityGuard? identity
                 PackageInstallProgressState.Downloading=>AppUpdatePhase.Downloading,PackageInstallProgressState.Installing=>AppUpdatePhase.Installing,
                 PackageInstallProgressState.PostInstall=>AppUpdatePhase.PostInstall,PackageInstallProgressState.Finished=>AppUpdatePhase.Finished,_=>AppUpdatePhase.Queued};
                 report(AppUpdateProgress.FromFraction(next,next==AppUpdatePhase.Downloading?native.DownloadProgress:native.InstallationProgress));};
-            return new(ConvertOutcomeAsync(operation.AsTask()),()=>{var observer=resolved.Manager.GetInstallProgress(resolved.Package!,resolved.Manager.GetPredefinedPackageCatalog(PredefinedPackageCatalog.OpenWindowsCatalog).Info);return observer is null?null:ConvertOutcomeAsync(observer.AsTask());},()=>operation.Cancel());
+            return new(ConvertOutcomeAsync(operation.AsTask(), resolved.SupportsRuntimeRestart),()=>{var observer=resolved.Manager.GetInstallProgress(resolved.Package!,resolved.Manager.GetPredefinedPackageCatalog(PredefinedPackageCatalog.OpenWindowsCatalog).Info);return observer is null?null:ConvertOutcomeAsync(observer.AsTask(), resolved.SupportsRuntimeRestart);},()=>operation.Cancel());
         },result =>
         {
             progress.Report(new(AppUpdatePhase.PostInstall));
@@ -383,14 +406,22 @@ public sealed class WinGetAppUpdateBackend(INativeProductIdentityGuard? identity
         },progress,ct,deferVerification:dependency); }
         finally { GC.KeepAlive(resolved.Catalog); }
     }
-    private static async Task<NativeInstallOutcome> ConvertOutcomeAsync(Task<InstallResult> task)
-    {var result=await task;return new(result.Status.ToString(),result.ExtendedErrorCode?.HResult,result.InstallerErrorCode,result.RebootRequired);}
+    private static async Task<NativeInstallOutcome> ConvertOutcomeAsync(Task<InstallResult> task, bool runtimeRestart)
+    {
+        var result = await task;
+        return NativeUpdateVerification.WithRuntimeRestart(new(result.Status.ToString(), result.ExtendedErrorCode?.HResult,
+            result.InstallerErrorCode, result.RebootRequired), runtimeRestart);
+    }
     private static async Task<AppUpdateResult> VerifyResolvedAsync(Resolved resolved,AppUpdateReview review,NativeInstallOutcome result)
     {
         using var nativeRead = Upracadabra.Core.AppUpdates.NativeReadLifetime.Shared.Enter();
+        if (resolved.Python is { } python)
+            return await PythonNativeMaintenance.VerifyAsync(review.Row, python, result,
+                token => PythonSetupInstaller.ObserveAsync(python, token));
         var verified = false;
         AppUpdatePreparationFailure? verificationFailure = null;
         FreshInstalledUpdateFacts? observedFacts=null;
+        MsiReplacement? replacement=null;
         var observedRelation=VersionRelation.Unknown;
         PackageCatalog? verificationCatalog=null;
         try
@@ -447,17 +478,18 @@ public sealed class WinGetAppUpdateBackend(INativeProductIdentityGuard? identity
                         &&successor.GetMetadata(PackageVersionMetadataField.InstallerType).Equals(local.InstallerType,StringComparison.OrdinalIgnoreCase));
                     static VersionRelation Relation(CompareResult result)=>result switch{CompareResult.Equal=>VersionRelation.Equal,CompareResult.Greater=>VersionRelation.Greater,CompareResult.Lesser=>VersionRelation.Less,_=>VersionRelation.Unknown};
                     var oldPresent=MsiUpgradeIdentityReader.RegistrationPresentOrUnknown(before.ProductCode,before.Scope)||await LocalProductPresentOrUnknownAsync(manager,before.ProductCode);
-                    verified=NativeSuccessorPolicy.Verify(review.Row,before,new(source.Info.Id,current.Id,code,facts,identity,1,
+                    replacement=new(before,new(source.Info.Id,current.Id,code,facts,identity,1,
                         MsiUpgradeIdentityReader.RelatedInstalledCount(before.UpgradeCode),oldPresent,false,
                         Relation(successor.CompareToVersion(review.Row.Catalog.Latest!.Version)),
                         Relation(successor.CompareToVersion(review.Row.Catalog.NativeTargetProof?.MappedInstalledVersion??before.Version))));
+                    verified=NativeSuccessorPolicy.Verify(review.Row,before,replacement.After);
                 }
             }
         }
         catch (Exception error) { verificationFailure = AppUpdatePreparationFailure.FromException(error, AppUpdatePreparationStage.PostVerification); }
         finally { GC.KeepAlive(verificationCatalog); }
         return NativeUpdateVerification.Complete(review.Row, result, verified, observedFacts, observedRelation,
-            verificationFailure, resolved.SupportsMsiCodes);
+            verificationFailure, resolved.SupportsMsiCodes, replacement);
     }
 
     private static async Task<string?> ProveClassicArchitectureAsync(CatalogPackage package,PackageVersionInfo installed,string? productCode,string installedType,string scope,CancellationToken ct)

@@ -142,6 +142,8 @@ public class UpdateFlowCardTests
             panel.Hidden = true;
             panel.CheckWait(TimeSpan.FromSeconds(8));
             Assert.Contains("Alt+Tab", panel.Guidance.Text);
+            Assert.Contains("shield", panel.Guidance.Text);
+            Assert.Contains("publisher", panel.Guidance.Text);
             Report(AppUpdatePhase.Downloading, 100);
             panel.CheckWait(TimeSpan.FromSeconds(15));
             Assert.Equal(1, hints);
@@ -236,6 +238,96 @@ public class UpdateFlowCardTests
     });
 
     [Fact]
+    public void MixedBatchExplainsRestartAndSkipsWithoutSuggestingAnImmediateRetry() => Sta(() =>
+    {
+        var runtime = BatchElevationTests.Review("Fixture.Runtime").Row;
+        var editor = BatchElevationTests.Review("Fixture.Editor").Row;
+        var other = BatchElevationTests.Review("Fixture.Other").Row;
+        var skipped = BatchElevationTests.Review("Fixture.Skipped").Row;
+        var reboot = new AppUpdateResult(false, "Installer finished.", "VerificationFailed", 0, 3010, true)
+        {
+            NativeStatus = "Ok", CompletionEvidence = UpdateCompletionEvidence.NativeOperationCompleted,
+            ReconciliationRequired = true
+        };
+        var failure = new AppUpdatePreparationFailure(AppUpdatePreparationStage.Reconciliation,
+            "Couldn’t save the update record. No installer started.", "Unable to write an update record.",
+            UpdateErrorOrigin.ManagedPolicy, null, null, []);
+        var result = new BatchUpdateResult([
+            new(editor, BatchItemDisposition.Updated, "Verified"),
+            new(runtime, BatchItemOutcome.Classify(reboot), reboot.Message, reboot) { ConfirmedRow = runtime },
+            new(skipped, BatchItemDisposition.Blocked, failure.Message, PreparationFailure:failure),
+            new(other, BatchItemDisposition.Updated, "Verified")
+        ], 3, false);
+        var modal = ModalContent.Results(result, null);
+        Assert.Equal("2 of 4 apps updated", modal.Heading);
+        Assert.Equal("1 awaiting restart  ·  1 skipped", Assert.Single(modal.Body.Children.OfType<TextBlock>()).Text);
+        var cards = modal.Body.Children.OfType<UpdateAppCard>().ToArray();
+        Assert.Equal(new[] { "Restart required", "Skipped", "Updated", "Updated" }, cards.Select(c => c.Outcome.Text));
+        Assert.Contains("Restart Windows", cards[0].Advice.Text);
+        Assert.Contains("No installer started", cards[1].Advice.Text);
+        Assert.Equal(Visibility.Collapsed, modal.ConfirmButton.Visibility);
+        Assert.Empty(cards[0].Options.Children);
+        var withHandler = ModalContent.Results(result, null, recheck: _ => { });
+        Assert.All(withHandler.Body.Children.OfType<UpdateAppCard>(), card => Assert.Empty(card.Options.Children));
+        cards[0].Disclosure.IsChecked = true;
+        cards[0].Technical.IsExpanded = true;
+        Assert.Contains("Installer code: 3010", cards[0].Diagnostics.Text);
+        Assert.DoesNotContain("VerificationFailed", cards[0].Diagnostics.Text);
+        Assert.DoesNotContain("Original scan target", cards[0].Diagnostics.Text);
+    });
+
+    [Fact]
+    public void NativePythonReviewExplainsTheSystemWideRuntimeForTheVerifiedBundle() => Sta(() =>
+    {
+        var review = BatchElevationTests.Review(PythonWinGetPolicy.Package);
+        var python = PythonMaintenanceTests.Registration(version: "3.14.7", raw: "3.14.7150.0");
+        var row = review.Row with { Installed = python, Catalog = review.Row.Catalog with {
+            Latest = review.Row.Catalog.Latest! with { Version = "3.14.9" } } };
+        var prepared = review with { Row = row, InstallerSignature = "test|manifest:python-passive-v1:test" };
+        var card = new UpdateAppCard(prepared);
+        Assert.DoesNotContain("all users", new UpdateAppCard(review with { Row = row }).Advice.Text);
+        Assert.Contains("all users", RowPresentation.ReviewDetails(prepared));
+        Assert.Contains("Close apps using Python 3.14", card.Advice.Text);
+        Assert.Contains("all users", card.Advice.Text);
+        Assert.Equal("Windows Package Manager", card.Source.Text);
+        Assert.DoesNotContain("all users", new UpdateAppCard(review).Advice.Text);
+
+        var progress = new UpdateProgressContent(() => { }, () => { });
+        try
+        {
+            progress.Update(row, 2, 2, new(AppUpdatePhase.Installing), false, false, false);
+            progress.CheckWait(TimeSpan.FromMinutes(1));
+            Assert.Contains("several minutes", progress.Guidance.Text);
+            Assert.Contains("Alt+Tab", progress.Guidance.Text);
+        }
+        finally { progress.Finish(); }
+        var installed = PythonMaintenanceTests.Registration(Guid.NewGuid().ToString("B"), "3.14.9", "3.14.9150.0");
+        var receipt = new PythonSetupCompletion(new(Guid.Parse(python.ProductCode!), Guid.NewGuid(), Guid.Parse(installed.ProductCode!),
+            "3.14.9", new string('A', 64), new string('B', 64), new string('C', 64)),
+            UpdatePlanningRequest.Fingerprint(python), installed, DateTimeOffset.UtcNow);
+        var verified = new AppUpdateResult(true, "Installed", "Ok", InstallerCode: 0)
+            { NativeStatus = "Ok", CompletionEvidence = UpdateCompletionEvidence.NativeOperationCompleted, PythonCompletion = receipt };
+        var results = ModalContent.Results(new([new(row, BatchItemDisposition.Updated, "Verified", verified) { ConfirmedRow = row }], 1, false), null);
+        var resultCard = Assert.Single(results.Body.Children.OfType<UpdateAppCard>());
+        Assert.Equal("Python 3.14.9 (64-bit)", resultCard.AppTitle.Text);
+        Assert.Contains("3.14.7 → 3.14.9", resultCard.Advice.Text);
+    });
+
+    [Fact]
+    public void AnInUseInterpreterHasClearNextStepsAndNoFalseFailure() => Sta(() =>
+    {
+        var row = BatchElevationTests.Review("Fixture.Python").Row;
+        var result = new AppUpdateResult(false, "Busy", "PythonRuntimeBusy")
+            { CompletionEvidence = UpdateCompletionEvidence.NoMutation };
+        var item = new BatchItemOutcome(row, BatchItemOutcome.Classify(result), result.Message, result);
+        var modal = ModalContent.Results(new([item], 0, false), null);
+        var card = Assert.Single(modal.Body.Children.OfType<UpdateAppCard>());
+        Assert.Equal("In use", card.Outcome.Text);
+        Assert.Contains("Close apps using Python 3.14", card.Advice.Text);
+        Assert.Equal(Visibility.Collapsed, modal.ConfirmButton.Visibility);
+    });
+
+    [Fact]
     public void ResultsKeepFailuresFirstAndExcludedAppsOutOfTheCount() => Sta(() =>
     {
         var a = BatchElevationTests.Review("Fixture.A").Row;
@@ -273,6 +365,11 @@ public class UpdateFlowCardTests
         Assert.Equal("Updated", Status(BatchItemDisposition.Updated));
         Assert.Equal("Check needed", Status(BatchItemDisposition.Updated, pending:true));
         Assert.Equal("Check needed", Status(BatchItemDisposition.Updated, new(true,"","Ok"){ReconciliationRequired=true}));
+        Assert.Equal("Couldn’t start", Status(BatchItemDisposition.Blocked));
+        Assert.Equal("Download failed", Status(BatchItemDisposition.Failed, new(false, "", "DownloadError")
+            { CompletionEvidence = UpdateCompletionEvidence.NoMutation }));
+        Assert.Equal("Skipped", Status(BatchItemDisposition.Failed, new(false, "", "NotStarted")
+            { CompletionEvidence = UpdateCompletionEvidence.NoMutation }));
         Assert.Equal("Waiting for Windows", Status(BatchItemDisposition.PendingRegistration));
         Assert.Equal("Not active yet", Status(BatchItemDisposition.PendingActivation));
         Assert.Equal("Restart required", Status(BatchItemDisposition.RestartRequired));

@@ -290,6 +290,22 @@ public sealed class InventoryReader(IEnumerable<IInventorySource> sources, TimeP
         && app.ProductCode == raw.ToString("B").ToUpperInvariant()
         && app.Identity == $"product:{app.ProductCode}:{app.Scope}";
 
+    // The attempt journal must be able to re-establish the same shared-key
+    // relationship from the saved witnesses, without dropping either view.
+    internal static bool HasExactSharedUserRegistration(InstalledApp app)
+    {
+        if (app.Scope != "user" || app.PackageFamilyName is not null || app.InstanceCorrelation is not null
+            || app.IdentityEvidence.Count != 3 || app.IdentityEvidence.Any(w => !w.IsBounded)
+            || app.IdentityEvidence.Where(w => w.Kind == "winget-arp").ToArray() is not [var native]
+            || app.IdentityEvidence.Where(w => w.Kind == "registry").ToArray() is not [var first, var second]
+            || !InstalledApp.AreUserMirrors(first, second)
+            || native.Key != app.CatalogPackageId || native.Name != first.Name || app.Name != first.Name
+            || app.Publisher != first.Publisher || app.InstalledVersion != first.Version
+            || app.ObservedVersions.Any(v => v != first.Version)
+            || app.Identity != $"product:{app.ProductCode}:user") return false;
+        return ArpMatches(native, app, first) || ArpMatches(native, app, second);
+    }
+
     private static bool ArpMatches(InstalledIdentityEvidence source, InstalledApp app, InstalledIdentityEvidence witness)
     {
         if (app.Scope is not ("user" or "machine") || source.Scope != app.Scope) return false;

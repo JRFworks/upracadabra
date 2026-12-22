@@ -74,6 +74,83 @@ public sealed class NativeDurableBoundaryTests:IDisposable
   else{var coordinator=new AppUpdateCoordinator(router);var ready=await coordinator.PrepareAsync(row,null,default);var result=await coordinator.ConfirmAsync(ready,ready.Fingerprint,new Progress(),default);Assert.Equal(success,result.VerifiedUpdated);Assert.False(result.ReconciliationRequired);}
   Assert.Equal(1,native.Handoffs);Assert.Equal(UpdateJournalState.Clear,(await new FileUpdateAttemptJournal(root).ReadAsync(default)).State);
  }
+ [Theory]
+ [InlineData("X64")]
+ [InlineData("X86")]
+ [InlineData("machine")]
+ [InlineData("publisher")]
+ [InlineData("other-version")]
+ [InlineData("different-key")]
+ [InlineData("missing-winGet")]
+ [InlineData("foreign-winGet")]
+ [InlineData("another-winGet")]
+ [InlineData("payload")]
+ [InlineData("catalog")]
+ [InlineData("scope")]
+ [InlineData("wrong-product")]
+ [InlineData("missing-channel")]
+ [InlineData("non-native")]
+ [InlineData("truncated")]
+ public async Task SharedUserViewsRetainEveryWitnessAndRequireOneExactNativeRegistration(string variant)
+ {
+     var code = Guid.NewGuid().ToString("B").ToUpperInvariant();
+     var scope = variant == "machine" ? "machine" : "user";
+     var view = variant == "X86" ? "X86" : "X64";
+     var key = $@"ARP\{(scope == "user" ? "User" : "Machine")}\{view}\{code}";
+     const string publisher = "Example Tools", name = "Example Runtime", raw = "1.2.3150.0";
+     var winGet = new InstalledIdentityEvidence("winget-arp", key, name, publisher, raw, scope);
+     var first = new InstalledIdentityEvidence("registry", code, name, publisher, raw, scope, "32");
+     var second = first with { View = "64" };
+     second = variant switch
+     {
+         "publisher" => second with { Publisher = "Another company" },
+         "other-version" => second with { Version = "1.0" },
+         "different-key" => second with { Key = Guid.NewGuid().ToString("B") },
+         "payload" => second with { PayloadRoot = "different" },
+         "scope" => second with { Scope = "machine" },
+         _ => second
+     };
+     var app = new InstalledApp($"product:{code}:{scope}", name, publisher, raw, null, scope,
+         variant == "missing-channel" ? null : "", ["fixture"])
+     {
+         ProductCode = variant == "wrong-product" ? Guid.NewGuid().ToString("B") : code,
+         InstallerType = "exe", CatalogPackageId = variant == "catalog" ? "Other" : key,
+         ObservedVersions = [raw], IdentityEvidenceIncomplete = variant == "truncated",
+         IdentityEvidence = variant switch
+         {
+             "missing-winGet" => [first, second],
+             "another-winGet" => [winGet, first, second, winGet],
+             "foreign-winGet" => [winGet with { Publisher = "Other" }, first, second],
+             _ => [winGet, first, second]
+         }
+     };
+     var request = new UpdatePlanningRequest(app, Request("Fixture.Runtime").Goal,
+         new(UpdateOwnershipState.Unknown, UpdatePlanningRequest.Fingerprint(app), Now));
+     var target = Target(request) with { InstalledProductVersion = "1.2.3" };
+     if (variant == "non-native") target = target with { SourceId = "other" };
+     var writer = new FileUpdateAttemptJournal(root, new Clock());
+     var ready = FileUpdateAttemptJournal.CanRecordNative(request, target, Now);
+     Assert.Equal(variant is "X86" or "X64", ready);
+     Assert.False(FileUpdateAttemptJournal.CanRecordNative(request, target with { SnapshotFingerprint = "unbound" }, Now));
+     Assert.False(FileUpdateAttemptJournal.CanRecordNative(request, target, Now.AddMinutes(6)));
+     Assert.False(Directory.Exists(root));
+     var started = await writer.BeginAsync(request, target, default);
+     if (variant is not ("X86" or "X64"))
+     {
+         Assert.False(started.Recorded);
+         Assert.False(Directory.Exists(root));
+         return;
+     }
+     Assert.True(started.Recorded);
+     var reopened = await new FileUpdateAttemptJournal(root, new Clock()).ReadAsync(default);
+     var saved = Assert.Single(reopened.Attempts);
+     Assert.Equal(app.IdentityEvidence, saved.Original.IdentityEvidence);
+     Assert.Null(saved.Original.Architecture);
+     Assert.True(UpdateAttemptScopePolicy.Assess(reopened, app).GlobalUncertainty);
+     Assert.Equal(UpdateReconciliationState.InvalidEvidence,
+         UpdateReconciliationPolicy.Assess(new(app, Now, Now), new([app], [], Now), Now).State);
+ }
+
  static UpdatePlanningRequest MergedMsiRequest()
  {
   const string code="{01234567-89AB-CDEF-0123-456789ABCDEF}";

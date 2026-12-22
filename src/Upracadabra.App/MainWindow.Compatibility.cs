@@ -95,24 +95,11 @@ public partial class MainWindow
         }
         else
         {
-            var parts=new List<string>();
             var included=result.Items.Where(item=>approvedBatchKeys is null||
                 approvedBatchKeys.Contains(Core.Inventory.InstalledInstanceKey.For(item.Row.Installed))).ToArray();
-            var updated=included.Count(x=>ConfirmedLater(x)||x.Disposition==BatchItemDisposition.Updated&&!NeedsChecking(x));
-            if(updated>0)parts.Add($"{updated} updated");
-            var stopped=included.Count(x=>x.Disposition==BatchItemDisposition.Cancelled&&!NeedsChecking(x));
-            if(stopped>0)parts.Add($"{stopped} canceled");
-            var waiting=included.Count(x=>!ConfirmedLater(x) && x.Disposition is
-                BatchItemDisposition.PendingRegistration or BatchItemDisposition.PendingActivation);
-            var restart=included.Count(x=>!ConfirmedLater(x) && x.Disposition==BatchItemDisposition.RestartRequired);
-            if(waiting>0)parts.Add($"{waiting} waiting for Windows");
-            if(restart>0 || included.Any(x=>x.Disposition==BatchItemDisposition.Updated && x.NativeResult?.RestartReported==true))
-                parts.Add("restart required");
-            var other=included.Length-updated-stopped-waiting-restart;
-            if(other>0)parts.Add(other==1?"1 needs checking":$"{other} need checking");
-            var skipped=result.Items.Count-included.Length;
-            if(skipped>0)parts.Add($"{skipped} skipped");
-            AppUpdateMessage.Text=string.Join("  \u00b7  ",parts);
+            AppUpdateMessage.Text = ModalContent.BatchSummary(included.Select(x =>
+                (x, ConfirmedLater(x) || x.Disposition == BatchItemDisposition.Updated && !NeedsChecking(x))),
+                includeUpdated:true, excluded:result.Items.Count - included.Length);
         }
         BatchResultsButton.Content="Results";BatchResultsButton.Visibility=attention||retainResults?Visibility.Visible:Visibility.Collapsed;
         inlineMessageTimer.Stop();if(!attention&&!retainResults)ExpireInlineMessage();

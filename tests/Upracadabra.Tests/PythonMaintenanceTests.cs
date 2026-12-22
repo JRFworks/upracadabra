@@ -23,7 +23,7 @@ public sealed class PythonMaintenanceTests
     private const string NewVersion = "3.15.9";
     private const string Digest = "8A9B0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789AB";
 
-    private static InstalledApp Registration(string code = OldId, string version = "3.15.7", string raw = "3.15.7150.0")
+    internal static InstalledApp Registration(string code = OldId, string version = "3.15.7", string raw = "3.15.7150.0")
     {
         string name = $"Python {version} (64-bit)", local = @"ARP\User\X64\" + code;
         return new("product:" + code + ":user", name, Publisher, raw, null, "user", "", ["registry", "winget"])
@@ -130,6 +130,87 @@ public sealed class PythonMaintenanceTests
             Assert.False(AppUpdateEligibility.CanReview(changed, now));
     }
 
+    [Fact]
+    public void NativePatchRequiresTheReviewedVersionAndExactReplacementRegistration()
+    {
+        const string target = "3.14.9";
+        var before = Registration(OldId, "3.14.7", "3.14.7150.0");
+        var after = Registration(NewId, target, "3.14.9150.0");
+        var proof = Proof with { Version = target };
+        var now = DateTimeOffset.UtcNow;
+        var latest = new ReleaseMetadata(ManifestResolver.PublicSourceId, "Python.Python.3.14", target, "", "unknown", "unknown", null)
+            { Scope = "user" };
+        var row = new AppRow(before, new(MatchConfidence.High, CheckOutcome.Success, latest, VersionRelation.Greater, now, "WinGet"),
+            AppStatus.UpdateAvailable, false);
+        var receipt = new PythonSetupCompletion(proof, UpdatePlanningRequest.Fingerprint(before), after, now);
+        AppRow? Project(PythonSetupCompletion evidence, AppRow? current = null)
+        {
+            var result = new AppUpdateResult(true, "Verified", "Ok", InstallerCode: 0)
+            {
+                NativeStatus = "Ok", CompletionEvidence = UpdateCompletionEvidence.NativeOperationCompleted, PythonCompletion = evidence
+            };
+            return CompletedInstallation.Project(new(row, BatchItemDisposition.Updated, result.Message, result)
+                { ConfirmedRow = row }, current ?? row);
+        }
+        var projected = Assert.IsType<AppRow>(Project(receipt));
+        Assert.Equal(NewId, projected.Installed.ProductCode);
+        Assert.Equal(target, RowPresentation.InstalledVersion(projected));
+        Assert.Equal(AppStatus.NoNewerCatalogVersion, projected.Status);
+        Assert.False(AppUpdateEligibility.CanReview(projected, now));
+        Assert.Null(projected.Catalog.PythonSetup);
+        Assert.Null(projected.Catalog.InstalledCopy);
+        Assert.Null(Project(receipt with { Successor = before }));
+        Assert.Null(Project(receipt with { Before = "unrelated" }));
+        Assert.Null(Project(receipt with { Proof = proof with { Version = "3.15.9" } }));
+        Assert.Null(Project(receipt with { Successor = after with { Scope = "machine" } }));
+        Assert.Null(Project(receipt with { Successor = after with { ConflictingVersions = true } }));
+        Assert.Null(Project(receipt with { Successor = after with { Publisher = "Other" } }));
+        Assert.Null(Project(receipt with { ObservedAt = now.AddHours(-1) }));
+        Assert.Null(Project(receipt, row with { IsStale = true }));
+        Assert.Null(Project(receipt, row with { Catalog = row.Catalog with { Latest = latest with { Version = "3.14.10" } } }));
+        Assert.False(PythonSetupPolicy.IsRegistration(before));
+        Assert.False(PythonSetupPolicy.Stable(target));
+    }
+
+    [Fact]
+    public async Task NativeVerificationRequiresCleanExitSignedSameLayoutAndExactNewId()
+    {
+        var proof = Proof with { Version = "3.14.9" };
+        var original = Registration(OldId, "3.14.7", "3.14.7150.0");
+        var target = new ReleaseMetadata(ManifestResolver.PublicSourceId, PythonWinGetPolicy.Package, proof.Version,
+            "", "unknown", "unknown", null) { Scope = "user" };
+        var row = new AppRow(original, new(MatchConfidence.High, CheckOutcome.Success, target,
+            VersionRelation.Greater, DateTimeOffset.UtcNow, "WinGet"), AppStatus.UpdateAvailable, false);
+        var files = new PythonInstallation(proof.Product, proof.Family, proof.Layout, new string('F', 64), @"C:\Fixture");
+        var next = new PythonSuccessor(files, Registration(NewId, proof.Version, "3.14.9150.0"));
+        var ok = new NativeInstallOutcome("Ok");
+        Task<AppUpdateResult> Verify(NativeInstallOutcome result, PythonSuccessor? successor) =>
+            PythonNativeMaintenance.VerifyAsync(row, proof, result, _ => Task.FromResult(successor));
+        var success = await Verify(ok, next);
+        Assert.True(success.VerifiedUpdated);
+        Assert.Equal(proof, success.PythonCompletion!.Proof);
+        Assert.Equal(next.Registration, success.PythonCompletion.Successor);
+        Assert.Null(success.Installation);
+        Assert.Equal("Ok", success.NativeStatus);
+        Assert.Equal(UpdateCompletionEvidence.NativeOperationCompleted, success.CompletionEvidence);
+        foreach (var failure in new[] { ok with { Status = "InstallError" }, ok with { HResult = -1 },
+            ok with { InstallerCode = 1603 }, ok with { RebootRequired = true } })
+            Assert.False((await Verify(failure, next)).VerifiedUpdated);
+        foreach (var invalid in new PythonSuccessor?[] { null,
+            next with { Installation = files with { Product = proof.Original } },
+            next with { Installation = files with { Family = Guid.NewGuid() } },
+            next with { Installation = files with { Layout = new string('D', 64) } },
+            next with { Registration = original } })
+        {
+            var failed = await Verify(ok, invalid);
+            Assert.False(failed.VerifiedUpdated);
+            Assert.Null(failed.PythonCompletion);
+        }
+        var unavailable = await PythonNativeMaintenance.VerifyAsync(row, proof, ok, _ => throw new IOException());
+        Assert.False(unavailable.VerifiedUpdated);
+        Assert.Equal("VerificationFailed", unavailable.Status);
+    }
+
     private const string InstallerManifest = """
         PackageIdentifier: Python.Python.3.15
         PackageVersion: 3.15.9
@@ -148,6 +229,43 @@ public sealed class PythonMaintenanceTests
         ManifestType: installer
         ManifestVersion: 1.28.0
         """;
+
+    [Fact]
+    public void NativeMaintenanceNeedsTheSameVerifiedBundleInBothScopesAndTheCorrectLine()
+    {
+        var machine = InstallerManifest.ReplaceLineEndings("\n").Replace("3.15.", "3.14.").Replace("3.15\n", "3.14\n");
+        var user = machine[machine.IndexOf("- Architecture:", StringComparison.Ordinal)..machine.IndexOf("ManifestType:", StringComparison.Ordinal)]
+            .Replace("Scope: machine", "Scope: user").Replace("  ElevationRequirement: elevatesSelf\n", "");
+        var both = machine.Replace("Installers:\n", "Installers:\n" + user);
+        var family = Guid.Parse(Family);
+        var release = PythonSetupManifest.ReadWinGet(both, "3.14.9", family, [NewId]);
+        Assert.Equal(new PythonSetupManifest(Guid.Parse(NewId), Digest), release);
+        Assert.Null(PythonSetupManifest.Read(both, "3.14.9", family, [NewId]));
+        Assert.Null(PythonSetupManifest.ReadWinGet(both, "3.15.9", family, [NewId]));
+        Assert.Null(PythonSetupManifest.ReadWinGet(both, "3.14.9", family, [OldId]));
+        Assert.Null(PythonSetupManifest.ReadWinGet(both, "3.14.9", Guid.NewGuid(), [NewId]));
+        foreach (var bad in new[] { machine, both.Replace(user, user + user),
+            both.Replace(user, user.Replace(NewId, OldId)), both.Replace(user, user.Replace(Digest, new string('F', 64))),
+            both.Replace(user, user.Replace("python.org", "example.org")),
+            both.Replace(user, user.Replace("Scope: user", "Scope: machine")),
+            both.Replace(user, user.Replace("burn", "exe")), both.Replace(user, user.Replace("3.14.9150.0", "3.14.8150.0")) })
+            Assert.Null(PythonSetupManifest.ReadWinGet(bad, "3.14.9", family, [NewId]));
+    }
+
+    [Fact]
+    public void NativePathCanFollowOneKnownPythonButCannotChangeDefaultOrMixRoots()
+    {
+        const string root = @"C:\Fixture\B";
+        const string first = @"C:\Fixture\A";
+        var path = $@"{first}\Scripts\;{first}\;{root}\Scripts\;{root}\;C:\Windows";
+        Assert.True(PythonInstallationReader.SafePath(root, path, true, first));
+        Assert.False(PythonInstallationReader.SafePath(root, path, true));
+        Assert.False(PythonInstallationReader.SafePath(root, path, true, @"C:\Another"));
+        Assert.False(PythonInstallationReader.SafePath(root, path + ";" + root, true, first));
+        Assert.False(PythonInstallationReader.SafePath(root, path + ";" + first, true, first));
+        Assert.False(PythonInstallationReader.SafePath(root, path, false, first));
+        Assert.False(PythonInstallationReader.SafePath(root, path.Replace(@"B\Scripts", @"C\Scripts"), true, first));
+    }
 
     [Fact]
     public void OnlyOneCorroboratedInstallerForTheExistingFamilyIsUsable()

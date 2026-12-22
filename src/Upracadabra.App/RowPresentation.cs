@@ -145,6 +145,8 @@ public static class RowPresentation
             || WindowsPublisherReleases.PythonVersion(app.Name, app.InstalledVersion) is not { } version) return null;
         if (row.Catalog.DisplayLatest?.Binding is { ProviderId: WindowsPublisherReleases.Id,
             PackageId: WindowsPublisherReleases.Python } publisher && publisher.Binds(app)) return version;
+        if (row.Catalog.Latest is { SourceId: ManifestResolver.PublicSourceId, PackageId: PythonWinGetPolicy.Package }
+            && PythonWinGetPolicy.Current(app) == version) return version;
         return row.Catalog.NativeBinding is { ProviderId: "winget", SourceId: ManifestResolver.PublicSourceId } native
             && native.Binds(app) && native.PackageId == "Python.Python." + Version.Parse(version).ToString(2) ? version : null;
     }
@@ -413,6 +415,8 @@ public static class RowPresentation
         var app = review.Row.Installed; var release = SelectedExecutionTarget.For(review.Row);
         if (review.Row.Catalog.PythonSetup is { } python)
             return $"{review.Publisher}\nPython {python.Version} (64-bit) for all users\nSource: python.org\nInstaller checksum from WinGet\nSHA-256: {python.Sha256}";
+        if (PythonWinGetPolicy.ReviewedPatch(review))
+            return $"{review.Publisher}\nPython {release!.Version} (64-bit) for all users\nSource: Microsoft WinGet\nPackage: {release.PackageId}\nPython Setup will keep your current installation settings.";
         if (review.MaterialEffects is {} effects)
             return $"Publisher: {review.Publisher}\nSource: {release?.SourceId}\nTarget: {release?.Version}\nInstallation: {effects.Installation}\nWindows administrator approval: {(review.RequiresAdministratorApproval?"required":"not requested")}\n{effects.Details}";
         var text = $"Publisher: {review.Publisher}\nPackage: {release?.PackageId ?? "unresolved"}\nSource: Microsoft WinGet ({release?.SourceId ?? "unresolved"})\nTarget: {release?.Version ?? "unavailable"}; channel: {(release?.Channel is null ? "unknown" : release.Channel.Length == 0 ? "default" : release.Channel)}\nInstalled scope: {app.Scope ?? "unknown"}; Installed architecture: {app.Architecture ?? "unknown"}; installed type: {app.InstallerType ?? "unknown"}\nInstance: {app.Identity}\nProductCode: {app.ProductCode ?? "unknown"}; package family: {app.PackageFamilyName ?? "unknown"}";

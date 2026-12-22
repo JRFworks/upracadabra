@@ -148,6 +148,63 @@ public sealed class InstallationRegistrationTests
     }
 
     [Fact]
+    public async Task VerifiedMsiReplacementSurvivesTransportAndRetiresOnlyTheReviewedRegistration()
+    {
+        var oldCode = Guid.NewGuid().ToString("B").ToUpperInvariant();
+        var newCode = Guid.NewGuid().ToString("B").ToUpperInvariant();
+        var family = Guid.NewGuid().ToString("B");
+        var offer = Offer();
+        var row = offer with { Installed = offer.Installed with {
+            Identity = "product:" + oldCode + ":machine", ProductCode = oldCode, InstallerType = "msi" } };
+        var before = new MsiUpgradeIdentity(oldCode, family, "Editor", "Fixture", "1.0", "x64", "machine");
+        var after = new NativeSuccessorObservation(ManifestResolver.PublicSourceId, "Fixture.Editor", newCode,
+            new("2.0", "", "machine", "x64", "msi", true),
+            before with { ProductCode = newCode, Version = "2.0" }, 1, 1, false, false,
+            VersionRelation.Equal, VersionRelation.Greater);
+        Assert.True(NativeSuccessorPolicy.Verify(row, before, after));
+        foreach (var code in new[] { Guid.Empty.ToString("B"), Guid.Parse(oldCode).ToString("D") })
+            Assert.False(NativeSuccessorPolicy.Verify(row, before, after with {
+                ProductCode = code, MsiIdentity = after.MsiIdentity! with { ProductCode = code } }));
+        Assert.False(NativeSuccessorPolicy.Verify(row, before with { UpgradeCode = Guid.Empty.ToString("B") },
+            after with { MsiIdentity = after.MsiIdentity! with { UpgradeCode = Guid.Empty.ToString("B") } }));
+        Assert.False(NativeSuccessorPolicy.Verify(row, before,
+            after with { Facts = after.Facts with { Architecture = "x86" } }));
+        var verified = NativeUpdateVerification.Complete(row, new("Ok", 0, 0),
+            NativeSuccessorPolicy.Verify(row, before, after), null, VersionRelation.Unknown, null,
+            replacement: new(before, after));
+        var result = JsonSerializer.Deserialize<AppUpdateResult>(JsonSerializer.Serialize(verified))!;
+        var item = Outcome(row, result);
+        var replacement = Assert.IsType<AppRow>(CompletedInstallation.Project(item, row));
+        Assert.Equal(newCode, replacement.Installed.ProductCode);
+        Assert.False(CompletedInstallation.CanReplace([row, replacement], 0, replacement));
+        var mismatched = result with { Installation = result.Installation! with {
+            Replacement = new(before, after with { OriginalRegistrationPresent = true }) } };
+        Assert.Null(CompletedInstallation.Project(Outcome(row, mismatched), row));
+        Assert.Null(CompletedInstallation.Project(Outcome(row, result with { ReconciliationRequired = true }), row));
+        Assert.False(NativeUpdateVerification.Complete(row, new("Ok"), true, null,
+            VersionRelation.Unknown, null, replacement: new(before, after with { RelatedInstalledProducts = 2 })).VerifiedUpdated);
+        Assert.Equal("product:" + newCode + ":machine", replacement.Installed.Identity);
+        Assert.Equal("2.0", replacement.Installed.InstalledVersion);
+        Assert.Equal("x64", replacement.Installed.Architecture);
+        Assert.Null(replacement.Catalog.InstalledCopy);
+        Assert.Null(replacement.Catalog.Latest!.InstallerUri);
+        Assert.False(AppUpdateEligibility.CanReview(replacement, DateTimeOffset.UtcNow));
+        var other = Offer("user");
+        var scan = new Scan();
+        var vm = new MainWindowViewModel(new(scan, scan)) { AllApps = true };
+        var last = DateTimeOffset.UtcNow.AddMinutes(-2);
+        vm.SetSnapshot(new([row, other], [], last, last, true));
+        await vm.RefreshAfterCompletedUpdatesAsync(new([item], 1, false));
+        Assert.Equal(0, scan.Calls);
+        Assert.False(vm.IsCompletionPending(row));
+        Assert.Equal(2, vm.TotalCount);
+        Assert.Equal(1, vm.UpdateCount);
+        Assert.Equal(newCode, Assert.Single(vm.VisibleApps, x => x.Installed.Scope == "machine").Installed.ProductCode);
+        Assert.Equal("fixture", Assert.Single(vm.VisibleApps, x => x.Installed.Scope == "user").Installed.ProductCode);
+        vm.StopDependencyChecks();
+    }
+
+    [Fact]
     public async Task VerifiedCopyReplacesOnlyItsOldOfferWithoutScanningOtherAppsOrAdvancingLastChecked()
     {
         var row = Offer();
@@ -267,6 +324,66 @@ public sealed class InstallationRegistrationTests
         Assert.False(result.VerifiedUpdated);
         Assert.Null(result.Installation);
         Assert.NotEqual(BatchItemDisposition.PendingActivation, BatchItemOutcome.Classify(result));
+    }
+
+    [Theory]
+    [InlineData("x86", true)]
+    [InlineData("x64", true)]
+    [InlineData("nested", true)]
+    [InlineData("wrong-code", false)]
+    [InlineData("wrong-publisher", false)]
+    [InlineData("wrong-scope", false)]
+    [InlineData("other-package", false)]
+    [InlineData("override", false)]
+    [InlineData("mixed", false)]
+    [InlineData("wrong-family", false)]
+    [InlineData("wrong-architecture", false)]
+    [InlineData("other-type", false)]
+    [InlineData("auth", false)]
+    [InlineData("other-status", false)]
+    [InlineData("native-error", false)]
+    [InlineData("initiated", false)]
+    public void VisualRuntimeRequiresReviewedBundleAndSuccessfulRestartCode(string variant, bool restart)
+    {
+        var arch = variant == "x64" ? "x64" : "x86";
+        var row = Offer(variant == "wrong-scope" ? "user" : "machine");
+        var package = variant == "other-package" ? "Other.Editor" : $"Microsoft.VCRedist.2015+.{arch}";
+        var release = row.Catalog.Latest! with { PackageId = package, Version = "14.60.12345.0", InstallerType = "unknown" };
+        var app = row.Installed with { ProductCode = Guid.NewGuid().ToString("B"), InstalledVersion = "14.59.12345.0",
+            Name = $"Microsoft Visual C++ v14 Redistributable ({arch}) - 14.59.12345",
+            Publisher = variant == "wrong-publisher" ? "Other" : "Microsoft Corporation" };
+        row = row with { Installed = app, Catalog = row.Catalog with { Latest = release } };
+        var family = variant == "wrong-family" ? Guid.NewGuid().ToString("B") : VCRuntimeServicingPolicy.UpgradeCode(arch);
+        var yaml = $"PackageIdentifier: {package}\nPackageVersion: {release.Version}\nManifestType: installer\n"
+            + $"InstallerType: burn\nScope: machine\nProductCode: '{Guid.NewGuid():B}'\n"
+            + $"AppsAndFeaturesEntries:\n- UpgradeCode: '{family}'\n"
+            + (variant == "nested" ? "" : $"InstallerSuccessCodes: [{(variant == "wrong-code" ? 999 : 3010)}]\n")
+            + $"Installers:\n- Architecture: {(variant == "wrong-architecture" ? "arm64" : arch)}\n"
+            + $"  InstallerUrl: https://download.visualstudio.microsoft.com/download/pr/fixture/VC_redist.{arch}.exe\n"
+            + $"  InstallerSha256: {new string('B', 64)}\n"
+            + (variant switch {
+                "nested" => "  InstallerSuccessCodes: [3010]\n",
+                "override" => "  InstallerSuccessCodes: [1234]\n",
+                "auth" => "  Authentication: {}\n",
+                "mixed" => "- Architecture: x86\n  InstallerType: exe\n",
+                _ => ""
+            });
+        var selection = new NativeInstallerAccess.Inspection(
+            new(package, release.Version, release.Channel, InstallerAccess.SelfElevating), variant == "other-type" ? "exe" : "burn");
+        var native = new NativeInstallOutcome(variant == "other-status" ? "InstallError" : "Ok",
+            variant == "native-error" ? -1 : null, variant == "initiated" ? 1641u : 3010u);
+        native = NativeUpdateVerification.WithRuntimeRestart(native, selection.SupportsRuntimeRestart(app, release, yaml));
+        var result = NativeUpdateVerification.Complete(row, native, false, null, VersionRelation.Unknown, null);
+        Assert.Equal(restart, result.RestartReported);
+        Assert.Equal(restart, BatchItemOutcome.Classify(result) == BatchItemDisposition.RestartRequired);
+        Assert.False(result.VerifiedUpdated);
+        Assert.False(result.BatchStopRequested);
+        if (restart)
+        {
+            Assert.Contains("Restart Windows", result.Message);
+            Assert.DoesNotContain("Refresh", result.Message);
+            Assert.Null(result.PreparationFailure);
+        }
     }
 
     private static string Manifest(string type) =>

@@ -796,7 +796,8 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
             {
                 var indices = Enumerable.Range(0, rows.Length).Where(i => RowKey(rows[i]) == group.Key).Take(2).ToArray();
                 if (indices.Length == 1 && group.Count() == 1 && !completedRows.ContainsKey(group.Key)
-                    && CompletedInstallation.Project(group.Single(), rows[indices[0]]) is { } replacement)
+                    && CompletedInstallation.Project(group.Single(), rows[indices[0]]) is { } replacement
+                    && CompletedInstallation.CanReplace(rows, indices[0], replacement))
                     rows[indices[0]] = replacement;
                 else remaining.AddRange(group);
             }

@@ -173,7 +173,7 @@ public sealed class RefreshCoordinator(IInventoryReader inventory, ICatalogResol
             progress?.Report(RefreshPhase.Inventory);
             // Composite inventory already bounds each independent source through the shared work limiter.
             try { found = inventory is InventoryReader ? await inventory.ReadAsync(token) : await InvokeProviderAsync(inventory.ReadAsync, token); }
-            catch (OperationCanceledException) when (!token.IsCancellationRequested) { found = new([], ["Inventory operation budget exceeded."], clock.GetUtcNow()); }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested) { found = new([], ["Reading installed apps timed out. Select Check now to try again."], clock.GetUtcNow()); }
             catch (OperationCanceledException) { throw; }
             catch (Exception error) { found = new([], [$"Inventory unavailable (0x{error.HResult:X8})."], clock.GetUtcNow()); }
             // Consolidate before counting. Each comparison owns a single registration
@@ -236,7 +236,7 @@ public sealed class RefreshCoordinator(IInventoryReader inventory, ICatalogResol
             {
                 progress?.Report(RefreshPhase.CatalogSource);
                 try { await InvokeProviderAsync(async ct => { await refreshCatalog(ct); return true; }, token); }
-                catch (OperationCanceledException) when (!token.IsCancellationRequested) { catalogFailed = true; warnings.Add("Public catalog operation budget exceeded."); }
+                catch (OperationCanceledException) when (!token.IsCancellationRequested) { catalogFailed = true; warnings.Add("The WinGet catalog took too long to respond. Select Check now to try again."); }
                 catch (OperationCanceledException) { throw; }
                 catch (Exception error) { catalogFailed = true; warnings.Add($"Public catalog refresh failed (0x{error.HResult:X8})."); }
             }
@@ -268,8 +268,8 @@ public sealed class RefreshCoordinator(IInventoryReader inventory, ICatalogResol
                     catch (OperationCanceledException) when (!iterationToken.IsCancellationRequested)
                     {
                         row = Volatile.Read(ref partial) is { } retained
-                            ? AppStatusEvaluator.Evaluate(app, retained with { Evidence = retained.Evidence + " Operation budget expired; completed independent observations retained." }, clock.GetUtcNow())
-                            : Failed(app, "Metadata operation budget exceeded.");
+                            ? AppStatusEvaluator.Evaluate(app, retained with { Evidence = retained.Evidence + " Some sources timed out. Results from other sources are shown." }, clock.GetUtcNow())
+                            : Failed(app, "Checking this app took too long.");
                     }
                     catch (OperationCanceledException) { throw; }
                     catch (Exception error) { row = Failed(app, $"Catalog check failed (0x{error.HResult:X8})."); }
@@ -313,11 +313,11 @@ public sealed class RefreshCoordinator(IInventoryReader inventory, ICatalogResol
         }
         catch (OperationCanceledException) when (total.IsCancellationRequested && !run.IsCancellationRequested)
         {
-            warnings.Add("Refresh budget exceeded; results are partial.");
+            warnings.Add("The scan timed out. Some apps couldn’t be checked. Select Check now to try again.");
             if (sourceRecords is null && previous is not null)
-                foreach (var old in previous.Rows) rows[InstalledInstanceKey.For(old.Installed)] = Failed(old.Installed, "Inventory did not finish before the refresh budget expired.");
+                foreach (var old in previous.Rows) rows[InstalledInstanceKey.For(old.Installed)] = Failed(old.Installed, "The scan timed out while reading installed apps.");
             foreach (var (key, app) in apps)
-                rows.TryAdd(key, AppStatusEvaluator.Evaluate(app, new(MatchConfidence.None, CheckOutcome.NotChecked, null, VersionRelation.Unknown, clock.GetUtcNow(), "Refresh budget expired."), clock.GetUtcNow()));
+                rows.TryAdd(key, AppStatusEvaluator.Evaluate(app, new(MatchConfidence.None, CheckOutcome.NotChecked, null, VersionRelation.Unknown, clock.GetUtcNow(), "The scan timed out before this app could be checked."), clock.GetUtcNow()));
             MergeStoreResults();
             AddStoreWarnings(rows.Values, warnings);
         }

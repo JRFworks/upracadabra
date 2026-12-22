@@ -54,7 +54,9 @@ internal partial class UpdateProgressContent : UserControl
             || lastProgress is not ({ Phase: AppUpdatePhase.Queued or AppUpdatePhase.Installing }
                 or { Phase: AppUpdatePhase.Downloading, Percent: 100 })) return;
         showingHint = true;
-        Guide("If a prompt is hidden, check the taskbar or press Alt+Tab to find the installer.");
+        var python = current?.Catalog.PythonSetup is not null || current?.Catalog.Latest?.PackageId == PythonWinGetPolicy.Package;
+        Guide((python && lastProgress.Phase == AppUpdatePhase.Installing ? "Python Setup can take several minutes. " : "")
+            + "Look for a flashing shield on the taskbar or press Alt+Tab. Check the publisher before approving.");
         PromptHint?.Invoke();
     }
 

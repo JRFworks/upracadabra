@@ -14,6 +14,16 @@
       <Setter Property="Foreground" Value="{DynamicResource Ink}"/><Setter Property="Background" Value="{DynamicResource Raised}"/><Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
       <Setter Property="FontFamily" Value="Segoe UI Variable, Segoe UI"/><Setter Property="FontSize" Value="13"/><Setter Property="Padding" Value="10,8"/><Setter Property="MaxWidth" Value="420"/>
       <Setter Property="ContentTemplate"><Setter.Value><DataTemplate><TextBlock Text="{Binding}" Foreground="{DynamicResource Ink}" TextWrapping="Wrap"/></DataTemplate></Setter.Value></Setter>
+      <!-- WPF keeps an open tooltip in a separate popup when a modal disables its owner. -->
+      <Style.Triggers>
+        <MultiDataTrigger>
+          <MultiDataTrigger.Conditions>
+            <Condition Binding="{Binding PlacementTarget.IsEnabled,RelativeSource={RelativeSource Self}}" Value="False"/>
+            <Condition Binding="{Binding PlacementTarget.(ToolTipService.ShowOnDisabled),RelativeSource={RelativeSource Self}}" Value="False"/>
+          </MultiDataTrigger.Conditions>
+          <Setter Property="Visibility" Value="Collapsed"/>
+        </MultiDataTrigger>
+      </Style.Triggers>
     </Style>
 
     <Style TargetType="TextBlock"><Setter Property="Foreground" Value="{DynamicResource Ink}"/></Style>

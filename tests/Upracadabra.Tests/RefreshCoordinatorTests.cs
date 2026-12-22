@@ -56,7 +56,7 @@ public class RefreshCoordinatorTests
         var never = new TaskCompletionSource<CatalogResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         var coordinator = new RefreshCoordinator(new Inventory([App("a")]), new Resolver((_, _) => never.Task), new(OperationBudget: TimeSpan.FromSeconds(10), TotalBudget: TimeSpan.FromMilliseconds(20)));
         var snapshot = await coordinator.RefreshAsync(CancellationToken.None);
-        Assert.False(snapshot.Complete); Assert.Contains(snapshot.CoverageWarnings, x => x.Contains("budget")); Assert.Single(snapshot.Rows);
+        Assert.False(snapshot.Complete); Assert.Contains(snapshot.CoverageWarnings, x => x.Contains("timed out") && x.Contains("Check now")); Assert.Single(snapshot.Rows);
     }
     [Fact] public async Task FailedInventoryKeepsPreviousRowsAndCoverage()
     {
@@ -87,7 +87,7 @@ public class RefreshCoordinatorTests
         var coordinator = new RefreshCoordinator(new WaitingInventory(started, never), new Resolver((_, _) => Task.FromResult(Result)), new(OperationBudget: TimeSpan.FromSeconds(240)), timeProvider: clock);
         var run = coordinator.RefreshAsync(CancellationToken.None); await started.Task.WaitAsync(TimeSpan.FromSeconds(3));
         clock.Advance(TimeSpan.FromSeconds(119)); Assert.False(run.IsCompleted); clock.Advance(TimeSpan.FromSeconds(2));
-        var snapshot = await run.WaitAsync(TimeSpan.FromSeconds(3)); Assert.False(snapshot.Complete); Assert.Contains(snapshot.CoverageWarnings, x => x.Contains("budget"));
+        var snapshot = await run.WaitAsync(TimeSpan.FromSeconds(3)); Assert.False(snapshot.Complete); Assert.Contains(snapshot.CoverageWarnings, x => x.Contains("timed out") && x.Contains("Check now"));
     }
     private sealed class WaitingInventory(TaskCompletionSource started, TaskCompletionSource<InventorySnapshot> never) : IInventoryReader
     { public Task<InventorySnapshot> ReadAsync(CancellationToken ct) { started.SetResult(); return never.Task; } }

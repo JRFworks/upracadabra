@@ -31,7 +31,7 @@ public sealed class UpdateAttemptCoordinator(IVerifiedUpdateAttemptJournal journ
         }
         catch(OperationCanceledException){return new(false,"Cancelled before start. No installer started.","Cancelled"){CompletionEvidence=UpdateCompletionEvidence.NoMutation};}
         if(!begin.Recorded||begin.AttemptId is not { } id)throw new AppUpdatePreparationException(new(AppUpdatePreparationStage.Reconciliation,
-            "The update could not start. No installer started.",begin.Reason,UpdateErrorOrigin.ManagedPolicy,null,null,[]));
+            "Couldn’t save the update record. No installer started.",begin.Reason,UpdateErrorOrigin.ManagedPolicy,null,null,[]));
         AppUpdateResult result;
         if(ct.IsCancellationRequested)result=new(false,"Cancelled before start. No installer started.","Cancelled"){CompletionEvidence=UpdateCompletionEvidence.NoMutation};
         else
@@ -59,7 +59,7 @@ public sealed class UpdateAttemptCoordinator(IVerifiedUpdateAttemptJournal journ
                     var saved=await completed.PreserveCompletedAsync(id,CancellationToken.None);
                     if(saved.Recorded&&saved.AttemptId==id)
                         return result.CompletionEvidence==UpdateCompletionEvidence.NoMutation?result
-                            :result with{ReconciliationRequired=true,Message=result.Status=="PendingRegistration"?result.Message:result.Message+" Check this app before trying its update again."};
+                            :result with{ReconciliationRequired=true,Message=result.Status=="PendingRegistration"||result.RestartReported?result.Message:result.Message+" Check this app before trying its update again."};
                 }
             }
             else await journal.RecordTerminalObservationAsync(id,CancellationToken.None);

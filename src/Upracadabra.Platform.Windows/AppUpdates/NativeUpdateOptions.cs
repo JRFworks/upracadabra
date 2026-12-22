@@ -51,6 +51,22 @@ internal static class NativeUpdateOptions
         options.PackageInstallScope = PackageInstallScope.System;
         options.PackageInstallMode = PackageInstallMode.Silent;
     }
+    // WinGet matches the bootstrapper in the user scope even for an all-users
+    // runtime. Let the signed bundle recover its existing scope and features.
+    internal static string SetPythonMode(INativeUpdateOptions options, string scope)
+    {
+        if (scope != "user") throw new InvalidOperationException("The Python bundle scope changed.");
+        Configure(options, scope);
+        options.PackageInstallScope = PackageInstallScope.User;
+        options.InstallerType = PackageInstallerType.Burn;
+        options.AllowedArchitectures.Add(ProcessorArchitecture.X64);
+        options.PackageInstallMode = PackageInstallMode.Default;
+        return Core.AppUpdates.PythonSetupPolicy.Arguments;
+    }
+
+    internal static void SetPythonMode(InstallOptions options, string scope) =>
+        options.ReplacementInstallerArguments = SetPythonMode(new SdkOptions(options), scope);
+
     // Only after a fresh check of the reviewed x64 all-users installer.
     internal static void SetNotepadMode(INativeUpdateOptions options, string scope)
     {

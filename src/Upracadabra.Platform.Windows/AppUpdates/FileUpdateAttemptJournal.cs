@@ -57,13 +57,30 @@ public sealed class FileUpdateAttemptJournal:INativeOutcomeUpdateAttemptJournal,
         return new(attempts.Count==0?UpdateJournalState.Clear:UpdateJournalState.NeedsReconciliation,attempts,
             attempts.Count==0?"No recorded attempt.":"Retained attempt evidence requires the appropriate process/installation checks.");
     }
+    // Validate the record while preparing the review. This never opens the
+    // journal or reserves an attempt. BeginAsync repeats every check.
+    internal static bool CanRecordNative(UpdatePlanningRequest request, UpdatePlanCandidate target, DateTimeOffset now)
+    {
+        if (target is not { AdapterId: "winget", SourceId: ManifestResolver.PublicSourceId,
+            ExecutionAuthority: UpdateExecutionAuthority.NativeInstalledBinding }) return false;
+        try { return Compose(request, target, now) is not null; }
+        catch (Exception error) when (StorageError(error)) { return false; }
+    }
+
+    private static (Guid Id, byte[] Bytes)? Compose(UpdatePlanningRequest request, UpdatePlanCandidate target, DateTimeOffset now)
+    {
+        var row = new BeginRow(1, "begin", Guid.NewGuid(), request.Installed, target, now);
+        if (target.Goal != request.Goal || target.SnapshotFingerprint != request.SnapshotFingerprint
+            || request.PriorAttempt != UpdateAttemptState.NotStarted || !Valid(row, now)) return null;
+        return (row.Id, Bytes(row));
+    }
+
     public async Task<UpdateJournalWriteResult> BeginAsync(UpdatePlanningRequest request,UpdatePlanCandidate target,CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         try
         {
-            var row=new BeginRow(1,"begin",Guid.NewGuid(),request.Installed,target,clock.GetUtcNow());
-            if(target.Goal!=request.Goal||target.SnapshotFingerprint!=request.SnapshotFingerprint||request.PriorAttempt!=UpdateAttemptState.NotStarted||!Valid(row,clock.GetUtcNow()))return NotRecorded();
+            if (Compose(request, target, clock.GetUtcNow()) is not { } row) return NotRecorded();
             if(!UpdateAttemptScopePolicy.Assess(await ReadAsync(cancellationToken),request.Installed).CanStart)return NotRecorded();
             // Recover only explicit terminal bookkeeping. This never upgrades a
             // legacy timestamp or infers completion from an inventory/version.
@@ -71,12 +88,12 @@ public sealed class FileUpdateAttemptJournal:INativeOutcomeUpdateAttemptJournal,
             try{using var heldRoot=JournalFileAccess.AcquireRoot(root,false);await using var existing=JournalFileAccess.Open(heldRoot,false,false);active=await ReadOne(existing,cancellationToken);}
             catch(Win32Exception e)when(e.NativeErrorCode is 2 or 3){/* Fresh root/active file. */}
             if(active is not null&&!(await PreserveCompletedAsync(active.Id,cancellationToken)).Recorded)return NotRecorded();
-            var bytes=Bytes(row);using var lease=JournalFileAccess.AcquireRoot(root,true);
+            using var lease=JournalFileAccess.AcquireRoot(root,true);
             if(!UpdateAttemptScopePolicy.Assess(await ReadAll(lease,cancellationToken),request.Installed).CanStart)return NotRecorded();
             cancellationToken.ThrowIfCancellationRequested();await using var file=JournalFileAccess.Open(lease,true,true);
             // Once the exclusive slot exists, finish its durable record even if UI cancellation races.
             // Return the id so the coordinator can record NoMutation; never abandon an unowned/partial slot.
-            await Append(file,bytes,CancellationToken.None);return new(true,row.Id,"Possible mutation recorded; this is not execution consent.");
+            await Append(file,row.Bytes,CancellationToken.None);return new(true,row.Id,"Possible mutation recorded; this is not execution consent.");
         }
         catch(OperationCanceledException){throw;}
         catch(Exception e)when(StorageError(e)){return NotRecorded();}

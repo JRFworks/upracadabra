@@ -18,6 +18,21 @@ public sealed class NativeUpdateOptionsTests
         Assert.False(o.AllowHashMismatch); Assert.False(o.Force); Assert.False(o.AllowUpgradeToUnknownVersion);
         Assert.False(o.AcceptPackageAgreements); Assert.True(o.SkipDependencies);
     }
+    [Fact]
+    public void PythonMaintenanceUsesOnlyTheReviewedWinGetBundleAndFixedPassiveArguments()
+    {
+        var options = new Options();
+        Assert.Throws<InvalidOperationException>(() => NativeUpdateOptions.SetPythonMode(options, "machine"));
+        Assert.Equal("/passive /norestart", NativeUpdateOptions.SetPythonMode(options, "user"));
+        Assert.Equal(PackageInstallScope.User, options.PackageInstallScope);
+        Assert.Equal(ProcessorArchitecture.X64, Assert.Single(options.AllowedArchitectures));
+        Assert.Equal(PackageInstallerType.Burn, options.InstallerType);
+        Assert.Equal(PackageInstallMode.Default, options.PackageInstallMode);
+        Assert.False(options.Force || options.AllowHashMismatch || options.AcceptPackageAgreements ||
+            options.AllowUpgradeToUnknownVersion || options.BypassIsStoreClientBlockedPolicyCheck);
+        Assert.True(options.SkipDependencies);
+    }
+
     // Mirrors SDK constructor defaults, with unsafe flags deliberately supplied to
     // verify the application's boundary resets them rather than inheriting them.
     private sealed class Options : INativeUpdateOptions

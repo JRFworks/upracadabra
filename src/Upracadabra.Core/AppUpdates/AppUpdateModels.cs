@@ -44,7 +44,11 @@ public sealed record AppUpdateProgress(AppUpdatePhase Phase, double? Percent = n
 }
 // Display evidence only. This observation never authorizes an installer or a retry.
 public sealed record NativeInstallationObservation(string InstalledFingerprint, string PackageId,
-    string TargetVersion, string InstalledVersion, VersionRelation ComparedToTarget);
+    string TargetVersion, string InstalledVersion, VersionRelation ComparedToTarget)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public MsiReplacement? Replacement { get; init; }
+}
 
 public sealed record AppUpdateResult(bool VerifiedUpdated, string Message, string Status, int? HResult = null,
     uint? InstallerCode = null, bool RestartReported = false, AppUpdatePreparationFailure? PreparationFailure = null)

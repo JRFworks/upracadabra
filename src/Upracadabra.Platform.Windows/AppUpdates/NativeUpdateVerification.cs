@@ -5,6 +5,10 @@ namespace Upracadabra.Platform.Windows.AppUpdates;
 // Native completion is separate from proof of the active installed version.
 public static class NativeUpdateVerification
 {
+    internal static NativeInstallOutcome WithRuntimeRestart(NativeInstallOutcome native, bool declared) =>
+        declared && native is { Status: "Ok", HResult: null or 0, InstallerCode: 3010 }
+            ? native with { RebootRequired = true } : native;
+
     // The installer has already ended. A new read can see registration changes that
     // were still propagating on its return. Never repeat the mutation or overlap reads.
     internal static async Task<AppUpdateResult> CheckRegistrationAsync(NativeInstallOutcome native,
@@ -34,38 +38,48 @@ public static class NativeUpdateVerification
 
     public static AppUpdateResult Complete(AppRow reviewed,NativeInstallOutcome native,bool verified,
         FreshInstalledUpdateFacts? observed,VersionRelation relation,AppUpdatePreparationFailure? failure,
-        bool supportsMsiCodes = false)
+        bool supportsMsiCodes = false, MsiReplacement? replacement = null)
     {
+        if (replacement is not null)
+        {
+            verified = verified && observed is null && replacement.Project(reviewed) is not null;
+            if (verified)
+            {
+                observed = replacement.After.Facts;
+                relation = replacement.After.ComparedToTarget;
+            }
+        }
         var belowTarget=observed is {} factsAtEnd && relation==VersionRelation.Less
             && !string.IsNullOrWhiteSpace(factsAtEnd.Version) && !factsAtEnd.Version.Equals("unknown",StringComparison.OrdinalIgnoreCase)
             && AppUpdateGuards.MatchesReviewedInstallation(reviewed with {
                 Installed=reviewed.Installed with {InstalledVersion=factsAtEnd.Version}
             },factsAtEnd);
-        // Seeing the exact older installation is a successful observation.
-        // A generic verification failure would hide that distinction.
-        if (!verified && !belowTarget && failure is null)
+        var msiRestart = supportsMsiCodes
+            && native is { Status: "Ok", HResult: null or 0, InstallerCode: 3010 or 1641 };
+        var restartPending = !verified && (native.RebootRequired || msiRestart)
+            && native is { Status: "Ok", HResult: null or 0, InstallerCode: 0 or 3010 or 1641 };
+        // Seeing an older registration or waiting for a requested restart
+        // is not itself a diagnostic error. Keep genuine read errors.
+        if (!verified && !belowTarget && !restartPending && failure is null)
             failure = AppUpdatePreparationFailure.FromException(
                 new InvalidOperationException("The exact original installation was not verified at the reviewed target."),
                 AppUpdatePreparationStage.PostVerification);
-        var message=verified ? "Updated version verified. Follow any restart guidance from the installer."
-            : belowTarget ? $"The active installed version is {observed!.Version}; the reviewed update is not active. "
-                +(observed.InstallerType=="msix"?"Close the app, then Refresh to check again. Package registration may be deferred.":"Refresh to check again before retrying.")
-            : "The installed version could not be verified. Refresh to check again.";
+        var message=verified ? "Updated version verified."
+            : restartPending ? "The installer finished. Restart Windows, then select Check now to confirm the version."
+            : belowTarget ? $"The active version is {observed!.Version}. "
+                +(observed.InstallerType=="msix"?"Close the app, then select Check now.":"Select Check now before trying again.")
+            : "The installed version could not be verified. Select Check now to try again.";
         var status=verified || native.Status!="Ok" ? native.Status : belowTarget ? "NotUpdated" : "VerificationFailed";
-        // Only interpret Windows Installer codes for a reviewed MSI. Other
-        // installer formats can assign the same numbers different meanings.
-        var msiRestart = supportsMsiCodes
-            && native is { Status: "Ok", HResult: null or 0, InstallerCode: 3010 or 1641 };
         return new(verified,message,status,native.HResult,native.InstallerCode,native.RebootRequired || msiRestart,failure)
         {
             NativeStatus = native.Status,
             BatchStopRequested = msiRestart && native.InstallerCode == 1641,
             CompletionEvidence = UpdateCompletionEvidence.NativeOperationCompleted,
-            // A successor MSI has a different registration and needs full reconciliation.
+            // Never present a successor as an in-place change of the old key.
             Installation = verified && observed is not null && reviewed.Catalog.Latest is { } target
                 && NativeUpdatePolicy.VerifyUpdatedInstallation(reviewed, observed, relation)
                 ? new(UpdatePlanningRequest.Fingerprint(reviewed.Installed),
-                    target.PackageId, target.Version, observed.Version, relation)
+                    target.PackageId, target.Version, observed.Version, relation) { Replacement = replacement }
                 : null
         };
     }

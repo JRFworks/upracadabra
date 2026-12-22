@@ -162,6 +162,15 @@ public sealed class DesktopUpgradeTests
         var after = new NativeSuccessorObservation(Source,Box,current.ProductCode,new(current.Version,"","machine","x64","msi",true),
             current,1,1,false,false,VersionRelation.Equal,VersionRelation.Greater);
         Assert.True(NativeSuccessorPolicy.Verify(row,before,after));
+        var result = NativeUpdateVerification.Complete(row, new("Ok", 0, 0), true, null, VersionRelation.Unknown, null,
+            replacement: new(before, after));
+        var updated = Upracadabra.App.CompletedInstallation.Project(
+            new(row, BatchItemOutcome.Classify(result), result.Message, result) { ConfirmedRow = row }, row);
+        Assert.NotNull(updated);
+        Assert.Equal(current.Name, updated.Installed.Name);
+        Assert.Equal(current.Version, updated.Installed.InstalledVersion);
+        Assert.Equal(Guid.Parse(current.ProductCode), Guid.Parse(updated.Installed.ProductCode!));
+        Assert.False(AppUpdateEligibility.CanBatch(updated, DateTimeOffset.UtcNow));
         Assert.False(NativeSuccessorPolicy.Verify(row,before,after with { OriginalRegistrationPresent=true }));
         Assert.False(NativeSuccessorPolicy.Verify(row,before,after with { RelatedInstalledProducts=2 }));
         Assert.False(NativeSuccessorPolicy.Verify(row,before,after with { MsiIdentity=current with {Name="Other"} }));

@@ -95,8 +95,9 @@ public static class UpdateReconciliationPolicy
         if(app.IdentityEvidence.Any(w=>w.Kind is not ("registry" or "winget-arp" or "msi")))return false;
         var registrations=app.IdentityEvidence.Where(w=>w.Kind is "registry" or "winget-arp").Select(UpdateAttemptScopePolicy.CanonicalRegistration).ToArray();
         if(registrations.Length==0||!registrations.All(w=>w.Kind=="registry"&&w.Scope==app.Scope&&w.View is "32" or "64"
-            &&Text(w.Key,512)&&!w.Key.Any(c=>char.IsControl(c)||c is '/' or '\\'))
-            ||registrations.Select(w=>(w.Key.ToUpperInvariant(),w.Scope,w.View)).Distinct().Count()!=1)return false;
+            &&Text(w.Key,512)&&!w.Key.Any(c=>char.IsControl(c)||c is '/' or '\\')))return false;
+        if(registrations.Select(w=>(w.Key.ToUpperInvariant(),w.Scope,w.View)).Distinct().Count()!=1)
+            return InventoryReader.HasExactSharedUserRegistration(app);
         var supplemental=app.IdentityEvidence.Where(w=>w.Kind=="msi").ToArray();
         if(supplemental.Length==0)return true;
         // Only the collector's reviewed installed KeePassXC machine family may corroborate this exact tuple.

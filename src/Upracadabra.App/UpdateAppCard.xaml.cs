@@ -40,7 +40,9 @@ internal partial class UpdateAppCard : UserControl
         Review = review;
         Advice.Text = review.Row.Catalog.PythonSetup is not null
             ? "Close apps using Python 3.15. Python Setup will update this copy for all users. Windows may ask for approval more than once."
-            : DesktopUpgrade.Notice(review.Row.Catalog.Latest?.PackageId) ?? "";
+            : PythonWinGetPolicy.ReviewedPatch(review)
+                ? "Close apps using Python 3.14. This update applies to all users."
+                : DesktopUpgrade.Notice(review.Row.Catalog.Latest?.PackageId) ?? "";
         if (Advice.Text.Length == 0) Advice.Visibility = Visibility.Collapsed;
         if (!string.IsNullOrWhiteSpace(review.Publisher)) Publisher.Text = review.Publisher;
         AutomationProperties.SetName(Disclosure, $"{AppTitle.Text}, {Installed.Text} to {Target.Text}. {Advice.Text}");
@@ -58,9 +60,20 @@ internal partial class UpdateAppCard : UserControl
         return card;
     }
 
-    internal UpdateAppCard(BatchItemOutcome item, string status, string guidance, string color, Func<string> details)
+    internal UpdateAppCard(BatchItemOutcome item, string status, string guidance, string color, Func<string> details, bool updated)
         : this(item.ConfirmedRow ?? item.Row)
     {
+        // A completed patch can change the registered product name. Keep the
+        // original name in diagnostics and show the verified copy on the card.
+        if (updated && item.NativeResult is { VerifiedUpdated: true, PythonCompletion: { } python }
+            && item.ConfirmedRow is { } approved && approved.InstallationLabel is null
+            && (approved.Catalog.PythonSetup == python.Proof && PythonSetupPolicy.IsSuccessor(python.Proof, python.Successor)
+                || approved.Catalog.Latest is { } target
+                    && PythonWinGetPolicy.Matches(python.Proof, approved.Installed, python.Successor, target)))
+        {
+            AppTitle.Text = python.Successor.Name;
+            AutomationProperties.SetName(Technical, "Technical details for " + AppTitle.Text);
+        }
         Versions.Visibility = Visibility.Collapsed;
         Outcome.Visibility = Visibility.Visible;
         Outcome.Text = status;
