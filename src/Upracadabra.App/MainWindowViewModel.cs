@@ -10,7 +10,7 @@ using Upracadabra.Core.Store;
 
 namespace Upracadabra.App;
 
-public enum AppSortColumn { Name, Publisher, Status, InstalledVersion, AvailableVersion }
+public enum AppSortColumn { Name, Status, InstalledVersion, AvailableVersion }
 public sealed partial class MainWindowViewModel(RefreshCoordinator coordinator, SnapshotCache? cache = null, TimeProvider? timeProvider = null, IDependencyReconciliation? dependency = null, Func<TimeSpan,CancellationToken,Task>? reconciliationDelay = null, IDesktopStoreChecks? desktopStore = null,
     IUpdateAttemptJournal? attempts = null) : INotifyPropertyChanged
 {
@@ -143,8 +143,8 @@ public sealed partial class MainWindowViewModel(RefreshCoordinator coordinator, 
             { IsStale: true } or { Status: AppStatus.NotChecked } => "Needs a new check",
             { OwnRelease: not null } => "No published release",
             _ when RowPresentation.IsDesktopPreview(row) => "Local preview",
-            { Status: AppStatus.Unmatched } when Core.Inventory.InstalledComponent.Identify(row.Installed) is not null
-                => "Windows or app components",
+            { Status: AppStatus.Unmatched } when Core.Inventory.InstalledComponent.Identify(row.Installed) is { } component
+                => component.IsHardware ? "Device software" : "Windows or app components",
             _ when string.IsNullOrWhiteSpace(row.Installed.InstalledVersion)
                 || row.Installed.InstalledVersion.Equals("unknown", StringComparison.OrdinalIgnoreCase) => "Missing installed version",
             { Status: AppStatus.UnknownVersion, Catalog.DisplayLatest.Binding: {
@@ -319,7 +319,7 @@ public sealed partial class MainWindowViewModel(RefreshCoordinator coordinator, 
         ? IsRefreshing ? "Finding installed applications..." : CoverageWarnings.Count > 0 ? "Inventory is unavailable or incomplete. Select Check now to try again." : "No installed applications were found. Select Check now to check again."
         : SourceFilter != UpdateSource.All ? "No matches. Choose All sources or clear your search."
         : CanClearSearch ? UpdatesOnly ? "No updates match your search. Try All apps." : "No apps match your search."
-        : UpdatesOnly ? UnresolvedCount > 0 ? "No updates confirmed. Some apps couldn’t be checked." : "No updates found."
+        : UpdatesOnly ? UnresolvedCount > 0 ? "No updates found. Some apps couldn’t be checked." : "No updates found."
         : "No applications to show.";
     public IReadOnlyList<AppRow> VisibleApps
     {
@@ -751,9 +751,6 @@ public sealed partial class MainWindowViewModel(RefreshCoordinator coordinator, 
         return true;
     }
 
-    internal bool StartupCoverageLimited => PartialStoreScan || MainWarnings.Count != 0
-        || UnresolvedCount >= TotalCount || snapshot?.Complete != true;
-
     private readonly Dictionary<string,AppRow> completedRows=new(StringComparer.Ordinal);
     private Task? completionRefreshTask;
     private bool completionRefreshRequested,completionRefreshCancelled,completionRefreshRunning;
@@ -1104,7 +1101,7 @@ public sealed partial class MainWindowViewModel(RefreshCoordinator coordinator, 
             : RowPresentation.HasPageAction(row, now) ? AppDetailsAction.For(row, now).Label.TrimEnd('↗', ' ')
             : RowPresentation.Status(row, now);
 
-    private string SortValue(AppRow row) => sortColumn switch { AppSortColumn.Name => RowPresentation.Title(row, clock.GetUtcNow()), AppSortColumn.Publisher => row.Installed.Publisher,
+    private string SortValue(AppRow row) => sortColumn switch { AppSortColumn.Name => RowPresentation.Title(row, clock.GetUtcNow()),
         AppSortColumn.InstalledVersion => RowPresentation.InstalledVersion(row), _ => RowPresentation.AvailableVersion(row, clock.GetUtcNow()) };
 
     private bool UnresolvedSortVersion(AppRow row, string value) => string.IsNullOrWhiteSpace(value) || value.Equals("unknown", StringComparison.OrdinalIgnoreCase)

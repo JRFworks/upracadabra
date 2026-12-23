@@ -70,6 +70,10 @@ public static class RowPresentation
         ? $"Microsoft Visual C++ v14 ({arch})" :
         row.Catalog.NativeBinding is { PackageId: "Oracle.VirtualBox" } native && native.Binds(row.Installed)
             && row.Installed.Name == $"Oracle VirtualBox {row.Installed.InstalledVersion}" ? "Oracle VirtualBox" :
+        CurrentDisplay(row, now) is { Binding: { ProviderId: WindowsPublisherReleases.Id,
+            PackageId: WindowsPublisherReleases.NvidiaApp } } ? "NVIDIA App" :
+        CurrentDisplay(row, now) is { Binding: { ProviderId: WindowsPublisherReleases.Id,
+            PackageId: WindowsPublisherReleases.WindowsSdk } } ? "Windows SDK" :
         CurrentDisplay(row, now) is { Binding.ProviderId: DesktopReleases.Id } desktop
             ? desktop.Binding.PackageId switch
             {
@@ -134,9 +138,14 @@ public static class RowPresentation
     public static string InstalledVersion(AppRow row) =>
         !row.SharedRuntimeListedSeparately && row.Status is AppStatus.UpdateAvailable or AppStatus.NoNewerDownload && !row.IsStale
         && VCRuntimeServicingPolicy.ComparisonVersion(row.Installed, row.Catalog.Latest, row.Catalog.Servicing, DateTimeOffset.UtcNow) is { } floor
-        ? floor : row.FrameworkRelease ?? PythonDisplayVersion(row) ?? (string.IsNullOrWhiteSpace(row.Installed.InstalledVersion) ? "Unknown" : row.Installed.InstalledVersion);
+        ? floor : row.FrameworkRelease ?? PythonDisplayVersion(row) ?? ListedDisplayVersion(row) ?? (string.IsNullOrWhiteSpace(row.Installed.InstalledVersion) ? "Unknown" : row.Installed.InstalledVersion);
 
     // The installer build stays intact for WinGet, identity checks and post-install verification.
+    internal static string? ListedDisplayVersion(AppRow row) =>
+        row.Catalog.DisplayLatest is { Version: not null, Binding: { ProviderId: WindowsPublisherReleases.Id,
+            PackageId: WindowsPublisherReleases.Resolve or WindowsPublisherReleases.WindowsSdk } binding } && binding.Binds(row.Installed)
+            ? WindowsPublisherReleases.ListingVersion(binding.PackageId, row.Installed.InstalledVersion) : null;
+
     private static string? PythonDisplayVersion(AppRow row)
     {
         var app = row.Installed;
@@ -176,7 +185,14 @@ public static class RowPresentation
     public static string? PublisherAction(AppRow row, DateTimeOffset now) =>
         UseFirefoxGuide(row, now) ? "Update guide" :
         GetPageAction(row, now) is { Binding.ProviderId: WindowsPublisherReleases.Id } publisher
-            ? publisher.Binding.PackageId == WindowsPublisherReleases.Office ? "Update guide" : "Release page"
+            ? publisher.Binding.PackageId switch
+            {
+                WindowsPublisherReleases.Office or WindowsPublisherReleases.BuildTools => "Update guide",
+                WindowsPublisherReleases.NvidiaApp => "NVIDIA site",
+                WindowsPublisherReleases.Resolve or WindowsPublisherReleases.WindowsSdk => "Downloads",
+                WindowsPublisherReleases.GHub => "Logitech site",
+                _ => "Release page"
+            }
         : CurrentDisplay(row, now) is { Binding.ProviderId: DesktopReleases.Id } &&
         GetPageAction(row, now) is { Binding.ProviderId: DesktopReleases.Id } page
             ? page.Binding.PackageId switch
@@ -321,7 +337,10 @@ public static class RowPresentation
         if (row.Status == AppStatus.Unmatched && AdobeReleases.ProductCode(row.Installed) is not null) return "Creative Cloud";
         if (row.Status == AppStatus.Unmatched && InstalledComponent.Identify(row.Installed) is { } part) return part.Owner;
         if (row.Status == AppStatus.NoNewerCatalogVersion &&
-            CurrentDisplay(row, now) is { Binding.ProviderId: DesktopReleases.Id, Relation: VersionRelation.Equal })
+            CurrentDisplay(row, now) is { Relation: VersionRelation.Equal, Binding: { ProviderId: DesktopReleases.Id } or
+                { ProviderId: WindowsPublisherReleases.Id, PackageId: WindowsPublisherReleases.GHub or
+                    WindowsPublisherReleases.NvidiaApp or WindowsPublisherReleases.BuildTools or
+                    WindowsPublisherReleases.Resolve or WindowsPublisherReleases.WindowsSdk } })
             return "Matches release";
         if (CurrentDisplay(row, now) is { Binding.ProviderId: AdobeReleases.Id } adobe)
             return adobe.Relation == VersionRelation.Greater ? "New Adobe release"

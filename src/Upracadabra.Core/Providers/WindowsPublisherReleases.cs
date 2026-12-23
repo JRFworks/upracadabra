@@ -8,7 +8,7 @@ namespace Upracadabra.Core.Providers;
 // These are publisher observations only. Nothing from a feed becomes an installer,
 // a command argument, a network destination or permission to install.
 public sealed partial class WindowsPublisherReleases(BoundedMetadataClient client,
-    Func<string, string, string?>? officeChannel = null) : IReleaseMetadataProvider
+    Func<string, string, string?>? officeChannel = null, Func<string, string, bool>? stableBuildTools = null) : IReleaseMetadataProvider
 {
     public const string Id = "windows-publisher-releases";
     public const string Office = "office-click-to-run";
@@ -50,7 +50,7 @@ public sealed partial class WindowsPublisherReleases(BoundedMetadataClient clien
 
     internal static MetadataMapping? Mapping(InstalledApp app)
     {
-        if (app.Scope is not ("user" or "machine") || app.InstallerType != "exe" || app.PackageFamilyName is not null
+        if (app.Scope is not ("user" or "machine") || app.InstallerType is not ("exe" or "msi") || app.PackageFamilyName is not null
             || app.InstanceCorrelation is not null || app.Channel is not (null or "") || app.ObservedChannels.Any(c => c != "")
             || app.IdentityEvidenceIncomplete || app.ConflictingVersions || app.HasConflictingKnownChannels
             || app.ObservedVersions.Any(v => v != app.InstalledVersion) || app.UniqueRegistration() is not { View: "64" or "32" } key
@@ -68,6 +68,11 @@ public sealed partial class WindowsPublisherReleases(BoundedMetadataClient clien
                 return null;
         }
 
+        if (arp.Length == 1 && app.Scope == "machine" && app.IdentityEvidence.Count == 2 &&
+            key.Key.Equals(app.ProductCode, StringComparison.OrdinalIgnoreCase) &&
+            DesktopListing(app, key) is { } listing) return listing;
+
+        if (app.InstallerType != "exe") return null;
         if (app.Publisher == "Python Software Foundation" && PythonVersion(app.Name, app.InstalledVersion) is { } visible
             && Guid.TryParse(key.Key, out var product) && product != Guid.Empty
             && Guid.TryParse(app.ProductCode, out var code) && product == code)
@@ -152,6 +157,8 @@ public sealed partial class WindowsPublisherReleases(BoundedMetadataClient clien
     public async Task<ReleaseObservation> ObserveAsync(ProviderBinding binding, string? installedVersion, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
+        if (Listings.TryGetValue(binding.PackageId, out var listing))
+            return await ObserveListingAsync(binding, installedVersion, listing, token);
         bool office = binding.PackageId == Office;
         Uri feed = office ? OfficeFeed : PythonFeed;
         if (binding.ProviderId != Id || !binding.IndependentIdentity || binding.SourceId != feed.Host ||

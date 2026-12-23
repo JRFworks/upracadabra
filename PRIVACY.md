@@ -6,7 +6,7 @@
 
 Upracadabra stores your settings, consent choices, last scan and update recovery records in your Windows account’s local application data folder. These records can contain app names, versions, identifiers and installation paths. The saved list also remembers which entries were grouped together. Recovery records help Upracadabra determine whether an interrupted update needs attention.
 
-Upracadabra asks Windows for local logos for visible packaged apps. It keeps the images in memory while the app is open. Icon lookup does not send your app list to a web service.
+Upracadabra reads local icons for visible apps. It checks Windows package records, installation details and the Windows Installer icon cache. It can read the icon from a registered program or its cached setup file without running it. Images stay in memory while the app is open. Icon lookup sends no app names or files to a web service.
 
 The copy icon beside **Technical details** puts that app’s details on the Windows clipboard. The copy icon in **Scan details** copies counts, timings and scan status without the app list or raw warning text. Check the text for personal information before sharing it.
 
@@ -19,7 +19,7 @@ The copy icon beside **Technical details** puts that app’s details on the Wind
 | Publishers | Checks supported release feeds and GitHub projects. A request can reveal which product you’re checking. |
 | GitHub | Provides public package information and selected publisher releases. The standalone edition, including previews, checks this repository’s public releases and compares versions locally. Microsoft Store manages updates to the Store edition. |
 
-For supported Office and Python installations, Upracadabra reads public release lists. It compares versions and channels locally. Neither lookup sends your product codes or installed versions.
+For supported installations, Upracadabra reads public release lists or product pages from Microsoft (Office, Visual Studio Build Tools and Windows SDK), Python, NVIDIA, Logitech and Blackmagic Design. It checks the Build Tools release channel in local Visual Studio Setup data. These lookups compare versions locally and send no installed versions, product codes or installation paths. The requested page can identify the product.
 
 For eligible Python 3.15 updates, Upracadabra reads a public WinGet installer manifest from GitHub and verifies the existing installation locally. After you confirm the update, it downloads the matching installer from python.org. Those requests identify the target version. Upracadabra checks the file’s checksum and publisher signature before starting Python Setup. Windows checks whether the runtime is in use. Upracadabra never closes your Python processes.
 

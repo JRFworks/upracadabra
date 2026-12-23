@@ -1,7 +1,7 @@
 namespace Upracadabra.Core.Inventory;
 
 // Display-only classifications. Retain the inventory identity, version and catalog outcome.
-public sealed record InstalledComponent(string Title, string Owner, string Detail)
+public sealed partial record InstalledComponent(string Title, string Owner, string Detail)
 {
     public bool UsesWindowsUpdate { get; private init; }
     public static InstalledComponent? Identify(InstalledApp app)
@@ -25,6 +25,10 @@ public sealed record InstalledComponent(string Title, string Owner, string Detai
                      w.Kind == "winget-arp" && w.Key == @"ARP\Machine\X86\" + key)))
                 return new(app.Name, "Adobe component", "Shared Adobe software. We couldn’t verify a separate update.");
         }
+
+        if (app.PackageFamilyName is null) return DesktopComponent(app);
+        if (app.InstallerType == "msix" && app.IdentityEvidence is [{ Kind: "winget-msix" } registration])
+            return SharedFramework(app, registration);
 
         if (app is not { InstallerType: "msix", Scope: "user", PackageFamilyName: { } family } ||
             app.IdentityEvidence.Count(w => w.Kind == "msix") != 1) return null;

@@ -7,9 +7,11 @@ using WinDecoder = Windows.Graphics.Imaging.BitmapDecoder;
 
 namespace Upracadabra.App;
 
+internal abstract record LogoKey;
+
 // Visuals only. Resolve a current-user registration again before asking Windows
 // for its logo. Never interpret display names, paths, shell commands or URLs.
-internal sealed record PackageLogoKey(string FullName, string Family, string Publisher)
+internal sealed record PackageLogoKey(string FullName, string Family, string Publisher) : LogoKey
 {
     internal static PackageLogoKey? For(AppRow row)
     {
@@ -33,30 +35,45 @@ internal sealed record PackageLogoKey(string FullName, string Family, string Pub
     }
 }
 
-internal sealed class PackageLogos(Func<PackageLogoKey, CancellationToken, Task<BitmapSource?>> read)
+internal sealed class AppLogoCache(Func<LogoKey, CancellationToken, Task<BitmapSource?>> read)
 {
     // Task sharing covers rows, the inspector and review dialogs. Bound both
     // memory and outstanding Windows calls even during rapid virtual scrolling.
-    private const int Capacity = 192;
-    private readonly Dictionary<PackageLogoKey, Task<BitmapSource?>> images = [];
+    internal const int Capacity = 256;
+    private long sequence;
+    private readonly Dictionary<LogoKey, (long Access, Task<BitmapSource?> Image)> images = [];
     private readonly SemaphoreSlim slots = new(2);
 
-    internal Task<BitmapSource?> GetAsync(PackageLogoKey key)
+    internal Task<BitmapSource?> GetAsync(LogoKey key)
     {
         lock (images)
         {
-            if (images.TryGetValue(key, out var image)) return image;
+            if (images.TryGetValue(key, out var hit))
+            {
+                images[key] = (++sequence, hit.Image);
+                return hit.Image;
+            }
             if (images.Count >= Capacity)
             {
-                var expired = images.FirstOrDefault(pair => pair.Value.IsCompleted).Key;
+                // Keep the visible rows hot even when a long list mixes
+                // package and desktop icons. Never evict work in progress.
+                LogoKey? expired = null;
+                var oldest = long.MaxValue;
+                foreach (var (candidate, entry) in images)
+                {
+                    if (entry.Access >= oldest || !entry.Image.IsCompleted) continue;
+                    (oldest, expired) = (entry.Access, candidate);
+                }
                 if (expired is null) return Task.FromResult<BitmapSource?>(null);
                 images.Remove(expired);
             }
-            return images[key] = LoadAsync(key);
+            var image = LoadAsync(key);
+            images[key] = (++sequence, image);
+            return image;
         }
     }
 
-    private async Task<BitmapSource?> LoadAsync(PackageLogoKey key)
+    private async Task<BitmapSource?> LoadAsync(LogoKey key)
     {
         await slots.WaitAsync().ConfigureAwait(false);
         try
@@ -68,6 +85,16 @@ internal sealed class PackageLogos(Func<PackageLogoKey, CancellationToken, Task<
         finally { slots.Release(); }
     }
 
+    internal static Task<BitmapSource?> ReadAsync(LogoKey key, CancellationToken token) => key switch
+    {
+        PackageLogoKey package => PackageLogos.ReadWindowsLogoAsync(package, token),
+        DesktopLogoKey desktop => Task.FromResult(DesktopLogos.Read(desktop, token)),
+        _ => Task.FromResult<BitmapSource?>(null)
+    };
+}
+
+internal static class PackageLogos
+{
     internal static async Task<BitmapSource?> ReadWindowsLogoAsync(PackageLogoKey key, CancellationToken token)
     {
         var package = new PackageManager().FindPackageForUser("", key.FullName);

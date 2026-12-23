@@ -44,7 +44,13 @@ internal sealed record AppDetailsAction(DetailRoute Route, string Label, Uri? Pa
 
     internal static Uri? ProductPage(AppRow row, DateTimeOffset now) =>
         row.IsStale || row.Catalog.IdentityConflict || row.Installed.ConflictingVersions || row.Installed.HasConflictingKnownChannels
-            ? null : ProviderPagePolicy.GetAction(row, now)?.Page ?? ProductPagePolicy.Sanitize(row, now);
+            ? null : ProviderPagePolicy.GetAction(row, now)?.Page ?? ProductPagePolicy.Sanitize(row, now)
+                ?? ComponentSupport(row, now);
+
+    internal static Uri? ComponentSupport(AppRow row, DateTimeOffset now) =>
+        row is { Status: AppStatus.Unmatched, IsStale: false, Catalog.IdentityConflict: false }
+        && !AppStatusEvaluator.IsStale(row.Catalog, now)
+            ? Core.Inventory.InstalledComponent.Identify(row.Installed)?.SupportPage : null;
 }
 
 internal sealed partial class ModalContent
@@ -183,12 +189,14 @@ internal sealed partial class ModalContent
         var tools = new WrapPanel { Margin = new(0, 6, 0, 0) };
         if (openProduct is not null && AppDetailsAction.ProductPage(row, now) is { } product && (inline || product != action.Page))
         {
-            var link = new Button { Content = "Publisher website  ↗", ToolTip = product.AbsoluteUri,
+            var support = product == AppDetailsAction.ComponentSupport(row, now);
+            var siteLabel = support ? "Publisher support" : "Publisher website";
+            var link = new Button { Content = siteLabel + "  ↗", ToolTip = product.AbsoluteUri,
                 FontSize = 13, Padding = new(6), HorizontalAlignment = HorizontalAlignment.Left };
             link.SetResourceReference(ForegroundProperty, "Gold");
-            AutomationProperties.SetName(link, "Open publisher website at " + product.IdnHost);
+            AutomationProperties.SetName(link, siteLabel + " at " + product.IdnHost);
             link.Click += (_, e) => { e.Handled = true; openProduct(product); };
-            if (inline)
+            if (inline || support)
             {
                 link.FontWeight = FontWeights.SemiBold;
                 link.Background = System.Windows.Media.Brushes.Transparent;

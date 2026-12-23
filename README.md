@@ -10,19 +10,19 @@ The source is available now. There’s no official installer yet. You can [build
 
 ## Check for updates
 
-Select **Check now**. The **Updates** tab lists available updates. Use **All apps** to find an installation even when its update status is unknown. Select an app name to see its versions, what was checked and the next step. Websites open only when you choose a link.
+Select **Check now**. The **Updates** tab lists available updates. Use **All apps** to find an installation even when its update status is unknown. Select a row to see its versions and the next step in **App details**. When the pane is hidden, press **Enter** on the row or use the details icon beside **Application**. Websites open only when you choose a link.
 
 When a startup scan finds no updates, Upracadabra opens **All apps** and shows a brief summary. **Check now** leaves your current tab selected. If some versions couldn’t be compared, **Scan details** breaks down the reasons. The copy icon in its top corner includes the timing breakdown even when it’s collapsed.
 
-Choose a column heading to sort, or use the sort menu at the bottom of the table. The arrow shows the direction within each group. Select the same heading again to reverse it.
+Choose a column heading to sort. The arrow shows the direction within each group. Select the same heading again to reverse it.
 
-Press **Ctrl+K** or **Ctrl+F** to search, or choose **Filter** to narrow the list by update source. In a wide window, use the arrows in **App details** to move between visible apps. Selecting a row keeps your checkboxes intact.
+Press **Ctrl+K** or **Ctrl+F** to search, or choose **Filter** to narrow the list by update source. The heading shows how many rows match. The tabs keep their totals. In a wide window, use the arrows in **App details** to move between visible apps. Selecting a row keeps your checkboxes intact.
 
 | Action | What happens |
 | --- | --- |
 | **Update** | Review the version change and any apps you need to close. Confirm to start the update from the source shown. |
 | **Update in Store** | Microsoft Store opens so you can finish the update there. If the Store confirms an update without giving its version, the **Available** column says **Confirmed**. |
-| **Update guide** or **Release page** | Follow the publisher’s instructions for that app. |
+| **Update guide**, **Downloads**, **Release page** or a publisher’s site | Follow the publisher’s instructions for that app. |
 
 Under **Update together**, uncheck anything you want to leave out. **Review** counts only the checked apps in the current search and filter. Clearing a filter restores the other apps and their checkbox choices. **Update plan** shows the order and any preparation instructions. Store actions, publisher pages and installers that need an individual review stay under **Update separately**.
 
@@ -33,6 +33,10 @@ WinGet handles Python updates when it recognizes the installation. A verified Py
 For a traditional 64-bit Python 3.15 installation shared by all users, Upracadabra can also offer **Update** when WinGet has missed the installed version. Upracadabra checks the existing files, Python’s release list and WinGet’s installer details. Choose this update individually and close apps using Python 3.15. The signed Python installer may ask for Windows approval more than once.
 
 If the installation or the matching update can’t be verified, choose **Release page** to review the publisher’s options. Upracadabra keeps different Python versions separate.
+
+When WinGet can’t match an installation, Upracadabra can compare supported versions of NVIDIA App, Logitech G HUB, DaVinci Resolve, Visual Studio Build Tools and the Windows SDK with their publishers’ listings. Resolve stays on the installed major version. Build Tools requires the Stable channel. Windows SDK checks stay on the installed build series. These listings open official pages and never join **Update together**.
+
+**Scan details** counts shared components and device software separately when their owner can be identified. The checks still count as unresolved until a source confirms a version. Selecting a row shows where to check next. The copied report includes the number of desktop and packaged registrations for which the Store returned a status, including those already current.
 
 Windows may keep multiple versions of a shared framework. For Windows App Runtime 1.x, Upracadabra checks Microsoft’s published package builds against the matching WinGet release. If that release is installed for the same architecture and scope, earlier copies stay in **All apps**. **Technical details** includes the Windows build number. This comparison never authorizes an installation.
 

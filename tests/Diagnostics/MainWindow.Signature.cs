@@ -101,6 +101,12 @@ public partial class MainWindow
         window.CompleteModal(false);
         await about;
         await Capture("Small", 600, 480);
+        Require(window.ColumnTitles.IsVisible && window.AppDetailsButton.IsVisible, "Small windows lost app details or sorting.");
+        window.AppDetailsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Layout();
+        Require(window.currentModal is not null, "App details could not be opened in compact mode.");
+        window.CompleteModal(false);
+        await Layout();
         await Layout(1040, 624);
         Require(vm.Plan.Selected.Count == 4, "Unexpected eligible rows: " + string.Join(", ", vm.Plan.Selected.Select(x => x.Installed.Name)));
         Require(vm.SelectedRow == chrome, "Selection changed during resize to " + vm.SelectedRow?.Installed.Name);
@@ -152,6 +158,15 @@ public partial class MainWindow
         vm.SourceFilter = UpdateSource.Store;
         await Layout();
         Require(vm.GridRows.Count == 1 && vm.Plan.Selected.Count == 0 && !window.BatchBar.IsVisible, "Store filter included a batch.");
+        Require(window.HeadingText.Text == "1 of 7 updates", "Filtered updates did not show the visible count.");
+        window.AppUpdateBanner.Visibility = Visibility.Collapsed;
+        vm.AllApps = true;
+        await Capture("Filtered", 1152, 720);
+        Require(window.HeadingText.Text == "1 of 24 apps" && vm.TotalCount == 24, "Source count replaced the inventory total.");
+        vm.SearchText = "No such app";
+        await Layout();
+        Require(window.HeadingText.Text == "0 of 24 apps" && !vm.GridRows.Any(), "A filtered search miscounted rows.");
+        vm.SearchText = "";
         vm.SourceFilter = UpdateSource.All;
         window.lastBatchResult = null;
         window.AppUpdateBanner.Visibility = Visibility.Collapsed;
@@ -166,19 +181,13 @@ public partial class MainWindow
                 title.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 await Layout();
                 Require(titles.Single(t => ((string)t.Content).EndsWith(arrow, StringComparison.Ordinal)) == title
-                    && titles.Where(t => t != title).All(t => ((string)t.Content).IndexOfAny(['↑', '↓']) < 0)
-                    && window.SortLabel.Text.EndsWith(arrow, StringComparison.Ordinal),
+                    && titles.Where(t => t != title).All(t => ((string)t.Content).IndexOfAny(['↑', '↓']) < 0),
                     "The sort arrow did not follow the chosen column.");
                 Require(title.HorizontalAlignment == HorizontalAlignment.Left, "Unaligned heading");
                 if (title == window.AvailableSort && arrow == "↓") await Capture("Sorted");
             }
         }
-        var sort = window.ApplicationsGrid.ContextMenu.Items.OfType<MenuItem>()
-            .Single(m => (string)m.Tag == "Publisher" && m.CommandParameter is "Descending");
-        sort.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-        await Layout();
-        Require((string)window.ApplicationSort.Content == "Publisher  ↓" && window.SortLabel.Text == "Publisher  ↓",
-            "The footer sort and column indicator disagree.");
+        Require(window.ApplicationsGrid.ContextMenu is null && window.HeadingText.Text == "All apps", "Obsolete sort menu or stale filter.");
         vm.SetSort(AppSortColumn.Name, false);
         vm.UpdatesOnly = true;
         vm.IncludeInPlan(null, true);
@@ -241,7 +250,23 @@ public partial class MainWindow
         vm.SelectedKey = null;
         window.AppUpdateBanner.Visibility = Visibility.Collapsed;
         await Layout(1100, 660);
-        await vm.InitializeAsync();
+        inventory.HoldScan = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var scanning = vm.InitializeAsync();
+        try
+        {
+            await Capture("Checking");
+            Require(vm.RefreshOperationActive, "The pending scan finished unexpectedly.");
+            foreach (var tab in new[] { window.UpdatesToggle, window.AllAppsToggle })
+            {
+                var badge = (Border)tab.Template.FindName("Count", tab);
+                var title = (AccessText)tab.Template.FindName("TabLabel", tab);
+                var center = title.TranslatePoint(new(title.ActualWidth / 2, 0), tab).X;
+                Require(badge.Visibility == Visibility.Collapsed && Math.Abs(center - tab.ActualWidth / 2) < 1.5,
+                    "A hidden badge displaced the tab text.");
+            }
+        }
+        finally { inventory.HoldScan.TrySetResult(); }
+        await scanning;
         var notice = window.ShowStartupResultAsync();
         await Capture("No-updates");
         Require(vm.AllApps && vm.UpdateCount == 0 && vm.TotalCount == 260 && window.currentModal?.Heading == "No updates found",
@@ -268,7 +293,14 @@ public partial class MainWindow
         await vm.RefreshAsync();
         await Layout();
         Require(vm.UpdatesOnly && !window.ModalActive, "A manual check changed tabs or raised a startup dialog.");
-        vm.AllApps = true;
+        var partial = window.ShowStartupResultAsync();
+        await Layout();
+        Require(window.currentModal?.Heading == "No updates found" &&
+            window.currentModal.Body.Children.OfType<TextBlock>().Any(label => label.Text ==
+                "You are up to date on all apps we were able to check! See scan details for more information."),
+            "The partial scan did not describe its coverage.");
+        window.CompleteModal(false);
+        await partial;
         try
         {
             ModalContent.WriteClipboard = value => copied = value;
@@ -392,9 +424,13 @@ public partial class MainWindow
     private sealed class SignatureInventory : IInventoryReader, ICatalogResolver
     {
         public bool Unmatched { get; set; }
-        public Task<InventorySnapshot> ReadAsync(CancellationToken ct) => Task.FromResult(
-            new InventorySnapshot(Enumerable.Range(1, 260).Select(i => new InstalledApp($"Demo.{i}", $"Example app {i:000}",
-                "Sample publisher", "1.2.0", "x64", "user", "", ["Fixture"])).ToArray(), [], DateTimeOffset.UtcNow));
+        public TaskCompletionSource? HoldScan { get; set; }
+        public async Task<InventorySnapshot> ReadAsync(CancellationToken ct)
+        {
+            if (HoldScan is { } hold) await hold.Task.WaitAsync(ct);
+            return new InventorySnapshot(Enumerable.Range(1, 260).Select(i => new InstalledApp($"Demo.{i}", $"Example app {i:000}",
+                "Sample publisher", "1.2.0", "x64", "user", "", ["Fixture"])).ToArray(), [], DateTimeOffset.UtcNow);
+        }
 
         public Task<CatalogResult> ResolveAsync(InstalledApp app, CancellationToken ct) =>
             Task.FromResult(Unmatched && app.Identity.EndsWith('5')

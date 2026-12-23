@@ -230,7 +230,7 @@ public sealed class RegistrationReconciliationTests
         Assert.True(vm.CanApplyUpdate(action));
         Assert.False(vm.CanApplyUpdate(parent));
         vm.UpdatesOnly=true;
-        vm.SetSort(AppSortColumn.Publisher, true);
+        vm.SetSort(AppSortColumn.InstalledVersion, true);
         Assert.True(vm.UpdatesOnly);
         Assert.Equal(member.CatalogPackageId,Assert.Single(vm.VisibleApps).Installed.CatalogPackageId);
         Assert.Equal(member.CatalogPackageId,Assert.Single(vm.AutomaticUpdateQueue).Installed.CatalogPackageId);

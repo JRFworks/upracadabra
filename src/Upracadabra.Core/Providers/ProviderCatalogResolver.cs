@@ -161,7 +161,9 @@ public sealed class ProviderCatalogResolver : IProgressCatalogResolver
                 observation = observation with { Relation = app.ConflictingVersions || (mapped.IndependentIdentity ? !mapped.ComparisonSupported : app.Channel is null)
                     || mapping.ProviderId == DesktopReleases.Id && !DesktopReleases.Comparable(mapping.PackageId, observation.Version, app.InstalledVersion)
                     ? VersionRelation.Unknown : NumericReleaseVersion.Compare(observation.Version,
-                        python ? WindowsPublisherReleases.PythonVersion(app.Name, app.InstalledVersion) : app.InstalledVersion,
+                        python ? WindowsPublisherReleases.PythonVersion(app.Name, app.InstalledVersion)
+                            : mapping.ProviderId == WindowsPublisherReleases.Id
+                                ? WindowsPublisherReleases.ListingVersion(mapping.PackageId, app.InstalledVersion) : app.InstalledVersion,
                         mapping.PackageId == "firefox-esr"),
                     Evidence = identityEvidence + " " + observation.Evidence };
             }

@@ -128,6 +128,93 @@ public sealed class InventoryFooterTests
         finally { vm.StopDependencyChecks(); }
     }
 
+    private static AppRow UnmatchedComponent(InstalledApp app) => new(app,
+        new(MatchConfidence.None, CheckOutcome.Unmatched, null, VersionRelation.Unknown, DateTimeOffset.UtcNow, "fixture"),
+        AppStatus.Unmatched, false);
+
+    [Theory]
+    [InlineData("Microsoft.NET.Native.Framework.2.2", "App framework")]
+    [InlineData("Microsoft.Services.Store.Engagement", "App framework")]
+    [InlineData("Microsoft.WinML.Intel.OpenVINO.EP.Framework.2", "Windows ML")]
+    [InlineData("Microsoft.WinML.NVIDIA.TRT-RTX.EP.Framework.2", "Windows ML")]
+    [InlineData("Microsoft.Teams.SlimCoreVdiFwk.win-x64.2025.12", "Teams runtime")]
+    public void FrameworkLabelsKeepBothInstallsAndNeverClaimAnUpdateCheck(string package, string owner)
+    {
+        AppRow Example(string version)
+        {
+            var full = $"{package}_{version}_x64__8wekyb3d8bbwe";
+            var key = @"MSIX\" + full;
+            return UnmatchedComponent(new InstalledApp(full, "Framework", "", version, null, null, "", ["fixture"])
+            {
+                InstallerType = "msix", CatalogPackageId = key, PackageFamilyName = package.ToLowerInvariant() + "_8wekyb3d8bbwe",
+                IdentityEvidence = [new("winget-msix", key, "Framework", "", version, "unknown", FullName: full)]
+            });
+        }
+        var row = Example("1.0.0.0");
+        var app = row.Installed;
+        var witness = Assert.Single(app.IdentityEvidence);
+        var vm = Model(row, Example("2.0.0.0"));
+        Assert.Equal(2, vm.UnresolvedReasons["Windows or app components"]);
+        Assert.Equal(2, vm.UnresolvedCount);
+        Assert.Equal(2, vm.TotalCount);
+        Assert.Empty(vm.AutomaticUpdateQueue);
+        Assert.Equal(owner, RowPresentation.Status(row, DateTimeOffset.UtcNow));
+        Assert.False(RowPresentation.CanSayUpToDate(row, DateTimeOffset.UtcNow));
+        foreach (var invalid in new[] { app with { PackageFamilyName = package + "_other" },
+            app with { CatalogPackageId = "other" }, app with { Scope = "user" }, app with { InstalledVersion = "0.0.0.0" },
+            app with { IdentityEvidence = [witness with { FullName = witness.FullName!.Replace("1.0.0.0", "2.0.0.0") }] },
+            app with { IdentityEvidence = [witness with { Key = "other" }] }, app with { ConflictingVersions = true } })
+            Assert.Null(InstalledComponent.Identify(invalid));
+    }
+
+    [Theory]
+    [InlineData("Microsoft Teams Meeting Add-in for Microsoft Office", "Microsoft", "msi", "64", "Teams add-in")]
+    [InlineData("Mozilla Maintenance Service", "Mozilla", "exe", "64", "Mozilla service")]
+    [InlineData("Blackmagic RAW Common Components", "Blackmagic Design", "msi", "64", "Blackmagic RAW")]
+    [InlineData("Windows SDK AddOn", "Microsoft Corporation", "msi", "32", "SDK component")]
+    [InlineData("AURA Service", "ASUSTeK Computer Inc.", "exe", "32", "ASUS component")]
+    [InlineData("ROG Live Service", "ASUS", "msi", "64", "ASUS component")]
+    [InlineData("Intel(R) Chipset Device Software", "Intel(R) Corporation", "exe", "32", "Device software")]
+    [InlineData("Realtek Audio Driver", "Realtek Semiconductor Corp.", "exe", "32", "Device software")]
+    [InlineData("NVIDIA Graphics Driver 500.12", "NVIDIA Corporation", "exe", "64", "Device software")]
+    public void ComponentGuidanceNeedsCorroboratingLocalEvidence(string name, string publisher, string type, string view, string owner)
+    {
+        var key = publisher == "Mozilla" ? "MozillaMaintenanceService" :
+            "{00000000-1111-4111-8111-222222222222}" + (publisher == "NVIDIA Corporation" ? "_Display.Driver" : "");
+        var local = $@"ARP\Machine\{(view == "64" ? "X64" : "X86")}\{key}";
+        var app = new InstalledApp("fixture", name, publisher, "500.12", null, "machine", "", ["fixture"])
+        {
+            InstallerType = type, ProductCode = key.ToLowerInvariant(), CatalogPackageId = local,
+            IdentityEvidence = [new("registry", key, name, publisher, "500.12", "machine", view),
+                new("winget-arp", local, name, publisher, "500.12", "machine")]
+        };
+        var row = UnmatchedComponent(app);
+        var now = DateTimeOffset.UtcNow;
+        Assert.Equal(owner, RowPresentation.Status(row, now));
+        Assert.False(RowPresentation.CanSayUpToDate(row, now));
+        Assert.Equal(1, Model(row).UnresolvedReasons[owner == "Device software" ? owner : "Windows or app components"]);
+        Assert.False(RowPresentation.CanReviewHere(row, now));
+        if (owner is "ASUS component" or "SDK component" or "Blackmagic RAW")
+        {
+            var support = AppDetailsAction.ProductPage(row, now);
+            Assert.Equal(owner switch
+            {
+                "ASUS component" => "www.asus.com", "SDK component" => "learn.microsoft.com", _ => "www.blackmagicdesign.com"
+            }, support?.Host);
+            Assert.Equal("https", support?.Scheme);
+            Assert.Null(RowPresentation.GetPageUri(row, now));
+            Assert.Null(AppDetailsAction.ProductPage(row with { IsStale = true }, now));
+            Assert.Null(AppDetailsAction.ProductPage(row with { Catalog = row.Catalog with { IdentityConflict = true } }, now));
+            Assert.Null(AppDetailsAction.ProductPage(row with { Installed = app with { Scope = "user" } }, now));
+        }
+        if (name == "Realtek Audio Driver") Assert.Equal(DetailRoute.WindowsUpdate, AppDetailsAction.For(row, now).Route);
+        foreach (var invalid in new[] { app with { CatalogPackageId = "other" }, app with { Scope = "user" },
+            app with { Publisher = "Different" }, app with { Name = "Different" }, app with { InstalledVersion = "0.1" },
+            app with { IdentityEvidence = [app.IdentityEvidence[0]] }, app with { IdentityEvidenceIncomplete = true },
+            app with { IdentityEvidence = [app.IdentityEvidence[0], app.IdentityEvidence[1] with { Key = "other" }] } })
+            Assert.Null(InstalledComponent.Identify(invalid));
+    }
+
     [Fact]
     public void SystemSignatureAndLocationExplainAWindowsAppWithoutClaimingItIsCurrent()
     {

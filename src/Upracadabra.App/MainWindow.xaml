@@ -103,6 +103,8 @@
    </Setter>
   </Style>
   <local:PlanBinding x:Key="PlanBinding"/>
+  <GridLength x:Key="NameColumnShare">10*</GridLength>
+  <sys:Double x:Key="VersionFontSize">14</sys:Double>
   <sys:Double x:Key="InventoryRowHeight">49</sys:Double>
   <sys:Double x:Key="SectionHeight">32</sys:Double>
   <Style x:Key="PlanCheck" TargetType="CheckBox">
@@ -151,8 +153,8 @@
      <ControlTemplate TargetType="RadioButton">
       <Grid Background="Transparent">
        <Border x:Name="Tab" CornerRadius="7" TextElement.FontSize="15" BorderThickness="1" BorderBrush="Transparent" Padding="12,5" VerticalAlignment="Center" MinHeight="36">
-        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-         <AccessText FontSize="15" Text="{Binding Content,RelativeSource={RelativeSource TemplatedParent}}" Foreground="{TemplateBinding Foreground}" VerticalAlignment="Center"/>
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center">
+         <AccessText x:Name="TabLabel" FontSize="15" Text="{Binding Content,RelativeSource={RelativeSource TemplatedParent}}" Foreground="{TemplateBinding Foreground}" VerticalAlignment="Center"/>
          <Border x:Name="Count" Background="{DynamicResource HeaderHover}" Margin="8,1,0,0" CornerRadius="6" Padding="7,2" MinWidth="22" VerticalAlignment="Center">
           <TextBlock x:Name="CountText" Text="{Binding Tag,RelativeSource={RelativeSource TemplatedParent}}" FontSize="12" Foreground="{DynamicResource HeaderMuted}" HorizontalAlignment="Center"/>
          </Border>
@@ -171,9 +173,8 @@
         <Setter TargetName="Count" Property="Background" Value="{DynamicResource OnHoney}"/>
         <Setter TargetName="CountText" Property="Foreground" Value="{DynamicResource Honey}"/>
        </Trigger>
-       <!-- Retain the tab widths, but keep the last snapshot's counts out of the live scan. -->
        <DataTrigger Binding="{Binding RefreshOperationActive}" Value="True">
-        <Setter TargetName="Count" Property="Visibility" Value="Hidden"/>
+        <Setter TargetName="Count" Property="Visibility" Value="Collapsed"/>
        </DataTrigger>
        <MultiTrigger>
         <MultiTrigger.Conditions><Condition Property="IsKeyboardFocused" Value="True"/><Condition Property="local:FocusCue.KeyboardMode" Value="True"/></MultiTrigger.Conditions>
@@ -475,7 +476,7 @@
    <Border x:Name="ListFrame" SizeChanged="OnListFrameResized" Background="{DynamicResource Raised}" CornerRadius="12" BorderThickness="1" BorderBrush="{DynamicResource Line}" VerticalAlignment="Top">
     <Grid>
      <Grid.RowDefinitions>
-      <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
+      <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/>
      </Grid.RowDefinitions>
      <Border x:Name="ColumnTitles" BorderThickness="0,0,0,1" Background="{DynamicResource SearchGlass}" BorderBrush="{DynamicResource Line}" CornerRadius="11,11,0,0" Height="33">
       <Grid x:Name="HeaderCells">
@@ -484,8 +485,14 @@
         <ColumnDefinition Width="*"/>
         <ColumnDefinition x:Name="TitleAction" Width="139"/>
        </Grid.ColumnDefinitions>
+       <Button x:Name="AppDetailsButton" Style="{StaticResource FlatLink}" Click="OnAppDetails"
+               HorizontalAlignment="Center" Foreground="{DynamicResource Gold}" Padding="7,4" Visibility="Collapsed"
+               AutomationProperties.Name="Details for the selected app" ToolTip="App details (Enter)">
+        <Path Stroke="{Binding Foreground,ElementName=AppDetailsButton}" StrokeThickness="1.4" StrokeLineJoin="Round"
+              Data="M1,1 H17 V15 H1 Z M10,1 V15 M4,5 H7 M4,8 H7"/>
+       </Button>
        <Grid Grid.Column="1">
-        <Grid.ColumnDefinitions><ColumnDefinition Width="10*"/><ColumnDefinition Width="12*"/></Grid.ColumnDefinitions>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="{DynamicResource NameColumnShare}"/><ColumnDefinition Width="12*"/></Grid.ColumnDefinitions>
         <Button x:Name="ApplicationSort" Tag="Name" Style="{StaticResource ColumnTitle}" Content="Application"/>
         <Grid Grid.Column="1">
          <Grid.ColumnDefinitions><ColumnDefinition Width="10*"/><ColumnDefinition Width="12*"/></Grid.ColumnDefinitions>
@@ -515,24 +522,8 @@
     SelectionMode="Single" SelectionUnit="FullRow" HeadersVisibility="Column" ColumnHeaderHeight="0" GridLinesVisibility="None" Background="Transparent"
     SizeChanged="OnListSizeChanged" ScrollViewer.ScrollChanged="OnGridViewportChanged" CanUserResizeColumns="False" CanUserSortColumns="False"
     ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.ScrollUnit="Pixel"
-    BorderThickness="0" RowHeaderWidth="0" FontSize="14" SelectionChanged="OnSelectionChanged" PreviewMouseLeftButtonDown="OnRowPointerDown"
+    BorderThickness="0" RowHeaderWidth="0" FontSize="14" SelectionChanged="OnSelectionChanged" PreviewMouseLeftButtonDown="OnRowPointerDown" PreviewKeyDown="OnGridKeyDown"
     EnableRowVirtualization="True" EnableColumnVirtualization="True" KeyboardNavigation.TabIndex="8" AutomationProperties.Name="Applications and updates">
-    <DataGrid.ContextMenu>
-     <ContextMenu Background="{DynamicResource Raised}" Foreground="{DynamicResource Ink}" Opened="OnSortOpened"
-                  ItemContainerStyle="{StaticResource MenuChoice}" Template="{StaticResource MenuFrame}"
-                  AutomationProperties.Name="Sort apps" FontSize="14" FontFamily="Segoe UI Variable, Segoe UI">
-      <MenuItem Header="App name (A–Z)" Tag="Name" Click="OnSortList"/>
-      <MenuItem Header="App name (Z–A)" Tag="Name" CommandParameter="Descending" Click="OnSortList"/>
-      <MenuItem Header="Publisher (A–Z)" Tag="Publisher" Click="OnSortList"/>
-      <MenuItem Header="Publisher (Z–A)" Tag="Publisher" CommandParameter="Descending" Click="OnSortList"/>
-      <MenuItem Header="Installed version (newest first)" Tag="InstalledVersion" CommandParameter="Descending" Click="OnSortList"/>
-      <MenuItem Header="Installed version (oldest first)" Tag="InstalledVersion" Click="OnSortList"/>
-      <MenuItem Header="Available version (newest first)" Tag="AvailableVersion" CommandParameter="Descending" Click="OnSortList"/>
-      <MenuItem Header="Available version (oldest first)" Tag="AvailableVersion" Click="OnSortList"/>
-      <MenuItem Header="Update status (A–Z)" Tag="Status" Click="OnSortList"/>
-      <MenuItem Header="Update status (Z–A)" Tag="Status" CommandParameter="Descending" Click="OnSortList"/>
-     </ContextMenu>
-    </DataGrid.ContextMenu>
     <DataGrid.Columns>
      <DataGridTemplateColumn x:Name="IconColumn" Width="78" Header="App icon" CanUserSort="False">
       <DataGridTemplateColumn.CellTemplate><DataTemplate>
@@ -560,38 +551,18 @@
      <DataGridTemplateColumn Header="Application" Width="*" MinWidth="156" SortMemberPath="Name">
       <DataGridTemplateColumn.CellTemplate><DataTemplate>
        <Grid>
-        <Grid.ColumnDefinitions><ColumnDefinition Width="10*"/><ColumnDefinition Width="12*"/></Grid.ColumnDefinitions>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="{DynamicResource NameColumnShare}"/><ColumnDefinition Width="12*"/></Grid.ColumnDefinitions>
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <DockPanel x:Name="AppIdentity" Margin="0,0,12,0" VerticalAlignment="Center">
-         <Grid x:Name="AppName" DockPanel.Dock="Top">
-         <Button Style="{StaticResource FlatLink}" Click="OnAppDetails"
-                 AutomationProperties.Name="{Binding Converter={StaticResource Row},ConverterParameter=ProductTip}"
-                 ToolTip="{Binding Converter={StaticResource Row},ConverterParameter=ProductTip}">
-          <TextBlock Text="{Binding Converter={StaticResource Row},ConverterParameter=Title}" FontWeight="SemiBold" FontSize="15" TextWrapping="Wrap">
-           <TextBlock.Style>
-            <Style TargetType="TextBlock">
-             <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
-             <Style.Triggers>
-              <DataTrigger Binding="{Binding IsMouseOver,RelativeSource={RelativeSource AncestorType=Button}}" Value="True">
-               <Setter Property="TextDecorations" Value="Underline"/>
-               <Setter Property="Foreground" Value="{DynamicResource Gold}"/>
-              </DataTrigger>
-              <DataTrigger Binding="{Binding IsSelected,RelativeSource={RelativeSource AncestorType=DataGridRow}}" Value="True">
-               <Setter Property="Foreground" Value="{DynamicResource Gold}"/>
-              </DataTrigger>
-             </Style.Triggers>
-            </Style>
-           </TextBlock.Style>
-          </TextBlock>
-         </Button>
-         </Grid>
+         <TextBlock x:Name="AppName" DockPanel.Dock="Top" Text="{Binding Converter={StaticResource Row},ConverterParameter=Title}"
+                    TextWrapping="Wrap" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/>
          <TextBlock x:Name="Publisher" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Muted}" FontSize="12.5" ToolTip="{Binding Installed.Publisher}">
           <TextBlock.Style><Style TargetType="TextBlock">
            <Setter Property="Text" Value="{Binding Converter={StaticResource Row},ConverterParameter=Publisher}"/>
           </Style></TextBlock.Style>
          </TextBlock>
         </DockPanel>
-        <Grid x:Name="Versions" Grid.Column="1" VerticalAlignment="Center" ToolTip="{Binding Converter={StaticResource Row},ConverterParameter=Summary}"
+        <Grid x:Name="Versions" Grid.Column="1" VerticalAlignment="Center" TextElement.FontSize="{DynamicResource VersionFontSize}" ToolTip="{Binding Converter={StaticResource Row},ConverterParameter=Summary}"
               Typography.NumeralAlignment="Tabular">
          <Grid.ColumnDefinitions><ColumnDefinition x:Name="InstalledColumn" Width="10*"/><ColumnDefinition Width="12*"/></Grid.ColumnDefinitions>
          <DockPanel VerticalAlignment="Center" Margin="0,0,6,0">
@@ -689,23 +660,6 @@
    </DataGrid>
    <StackPanel x:Name="EmptyState" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="28" MaxWidth="450"><TextBlock x:Name="EmptyText" Text="{Binding EmptyMessage}" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" TextAlignment="Center" AutomationProperties.LiveSetting="Polite"/><Button x:Name="RetryScanButton" Content="Try again" Click="OnRetryScan" Visibility="Collapsed" Margin="0,16,0,0" HorizontalAlignment="Center" MinWidth="116" Foreground="{DynamicResource Gold}" BorderBrush="{DynamicResource Gold}" AutomationProperties.Name="Try again: scan installed applications"/></StackPanel>
   </Grid>
-     <Border x:Name="DetailsStrip" Grid.Row="3" MinHeight="31" BorderBrush="{DynamicResource Line}"
-             BorderThickness="0,1,0,0" Background="{DynamicResource SearchGlass}" CornerRadius="0,0,11,11" Padding="12,0,8,0">
-      <DockPanel>
-       <Button x:Name="SortButton" DockPanel.Dock="Right" Style="{StaticResource FlatLink}" Click="OnSortMenu"
-               ToolTip="Sort apps" Foreground="{DynamicResource Muted}" Padding="5,2" MinHeight="27">
-        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-         <Path Stroke="{Binding Foreground,ElementName=SortButton}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-               Data="M1,2 H13 M1,6 H10 M1,10 H7" VerticalAlignment="Center"/>
-         <TextBlock x:Name="SortLabel" FontSize="12" FontWeight="SemiBold" Margin="7,0,0,0" VerticalAlignment="Center"
-                    Foreground="{Binding Foreground,ElementName=SortButton}"/>
-        </StackPanel>
-       </Button>
-       <Button x:Name="AppDetailsButton" Style="{StaticResource FlatLink}" Click="OnAppDetails" Content="App details"
-               Foreground="{DynamicResource Gold}" FontSize="13" Padding="4" Visibility="Collapsed"
-               AutomationProperties.Name="Details for the selected app"/>
-      </DockPanel>
-     </Border>
     </Grid>
    </Border>
 

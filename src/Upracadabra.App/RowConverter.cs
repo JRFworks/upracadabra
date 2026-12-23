@@ -35,7 +35,6 @@ public sealed class RowConverter:IValueConverter
    "NewerVisible"=>Newer()&&RowPresentation.HasVisibleAvailableVersion(row,now)?Visibility.Visible:Visibility.Collapsed,"ApplyVisible"=>CanApply()?Visibility.Visible:Visibility.Collapsed,"StatusNoApplyVisible"=>(CanApply()||PageAction())&&!row.IsStale&&row.Status!=AppStatus.CheckFailed?Visibility.Collapsed:Visibility.Visible,"ApplyName"=>row.OwnRelease is { } own ? $"Review Upracadabra update to {own.Version}" : $"Review {(row.Catalog.PythonSetup is not null ? "Python Setup" : row.Catalog.VendorTarget is null ? "Microsoft WinGet" : "Mozilla")} update to {SelectedExecutionTarget.For(row)?.Version} for {row.Installed.Name}","ApplyLabel"=>RowPresentation.NativeActionLabel(row),
    "PageActionVisible"=>PageAction()?Visibility.Visible:Visibility.Collapsed,"PageActionName"=>RowPresentation.PageActionName(row,now),"PageActionLabel"=>RowPresentation.PageActionLabel(row,now),
    "PlanName"=>$"Include {RowPresentation.Title(row, now)} in the update plan",
-   "ProductTip"=>$"View details for {row.Installed.Name}",
    "Summary"=>RowDetailsFormatter.Summary(row,now),
    "VersionTip"=>RowPresentation.VersionTip(row,now),
    "StatusTip"=>RowDetailsFormatter.NextStep(row,now),

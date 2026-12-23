@@ -51,7 +51,7 @@ public partial class MainWindow
   object Bounds(string state)
   {
    window.UpdateLayout();var at=window.ApplicationsGrid.TranslatePoint(new(0,0),window);
-   var record=new{State=state,WindowWidth=window.ActualWidth,WindowHeight=window.ActualHeight,window.Left,window.Top,TableX=at.X,TableY=at.Y,TableWidth=window.ApplicationsGrid.ActualWidth,TableHeight=window.ApplicationsGrid.ActualHeight,DetailsAvailable=window.AppDetailsButton.IsVisible,DetailsHeight=window.DetailsStrip.ActualHeight,Selected=vm.SelectedKey,Search=vm.SearchText,vm.UpdatesOnly,Items=window.ApplicationsGrid.Items.Count,Phase=vm.RefreshPhaseMessage,Modal=window.ModalPresenter.Content?.GetType().Name,CanCancel=vm.CanCancelRefresh};geometry.Add(record);return record;
+   var record=new{State=state,WindowWidth=window.ActualWidth,WindowHeight=window.ActualHeight,window.Left,window.Top,TableX=at.X,TableY=at.Y,TableWidth=window.ApplicationsGrid.ActualWidth,TableHeight=window.ApplicationsGrid.ActualHeight,DetailsAvailable=window.AppDetailsButton.IsVisible,HeaderHeight=window.ColumnTitles.ActualHeight,Selected=vm.SelectedKey,Search=vm.SearchText,vm.UpdatesOnly,Items=window.ApplicationsGrid.Items.Count,Phase=vm.RefreshPhaseMessage,Modal=window.ModalPresenter.Content?.GetType().Name,CanCancel=vm.CanCancelRefresh};geometry.Add(record);return record;
   }
   async Task Capture(string name){await Idle();Bounds(name);SaveWindowScreenshot(window,Path.Combine(directory,name+".png"));}
   void PressKey(Key key){var e=new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(window)!,Environment.TickCount,key){RoutedEvent=Keyboard.PreviewKeyDownEvent};window.OnKeyDown(window,e);Check(e.Handled,"consumes "+key);}

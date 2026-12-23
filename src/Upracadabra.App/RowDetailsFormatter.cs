@@ -23,7 +23,7 @@ public static class RowDetailsFormatter
         }
         Add("App", app.Name);
         Add("Publisher", app.Publisher);
-        if (row.FrameworkRelease is not null) Add("Package build", app.InstalledVersion);
+        if (row.FrameworkRelease is not null || RowPresentation.ListedDisplayVersion(row) is not null) Add("Package build", app.InstalledVersion);
         Add(row.IsStale ? "Last seen" : "Installed", RowPresentation.InstalledVersion(row));
         if (RowPresentation.HasVisibleAvailableVersion(row, now) && !row.IsStale)
             Add(RowPresentation.IsIndependentReference(row, now) && !RowPresentation.CanReviewHere(row, now)
@@ -170,6 +170,16 @@ public static class RowDetailsFormatter
             var binding = RowPresentation.GetPageAction(row, now)?.Binding;
             return binding?.PackageId switch
             {
+                WindowsPublisherReleases.WindowsSdk =>
+                    $"Choose SDK {RowPresentation.AvailableVersion(row, now)} on Microsoft’s downloads page. If Visual Studio manages this SDK, use Visual Studio Installer.",
+                WindowsPublisherReleases.BuildTools =>
+                    "Open Visual Studio Installer and select Update next to Build Tools 2026.",
+                WindowsPublisherReleases.Resolve =>
+                    $"Back up your projects. Choose the Windows download for your edition of Resolve {RowPresentation.AvailableVersion(row, now)}.",
+                WindowsPublisherReleases.NvidiaApp =>
+                    "Choose Windows on NVIDIA’s app page. This checks the app itself. Drivers are managed separately.",
+                WindowsPublisherReleases.GHub =>
+                    "Open G HUB and check for updates in Settings.",
                 WindowsPublisherReleases.Office =>
                     "Office manages these updates together. In an Office app, choose File → Account → Update Options → Update Now.",
                 WindowsPublisherReleases.Python =>

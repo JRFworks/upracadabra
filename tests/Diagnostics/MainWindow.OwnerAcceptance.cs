@@ -47,7 +47,7 @@ public partial class MainWindow
    Check(copyFacts.IsVisible&&copyFacts.IsEnabled,"Copy is visible beside the expanded facts");
    copyFacts.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Check(copied?.Contains(selected.Installed.Name)==true,"Copy returns selected details");
    Check(ModalContent.IsCopyFeedbackOpen(copyFacts)&&AutomationProperties.GetItemStatus(copyFacts)=="Copied","Accessible copy feedback");
-   geometry.Add(new{tableBefore=tableHeight,tableAfter=ApplicationsGrid.ActualHeight,headingBefore=heading,headingAfter=AppDetailsButton.TranslatePoint(new(0,0),this).Y,windowBefore=height,windowAfter=ActualHeight,stripHeight=DetailsStrip.ActualHeight});
+   geometry.Add(new{tableBefore=tableHeight,tableAfter=ApplicationsGrid.ActualHeight,headingBefore=heading,headingAfter=AppDetailsButton.TranslatePoint(new(0,0),this).Y,windowBefore=height,windowAfter=ActualHeight,headerHeight=ColumnTitles.ActualHeight});
    SaveWindowScreenshot(this,Path.Combine(directory,"02-application-details.png"));CompleteModal(false);await Idle();
 
    Check(string.IsNullOrWhiteSpace(RowPresentation.Status(rows[0] with{IsStale=true},DateTimeOffset.UtcNow)),"Stale rows omit the stale label without claiming an active refresh");

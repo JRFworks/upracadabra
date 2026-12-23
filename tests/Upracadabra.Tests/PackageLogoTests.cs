@@ -48,12 +48,35 @@ public sealed class PackageLogoTests
     }
 
     [Fact]
+    public async Task LongListsRetainRecentlyUsedDesktopAndPackageIcons()
+    {
+        var calls = 0;
+        var cache = new AppLogoCache((_, _) =>
+        {
+            Interlocked.Increment(ref calls);
+            return Task.FromResult<System.Windows.Media.Imaging.BitmapSource?>(null);
+        });
+        var desktop = new DesktopLogoKey("Editor", "machine", "64", "Editor", "Example", "1.1");
+        var package = PackageLogoKey.For(Example())!;
+        await cache.GetAsync(desktop);
+        await cache.GetAsync(package);
+        for (var i = 0; i < AppLogoCache.Capacity - 2; i++)
+            await cache.GetAsync(package with { FullName = "example" + i });
+        await cache.GetAsync(desktop);
+        await cache.GetAsync(package with { FullName = "next" });
+        await cache.GetAsync(desktop);
+        Assert.Equal(AppLogoCache.Capacity + 1, calls);
+        await cache.GetAsync(package);
+        Assert.Equal(AppLogoCache.Capacity + 2, calls);
+    }
+
+    [Fact]
     public async Task ConcurrentLogoRequestsShareWorkAndFailuresFallBackWithoutBlockingOtherRows()
     {
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var complete = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var calls = 0;
-        var cache = new PackageLogos(async (_, token) =>
+        var cache = new AppLogoCache(async (_, token) =>
         {
             if (Interlocked.Increment(ref calls) == 2) started.SetResult();
             await complete.Task.WaitAsync(token);

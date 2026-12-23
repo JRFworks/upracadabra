@@ -11,11 +11,18 @@ public sealed class BoundedMetadataClient : IDisposable
         "https://api.github.com/repos/notepad-plus-plus/notepad-plus-plus/releases/latest",
         "https://api.github.com/repos/keepassxreboot/keepassxc/releases/latest",
         "https://api.github.com/repos/PowerShell/PowerShell/releases/latest", .. AdobeReleases.Endpoints,
-        .. DesktopReleases.Endpoints, WindowsPublisherReleases.PythonFeed.AbsoluteUri, WindowsPublisherReleases.OfficeFeed.AbsoluteUri];
+        .. DesktopReleases.Endpoints, .. WindowsPublisherReleases.ListingEndpoints, WindowsPublisherReleases.PythonFeed.AbsoluteUri, WindowsPublisherReleases.OfficeFeed.AbsoluteUri];
     private readonly HttpClient http;
     private readonly TimeProvider clock;
     private readonly TimeSpan budget, lifetime;
     private readonly int limit;
+    internal bool AllowCombinedCatalog { get; init; }
+    private static HttpClientHandler Handler(DecompressionMethods compression = DecompressionMethods.None) =>
+        new() { AllowAutoRedirect = false, UseCookies = false, AutomaticDecompression = compression };
+
+    internal static BoundedMetadataClient ForDesktopCatalogs() =>
+        new(Handler(DecompressionMethods.GZip), maxBytes: 1048576, timeout: TimeSpan.FromSeconds(6))
+            { AllowCombinedCatalog = true };
     private readonly SemaphoreSlim concurrency = new(2);
     private readonly Dictionary<string, SemaphoreSlim> gates = AllowedEndpoints.ToDictionary(x => x, _ => new SemaphoreSlim(1), StringComparer.Ordinal);
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Entry> cache = new(StringComparer.Ordinal);
@@ -26,7 +33,7 @@ public sealed class BoundedMetadataClient : IDisposable
         clock = timeProvider ?? TimeProvider.System; budget = timeout ?? TimeSpan.FromSeconds(10); lifetime = cacheLifetime ?? TimeSpan.FromHours(6); limit = maxBytes;
         if (budget <= TimeSpan.Zero || budget > TimeSpan.FromSeconds(30) || lifetime <= TimeSpan.Zero || lifetime > TimeSpan.FromHours(6) || limit is < 16 or > 1048576)
             throw new ArgumentOutOfRangeException(nameof(timeout), "Metadata limits exceed the reviewed bounds.");
-        http = new HttpClient(handler ?? new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }, disposeHandler: true) { Timeout = Timeout.InfiniteTimeSpan };
+        http = new HttpClient(handler ?? Handler(), disposeHandler: true) { Timeout = Timeout.InfiniteTimeSpan };
     }
     public Task<MetadataDocument> GetAsync(Uri endpoint, CancellationToken cancellationToken)
         => GetAsync(endpoint, static (body, _) => { using var json = StrictMetadataJson.Parse(body); return json.RootElement.ValueKind == JsonValueKind.Object; }, cancellationToken);
@@ -53,7 +60,11 @@ public sealed class BoundedMetadataClient : IDisposable
             {
                 await concurrency.WaitAsync(linked.Token); acquired = true;
                 using var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
-                var html = endpoint.Host == "helpx.adobe.com";
+                // The larger allowance is limited to Blackmagic's combined
+                // catalog and applied to the decompressed bytes.
+                var bodyLimit = AllowCombinedCatalog && endpoint == WindowsPublisherReleases.ResolveFeed
+                    ? WindowsPublisherReleases.CombinedLimit : limit;
+                var html = endpoint.Host == "helpx.adobe.com" || WindowsPublisherReleases.IsListingPage(endpoint);
                 var plain = DesktopReleases.IsTextEndpoint(endpoint);
                 if (html)
                 {
@@ -75,15 +86,15 @@ public sealed class BoundedMetadataClient : IDisposable
                 }
                 if (response.StatusCode != HttpStatusCode.OK) return Failed(previous, endpoint, ObservationState.Failed, "Metadata service unavailable or redirect rejected.", TimeSpan.FromMinutes(1), cancellationToken);
                 var type = response.Content.Headers.ContentType?.MediaType;
-                if (response.Content.Headers.ContentLength is { } length && length > limit ||
+                if (response.Content.Headers.ContentLength is { } length && length > bodyLimit ||
                     (html ? type != "text/html" : plain ? type != "text/plain" : type is not ("application/json" or "application/vnd.github+json")))
                     return Failed(previous, endpoint, ObservationState.Failed, "Metadata payload size/type rejected.", TimeSpan.FromMinutes(1), cancellationToken);
                 using var body = new MemoryStream(); await using var input = await response.Content.ReadAsStreamAsync(linked.Token);
                 var buffer = new byte[8192]; int read;
-                while ((read = await input.ReadAsync(buffer.AsMemory(0, Math.Min(buffer.Length, limit + 1 - (int)body.Length)), linked.Token)) > 0)
+                while ((read = await input.ReadAsync(buffer.AsMemory(0, Math.Min(buffer.Length, bodyLimit + 1 - (int)body.Length)), linked.Token)) > 0)
                 {
                     body.Write(buffer, 0, read);
-                    if (body.Length > limit) return Failed(previous, endpoint, ObservationState.Failed, "Metadata payload exceeds size limit.", TimeSpan.FromMinutes(1), cancellationToken);
+                    if (body.Length > bodyLimit) return Failed(previous, endpoint, ObservationState.Failed, "Metadata payload exceeds size limit.", TimeSpan.FromMinutes(1), cancellationToken);
                 }
                 cancellationToken.ThrowIfCancellationRequested();
                 var bytes = body.ToArray(); var checkedAt = clock.GetUtcNow();

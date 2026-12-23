@@ -44,7 +44,7 @@ public sealed class AppBadge : FrameworkElement
         }
     }
 
-    internal static PackageLogos? Logos { get; set; }
+    internal static AppLogoCache? Logos { get; set; }
     private BitmapSource? packageLogo;
     private int logoGeneration;
 
@@ -62,7 +62,9 @@ public sealed class AppBadge : FrameworkElement
         packageLogo = null;
         InvalidateVisual();
         if (!IsVisible || Logos is not { } logos || SystemParameters.HighContrast ||
-            DataContext is not AppRow row || PackageLogoKey.For(row) is not { } key) return;
+            DataContext is not AppRow row || RowPresentation.HasOwnIcon(row, PackageFamily.Value)) return;
+        LogoKey? key = (LogoKey?)PackageLogoKey.For(row) ?? DesktopLogoKey.For(row);
+        if (key is null) return;
         var image = await logos.GetAsync(key);
         // WPF can reuse the same cell for another app while Windows is reading.
         if (generation != logoGeneration || !ReferenceEquals(row, DataContext) || image is null) return;

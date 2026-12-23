@@ -40,7 +40,7 @@ public partial class MainWindow
         // user scroll the underlying list, and Hide restores normal browsing.
         var reviewing = dock && content is ModalContent;
         ApplicationsGrid.IsEnabled = Toolbar.IsEnabled = ViewTabs.IsEnabled = HeaderTools.IsEnabled =
-            BatchBar.IsEnabled = ColumnTitles.IsEnabled = DetailsStrip.IsEnabled = !reviewing;
+            BatchBar.IsEnabled = ColumnTitles.IsEnabled = !reviewing;
         BrowsePanel.Visibility = dock ? Visibility.Collapsed : Visibility.Visible;
         DockFlow.Visibility = dock ? Visibility.Visible : Visibility.Collapsed;
         ModalLayer.Visibility = dock ? Visibility.Collapsed : Visibility.Visible;
@@ -61,7 +61,7 @@ public partial class MainWindow
             DockFlow.Visibility = Visibility.Collapsed;
             Inspector.VerticalAlignment = VerticalAlignment.Top;
             ApplicationsGrid.IsEnabled = Toolbar.IsEnabled = ViewTabs.IsEnabled = HeaderTools.IsEnabled =
-                BatchBar.IsEnabled = ColumnTitles.IsEnabled = DetailsStrip.IsEnabled = true;
+                BatchBar.IsEnabled = ColumnTitles.IsEnabled = true;
             BrowsePanel.Visibility = Visibility.Visible;
             UpdateDetailsVisibility();
         }

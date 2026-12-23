@@ -37,7 +37,6 @@ public partial class MainWindow
   Toolbar.Margin = new(0, 10 + space * 10, 0, 12 + space * 11);
   PageHeading.MaxWidth = size.Width < 780 ? Math.Max(0, size.Width - gutter * 2) : Math.Max(260, size.Width - 565);
   HeadingText.FontSize = 23 + Math.Round(7 * space);
-  DetailsStrip.MinHeight = 31 + Math.Round(9 * space);
   PanelTabs.Height = 38 + Math.Round(9 * space);
   UpdateDetailsVisibility();
   PositionUpdateHost();
@@ -68,10 +67,13 @@ public partial class MainWindow
  private void OnListSizeChanged(object sender, SizeChangedEventArgs e)
  {
   var width = e.NewSize.Width;
-  var columns = width >= 628;
+  // Keep the headings operable down to the minimum window width.
+  var columns = width >= 550;
+  Resources["NameColumnShare"] = new GridLength(width < 680 ? 8 : 10, GridUnitType.Star);
+  Resources["VersionFontSize"] = width < 680 ? 13d : 14d;
   ApplicationsGrid.HeadersVisibility = columns ? DataGridHeadersVisibility.Column : DataGridHeadersVisibility.None;
   ColumnTitles.Visibility = columns ? Visibility.Visible : Visibility.Collapsed;
-  var status = width < 435 ? 103 : width < 800 ? 136 : 158;
+  var status = width < 435 ? 103 : width < 628 ? 126 : width < 800 ? 136 : 158;
   StatusColumn.Width = new DataGridLength(status);
   TitleAction.Width = new(viewModel.ShowingSavedList ? 0 : status);
   UpdateIconWidth();
@@ -101,10 +103,7 @@ public partial class MainWindow
  private void UpdateSortLabels()
  {
   var saved = viewModel.ShowingSavedList;
-  var publisher = viewModel.IsSortedBy(AppSortColumn.Publisher, false) || viewModel.IsSortedBy(AppSortColumn.Publisher, true);
-  var first = publisher ? AppSortColumn.Publisher : AppSortColumn.Name;
-  ApplicationSort.Tag = first.ToString();
-  Label(ApplicationSort, publisher ? "Publisher" : "Application", first);
+  Label(ApplicationSort, "Application", AppSortColumn.Name);
   Label(InstalledSort, saved ? "Last seen" : "Installed", AppSortColumn.InstalledVersion);
   Label(AvailableSort, "Available", AppSortColumn.AvailableVersion);
   Label(ActionSort, viewModel.AllApps || activeUpdateProgress is not null ? "Status" : "Action", AppSortColumn.Status);
@@ -120,9 +119,6 @@ public partial class MainWindow
    button.SetResourceReference(ForegroundProperty, active ? "Gold" : "Muted");
    System.Windows.Automation.AutomationProperties.SetName(button,
        "Sort by " + sortName + state);
-   if (!active) return;
-   SortLabel.Text = $"{sortName}  {arrow}";
-   System.Windows.Automation.AutomationProperties.SetName(SortButton, "Sort apps by " + sortName + state);
   }
  }
 

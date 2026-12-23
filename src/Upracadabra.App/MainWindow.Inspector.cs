@@ -25,6 +25,14 @@ public partial class MainWindow
             : activeUpdateProgress is { Checking: true } ? "Checking installed versions"
             : activeUpdateProgress is not null ? "Updating apps" : count == 0 ? "App updates"
             : count == 1 ? "1 update available" : $"{count} updates available";
+        if (activeUpdateProgress is null && (viewModel.SourceFilter != UpdateSource.All || viewModel.CanClearSearch))
+        {
+            var total = viewModel.UpdatesOnly ? count : viewModel.TotalCount;
+            var noun = viewModel.UpdatesOnly ? (total == 1 ? "update" : "updates")
+                : viewModel.ShowingSavedList ? (total == 1 ? "saved app" : "saved apps")
+                : total == 1 ? "app" : "apps";
+            HeadingText.Text = $"{viewModel.GridRows.Count} of {total} {noun}";
+        }
         UpdateSearchShortcut();
         FilterLabel.Text = viewModel.SourceFilter switch
         {

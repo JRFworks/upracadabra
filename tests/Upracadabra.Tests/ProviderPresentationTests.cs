@@ -155,13 +155,9 @@ public sealed class ProviderPresentationTests
         var label=new RowConverter().Convert(row,typeof(string),"SecondaryVersion",System.Globalization.CultureInfo.InvariantCulture).ToString();
         Assert.Contains("158.0",label);Assert.Contains(relation==VersionRelation.Unknown?"Reference":"Latest observed",label);
     }
-    [Fact] public void ClickingTheNameAdvertisesAppDetailsAndDoesNotImplyAnExternalLink()
+    [Fact] public void StaleAppDetailsTellYouHowToCheckAgain()
     {
-        var row=Row();row=row with{Installed=row.Installed with{Name="Firefox - full untruncated fixture name"}};
-        var tip=new RowConverter().Convert(row,typeof(string),"ProductTip",System.Globalization.CultureInfo.InvariantCulture).ToString();
-        Assert.Contains(row.Installed.Name,tip);
-        Assert.Contains("details",tip);
-        Assert.DoesNotContain("https:",tip);
+        var row=Row();
         Assert.Contains("Check now",RowDetailsFormatter.NextStep(row with { IsStale = true },clock.GetUtcNow()));
     }
 

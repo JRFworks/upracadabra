@@ -21,7 +21,7 @@ public sealed class IndependentUiCompositionTests
         Assert.Contains("new MsiFamilyInventorySource()", File.ReadAllText(Path.Combine(Root(), "src/Upracadabra.App/App.xaml.cs")));
         var project = XDocument.Load(Path.Combine(Root(), "src/Upracadabra.App/Upracadabra.App.csproj"));
         var version = Assert.Single(project.Descendants("Version")).Value;
-        Assert.Equal("0.3.53-preview", version);
+        Assert.Equal("0.3.54-preview", version);
         var number = version.Split('-')[0];
         foreach (var script in new[] { "Pack.ps1", "Pack-Store.ps1" })
             Assert.Contains($"$Version='{number}'", File.ReadAllText(Path.Combine(Root(), "scripts", script)));
@@ -30,15 +30,18 @@ public sealed class IndependentUiCompositionTests
     {
         var document = XDocument.Load(Path.Combine(Root(), "src/Upracadabra.App/MainWindow.xaml"));
         XNamespace wpf = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
-        var menu = document.Descendants(wpf + "ContextMenu").Single(m => m.Attribute("Opened")?.Value == "OnSortOpened");
-        Assert.Empty(menu.Elements(wpf + "Separator"));
-        var items = menu.Elements(wpf + "MenuItem").ToList();
-        Assert.NotEmpty(items);
-        Assert.All(items, item =>
-        {
-            Assert.Equal("OnSortList", item.Attribute("Click")?.Value);
-            Assert.True(Enum.TryParse<AppSortColumn>(item.Attribute("Tag")?.Value, out _));
-        });
+        XNamespace xaml = "http://schemas.microsoft.com/winfx/2006/xaml";
+        var headers = document.Descendants(wpf + "Button")
+            .Where(element => (string?)element.Attribute("Style") == "{StaticResource ColumnTitle}");
+        Assert.Equal(new[] { "Name", "InstalledVersion", "AvailableVersion", "Status" },
+            headers.Select(item => (string?)item.Attribute("Tag")));
+        Assert.DoesNotContain("Publisher", Enum.GetNames<AppSortColumn>());
+        Assert.DoesNotContain(document.Descendants(), e => (string?)e.Attribute(xaml + "Name") is "DetailsStrip" or "SortButton");
+        var name = document.Descendants().Single(e => (string?)e.Attribute(xaml + "Name") == "AppName");
+        Assert.Equal(wpf + "TextBlock", name.Name);
+        Assert.Empty(name.Ancestors(wpf + "Button"));
+        Assert.Null(name.Attribute("Cursor"));
+        Assert.Null(name.Attribute("TextDecorations"));
     }
 
     [Fact] public void SkySpansTheClientAreaWhileTheListAndItsControlsShareOneFrame()
@@ -52,7 +55,7 @@ public sealed class IndependentUiCompositionTests
             e => e.Attribute("MaxWidth") != null || e.Attribute("Width") != null);
         var frame = Named("ContentFrame");
         Assert.DoesNotContain(frame, sky.Ancestors());
-        foreach (var name in new[] { "Toolbar", "ApplicationsGrid", "DetailsStrip" })
+        foreach (var name in new[] { "Toolbar", "ApplicationsGrid", "ColumnTitles" })
             Assert.Contains(frame, Named(name).Ancestors());
     }
 

@@ -22,6 +22,17 @@ public sealed class MsiFamilyInventorySource(IMsiFamilyApi? api = null, TimeSpan
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception error) { return new([], [$"Reviewed MSI family unavailable or budget exceeded (0x{error.HResult:X8}); other inventory retained."], DateTimeOffset.UtcNow); }
     }
+    // Only the registered machine product can supply its own icon. No MSI
+    // package is opened and no advertised component is requested.
+    public static string? MachineIcon(string key, string name, string publisher, string version, IMsiFamilyApi? api = null)
+    {
+        if (!Guid.TryParseExact(key, "B", out var product) || product == Guid.Empty) return null;
+        var code = product.ToString("B").ToUpperInvariant();
+        api ??= new WindowsMsiFamilyApi();
+        string? Query(string property) => api.ProductProperty(code, property);
+        return Query("State") == "5" && Query("InstalledProductName") == name && Query("Publisher") == publisher &&
+               Query("VersionString") == version ? Query("ProductIcon") : null;
+    }
     private InventorySnapshot Read(CancellationToken token)
     {
         var apps = new List<InstalledApp>(); var warnings = new List<string>(); var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -58,7 +69,7 @@ internal sealed class WindowsMsiFamilyApi : IMsiFamilyApi
     }
     public string? ProductProperty(string productCode, string property)
     {
-        if (property is not ("State" or "InstalledProductName" or "Publisher" or "VersionString")) throw new ArgumentException("Unreviewed MSI property.");
+        if (property is not ("State" or "InstalledProductName" or "Publisher" or "VersionString" or "ProductIcon")) throw new ArgumentException("Unreviewed MSI property.");
         var value = new StringBuilder(513); uint size = 513;
         var result = MsiGetProductInfoEx(productCode, null, 4, property, value, ref size);
         if (result == 1605) return null; // Not registered in the machine context.

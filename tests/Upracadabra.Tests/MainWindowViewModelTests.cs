@@ -18,7 +18,7 @@ public class MainWindowViewModelTests
         var vm=ViewModel;vm.SetSnapshot(Snapshot);var first=vm.VisibleApps;
         Assert.Same(first,vm.VisibleApps);vm.SelectedKey=MainWindowViewModel.RowKey(first[0]);Assert.Same(first,vm.VisibleApps);
         vm.SearchText="alpha";var filtered=vm.VisibleApps;Assert.NotSame(first,filtered);Assert.Single(filtered);Assert.Same(filtered,vm.VisibleApps);
-        vm.SetSort(AppSortColumn.Publisher,true);Assert.NotSame(filtered,vm.VisibleApps);
+        vm.SetSort(AppSortColumn.InstalledVersion,true);Assert.NotSame(filtered,vm.VisibleApps);
     }
     [Fact] public void SelectionOfALargeInventoryDoesNoProviderWorkAndKeepsOneProjection()
     {
@@ -74,7 +74,7 @@ public class MainWindowViewModelTests
         await vm.InitializeAsync();
         Assert.True(vm.OpenStartupInventory());
         Assert.True(vm.AllApps);
-        Assert.False(vm.StartupCoverageLimited);
+        Assert.Equal(0, vm.UnresolvedCount);
         Assert.False(vm.OpenStartupInventory());
         vm.UpdatesOnly = true;
         await vm.RefreshAsync();
@@ -93,7 +93,7 @@ public class MainWindowViewModelTests
         source.Unavailable = true;
         await vm.RefreshAsync();
         Assert.True(vm.OpenStartupInventory());
-        Assert.True(vm.StartupCoverageLimited);
+        Assert.Equal(vm.TotalCount, vm.UnresolvedCount);
         vm.UpdatesOnly = true;
         source.Empty = true;
         await vm.RefreshAsync();

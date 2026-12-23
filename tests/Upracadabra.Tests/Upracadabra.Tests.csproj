@@ -18,6 +18,7 @@
     <Compile Include="../../src/Upracadabra.App/UpdateProgressContent.cs" Link="UpdateProgressContent.cs" />
     <Compile Include="../../src/Upracadabra.App/AppArtwork.cs" Link="AppArtwork.cs" />
     <Compile Include="../../src/Upracadabra.App/AppBadge.cs" Link="AppBadge.cs" />
+    <Compile Include="../../src/Upracadabra.App/DesktopLogos.cs" Link="DesktopLogos.cs" />
     <Compile Include="../../src/Upracadabra.App/PackageLogos.cs" Link="PackageLogos.cs" />
     <Page Include="../../src/Upracadabra.App/UpdateAppCard.xaml" Link="UpdateAppCard.xaml" />
     <Compile Include="../../src/Upracadabra.App/UpdateAppCard.xaml.cs" Link="UpdateAppCard.xaml.cs" />

@@ -64,7 +64,7 @@ public sealed class RefreshCancellationNoticeTests
         Assert.True(vm.ShowRefreshCancelledNotice);
         fixture.Clock.Advance(TimeSpan.FromMilliseconds(4999));
         vm.ReevaluateFreshness();
-        vm.SetSort(AppSortColumn.Publisher, true);
+        vm.SetSort(AppSortColumn.InstalledVersion, true);
         Assert.True(vm.ShowRefreshCancelledNotice);
         var dismissed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         vm.PropertyChanged += (_, e) =>

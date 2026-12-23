@@ -7,7 +7,7 @@ param(
     [Parameter(Mandatory,ParameterSetName='Partner')][string]$PartnerIdentity,
     [Parameter(Mandatory,ParameterSetName='Partner')][version]$PackageVersion,
     [ValidatePattern('^(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\z')]
-    [string]$Version='0.3.53'
+    [string]$Version='0.3.54'
 )
 $ErrorActionPreference='Stop'
 if (@($Version.Split('.') | Where-Object { [int]$_ -gt 65535 }).Count) { throw 'Invalid Windows version.' }

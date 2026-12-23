@@ -12,7 +12,7 @@ using Xunit;
 
 namespace Upracadabra.Tests;
 
-public sealed class WindowsPublisherTests
+public sealed partial class WindowsPublisherTests
 {
     private const string Channel = "12345678-1234-4234-8234-123456789abc";
     private const string Cdn = "http://officecdn.microsoft.com/pr/" + Channel;
@@ -39,7 +39,7 @@ public sealed class WindowsPublisherTests
     private static InstalledApp Office => Registration("Microsoft 365 Apps for business - en-us",
         "Microsoft Corporation", "16.0.4000.100", "O365BusinessRetail - en-us");
 
-    private sealed class Feed(string body) : HttpMessageHandler
+    private sealed class Feed(string body, string mediaType = "application/json") : HttpMessageHandler
     {
         public List<Uri> Visits = [];
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
@@ -48,7 +48,7 @@ public sealed class WindowsPublisherTests
             Assert.Equal(HttpMethod.Get, request.Method);
             Assert.Null(request.Content);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-            { RequestMessage = request, Content = new StringContent(body, Encoding.UTF8, "application/json") });
+            { RequestMessage = request, Content = new StringContent(body, Encoding.UTF8, mediaType) });
         }
     }
 

@@ -85,19 +85,14 @@ public partial class MainWindow:Window
  {
   if(headerClosing || ModalActive || !viewModel.OpenStartupInventory()) return;
   RefreshButton.Focus();
-  var limited = viewModel.StartupCoverageLimited;
-  var summary = new ModalContent(limited ? "No updates confirmed" : "No updates found", confirmation: false)
+  var compared = viewModel.TotalCount > viewModel.UnresolvedCount;
+  var summary = new ModalContent(compared ? "No updates found" : "Couldn’t check for updates", confirmation: false)
   {
    PreferredWidth = 420
   };
-  var unresolved = viewModel.UnresolvedCount;
-  var compared = viewModel.TotalCount - unresolved;
-  if (unresolved == 0)
-   summary.Add(limited ? "Some checks were unavailable. See Scan details." : $"Checked {Apps(compared)}.");
-  else if (compared == 0)
-   summary.Add("We couldn’t compare any versions. See Scan details.");
-  else
-   summary.Add($"Compared versions for {compared} of {Apps(viewModel.TotalCount)}. See Scan details for the rest.");
+  summary.Add(compared
+   ? "You are up to date on all apps we were able to check! See scan details for more information."
+   : "We couldn’t compare any versions. See scan details for more information.");
   await ShowModalAsync(summary);
  }
  private async void OnRefresh(object sender,RoutedEventArgs e)
@@ -144,27 +139,12 @@ public partial class MainWindow:Window
   ScanDetailsButton.SetResourceReference(ForegroundProperty,partialStore?"Concern":"Gold");
   UpdateDetailsVisibility();
  }
- private void OnSortMenu(object sender,RoutedEventArgs e)
+ private void OnGridKeyDown(object sender, KeyEventArgs e)
  {
-  var menu=ApplicationsGrid.ContextMenu;
-  menu.PlacementTarget=(Button)sender;
-  menu.Placement=System.Windows.Controls.Primitives.PlacementMode.Top;
-  menu.IsOpen=true;
- }
- private void OnSortOpened(object sender, RoutedEventArgs e)
- {
-  var menu=(ContextMenu)sender;
-  foreach (var item in menu.Items.OfType<MenuItem>())
-  {
-   item.Visibility=viewModel.ShowingSavedList && item.Tag is "Status" or "AvailableVersion" ? Visibility.Collapsed : Visibility.Visible;
-   item.IsChecked = item.Tag is string key && Enum.TryParse<AppSortColumn>(key, out var sort)
-    && viewModel.IsSortedBy(sort, item.CommandParameter is "Descending");
-  }
- }
- private void OnSortList(object sender,RoutedEventArgs e)
- {
-  if(sender is MenuItem { Tag: string key } item && Enum.TryParse<AppSortColumn>(key,out var sort))
-   viewModel.SetSort(sort, item.CommandParameter is "Descending");
+  if (e.Key != Key.Enter || Keyboard.Modifiers != ModifierKeys.None || !viewModel.HasVisibleSelection ||
+      Keyboard.FocusedElement is not (DataGridCell or DataGridRow or DataGrid)) return;
+  e.Handled = true;
+  OnAppDetails(AppDetailsButton, e);
  }
  private void OnRowPointerDown(object sender,MouseButtonEventArgs e)
  {
@@ -257,7 +237,7 @@ public partial class MainWindow:Window
    }
    if (viewModel.StoreLimits.Length > 0) Summary(viewModel.StoreLimits, 14, false, 6);
    if (viewModel.CoverageSummary.Length > 0)
-    Summary("Store matches  ·  " + viewModel.CoverageSummary, 13, true);
+    report.Add("Microsoft Store returned update status  ·  " + viewModel.CoverageSummary);
    if (viewModel.LastTimings is { } times)
    {
     var stages = new StackPanel();
