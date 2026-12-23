@@ -8,8 +8,7 @@ using Upracadabra.Core.Catalog;
 
 namespace Upracadabra.App;
 
-// Bundled artwork only. Rendering a row never opens an executable, a
-// registry-supplied icon path or a network resource. These are visual hints.
+// A local package logo, bundled art or initials. Presentation only.
 public sealed class AppBadge : FrameworkElement
 {
     private static readonly string[] Tints = ["#414176", "#265670", "#534277", "#22585C", "#62405D", "#654836"];
@@ -45,11 +44,30 @@ public sealed class AppBadge : FrameworkElement
         }
     }
 
+    internal static PackageLogos? Logos { get; set; }
+    private BitmapSource? packageLogo;
+    private int logoGeneration;
+
     public AppBadge()
     {
         RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.HighQuality);
-        DataContextChanged += (_,_) => InvalidateVisual();
+        DataContextChanged += (_,_) => RequestLogo();
+        IsVisibleChanged += (_,_) => RequestLogo();
         SetResourceReference(TextElement.ForegroundProperty, "Ink");
+    }
+
+    private async void RequestLogo()
+    {
+        var generation = ++logoGeneration;
+        packageLogo = null;
+        InvalidateVisual();
+        if (!IsVisible || Logos is not { } logos || SystemParameters.HighContrast ||
+            DataContext is not AppRow row || PackageLogoKey.For(row) is not { } key) return;
+        var image = await logos.GetAsync(key);
+        // WPF can reuse the same cell for another app while Windows is reading.
+        if (generation != logoGeneration || !ReferenceEquals(row, DataContext) || image is null) return;
+        packageLogo = image;
+        InvalidateVisual();
     }
 
     protected override void OnRender(DrawingContext dc)
@@ -63,6 +81,14 @@ public sealed class AppBadge : FrameworkElement
         {
             dc.DrawRoundedRectangle(Brush("#242040"), null, tile, 13, 13);
             dc.DrawImage(icon, new Rect(3, 3, 42, 42));
+            return;
+        }
+        if (!highContrast && packageLogo is not null)
+        {
+            var scale = 48d / Math.Max(packageLogo.PixelWidth, packageLogo.PixelHeight);
+            var width = packageLogo.PixelWidth * scale;
+            var height = packageLogo.PixelHeight * scale;
+            dc.DrawImage(packageLogo, new Rect((48 - width) / 2, (48 - height) / 2, width, height));
             return;
         }
         if (!highContrast && (row.Installed.PackageFamilyName?.ToLowerInvariant() is "openai.codex_2p2nqsd0c76g0" or "openai.chatgpt-desktop_2p2nqsd0c76g0")

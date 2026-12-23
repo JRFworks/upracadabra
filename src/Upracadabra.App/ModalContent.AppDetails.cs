@@ -181,12 +181,6 @@ internal sealed partial class ModalContent
         }
         technical.Children.Add(table);
         var tools = new WrapPanel { Margin = new(0, 6, 0, 0) };
-        var copy = new Button { Content = "Copy details", HorizontalAlignment = HorizontalAlignment.Left,
-            MinHeight = 30, Padding = new(10, 4, 10, 4), Margin = new(0, 0, 8, 0), FontSize = 13 };
-        AutomationProperties.SetName(copy, "Copy technical details for " + title);
-        copy.SetResourceReference(ForegroundProperty, "Gold");
-        copy.Click += (_, e) => { e.Handled = true; TryCopy(copy, () => RowDetailsFormatter.Facts(row, now)); };
-        tools.Children.Add(copy);
         if (openProduct is not null && AppDetailsAction.ProductPage(row, now) is { } product && (inline || product != action.Page))
         {
             var link = new Button { Content = "Publisher website  ↗", ToolTip = product.AbsoluteUri,
@@ -206,8 +200,12 @@ internal sealed partial class ModalContent
             }
             else tools.Children.Add(link);
         }
-        technical.Children.Add(tools);
-        panel.Body.Children.Add(Disclosure("Technical details", technical));
+        if (tools.Children.Count > 0) technical.Children.Add(tools);
+        var disclosure = Disclosure("Technical details", technical);
+        var copy = CopyButton("Copy technical details for " + title, () => RowDetailsFormatter.Facts(row, now));
+        copy.Margin = new(4, 0, 0, 0);
+        disclosure.Tag = copy;
+        panel.Body.Children.Add(disclosure);
         return panel;
 
         static Expander Disclosure(string heading, UIElement content)

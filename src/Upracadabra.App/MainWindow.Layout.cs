@@ -21,7 +21,7 @@ public partial class MainWindow
   var size = e.NewSize;
   var gutter = Math.Clamp(Math.Round((size.Width - 1040) * .055 + 20), 12, 112);
   var space = Math.Clamp((size.Height - 624) / 276, 0, 1);
-  Workspace.Margin = new(gutter, 0, gutter, 0);
+  Workspace.Margin = new(gutter, 0, gutter, 10 + Math.Round(space * 10));
   HeaderRow.Margin = new(gutter, 0, 142, 0);
   Masthead.Height = new(52 + Math.Round(16 * space));
   Wordmark.Height = size.Width < 660 ? 27 : 40 + Math.Round(14 * space);
@@ -33,7 +33,6 @@ public partial class MainWindow
   BatchBar.Padding = new(9, 5 + Math.Round(space * 4), 13, 5 + Math.Round(space * 4));
   UpdateAllButton.MinHeight = 31 + Math.Round(space * 4);
   ColumnTitles.Height = 33 + Math.Round(space * 9);
-  MachineLabel.Text = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000) ? "This PC   ·   Windows 11" : "This PC   ·   Windows 10";
   WindowControls.Margin = new(0, (Masthead.Height.Value - 34) / 2, 4, 0);
   Toolbar.Margin = new(0, 10 + space * 10, 0, 12 + space * 11);
   PageHeading.MaxWidth = size.Width < 780 ? Math.Max(0, size.Width - gutter * 2) : Math.Max(260, size.Width - 565);
@@ -87,6 +86,45 @@ public partial class MainWindow
 
  private void UpdateSearchShortcut() => SearchShortcut.Visibility =
      !viewModel.CanClearSearch && SearchArea.ActualWidth > 190 ? Visibility.Visible : Visibility.Collapsed;
+
+ private void OnGridViewportChanged(object sender, ScrollChangedEventArgs e)
+ {
+  // The header lives outside the virtualized rows. Match the actual viewport
+  // when the scrollbar appears, disappears or changes width with system scaling.
+  if (e.OriginalSource is not ScrollViewer viewer || e.ViewportWidth <= 0 ||
+      e.ViewportWidthChange == 0 && e.ExtentHeightChange == 0) return;
+  var inset = viewer.ComputedVerticalScrollBarVisibility == Visibility.Visible
+      ? Math.Clamp(viewer.ActualWidth - e.ViewportWidth, 0, 40) : 0;
+  HeaderCells.Margin = new Thickness(0, 0, inset, 0);
+ }
+
+ private void UpdateSortLabels()
+ {
+  var saved = viewModel.ShowingSavedList;
+  var publisher = viewModel.IsSortedBy(AppSortColumn.Publisher, false) || viewModel.IsSortedBy(AppSortColumn.Publisher, true);
+  var first = publisher ? AppSortColumn.Publisher : AppSortColumn.Name;
+  ApplicationSort.Tag = first.ToString();
+  Label(ApplicationSort, publisher ? "Publisher" : "Application", first);
+  Label(InstalledSort, saved ? "Last seen" : "Installed", AppSortColumn.InstalledVersion);
+  Label(AvailableSort, "Available", AppSortColumn.AvailableVersion);
+  Label(ActionSort, viewModel.AllApps || activeUpdateProgress is not null ? "Status" : "Action", AppSortColumn.Status);
+
+  void Label(Button button, string label, AppSortColumn column)
+  {
+   var descending = viewModel.IsSortedBy(column, true);
+   var active = descending || viewModel.IsSortedBy(column, false);
+   var arrow = descending ? "↓" : "↑";
+   var state = active ? ", sorted " + (descending ? "descending" : "ascending") : "";
+   var sortName = column == AppSortColumn.Name ? "App name" : label;
+   button.Content = active ? $"{label}  {arrow}" : label;
+   button.SetResourceReference(ForegroundProperty, active ? "Gold" : "Muted");
+   System.Windows.Automation.AutomationProperties.SetName(button,
+       "Sort by " + sortName + state);
+   if (!active) return;
+   SortLabel.Text = $"{sortName}  {arrow}";
+   System.Windows.Automation.AutomationProperties.SetName(SortButton, "Sort apps by " + sortName + state);
+  }
+ }
 
  private void OnColumnSort(object sender, RoutedEventArgs e)
  {

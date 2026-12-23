@@ -79,6 +79,26 @@ public partial class MainWindow:Window
   if(IsHarness){await RunSmokeAsync();return;}
 #endif
   await viewModel.InitializeAsync();
+  await ShowStartupResultAsync();
+ }
+ private async Task ShowStartupResultAsync()
+ {
+  if(headerClosing || ModalActive || !viewModel.OpenStartupInventory()) return;
+  RefreshButton.Focus();
+  var limited = viewModel.StartupCoverageLimited;
+  var summary = new ModalContent(limited ? "No updates confirmed" : "No updates found", confirmation: false)
+  {
+   PreferredWidth = 420
+  };
+  var unresolved = viewModel.UnresolvedCount;
+  var compared = viewModel.TotalCount - unresolved;
+  if (unresolved == 0)
+   summary.Add(limited ? "Some checks were unavailable. See Scan details." : $"Checked {Apps(compared)}.");
+  else if (compared == 0)
+   summary.Add("We couldn’t compare any versions. See Scan details.");
+  else
+   summary.Add($"Compared versions for {compared} of {Apps(viewModel.TotalCount)}. See Scan details for the rest.");
+  await ShowModalAsync(summary);
  }
  private async void OnRefresh(object sender,RoutedEventArgs e)
  {if(viewModel.IsUpdatingApp||viewModel.HasUpdateCommand)return;AppUpdateBanner.Visibility=Visibility.Collapsed;if(viewModel.RefreshOperationActive)viewModel.CancelRefresh();else await viewModel.RefreshAsync();}
@@ -136,7 +156,7 @@ public partial class MainWindow:Window
   var menu=(ContextMenu)sender;
   foreach (var item in menu.Items.OfType<MenuItem>())
   {
-   item.Visibility=viewModel.ShowingSavedList && item.Tag is "Status" ? Visibility.Collapsed : Visibility.Visible;
+   item.Visibility=viewModel.ShowingSavedList && item.Tag is "Status" or "AvailableVersion" ? Visibility.Collapsed : Visibility.Visible;
    item.IsChecked = item.Tag is string key && Enum.TryParse<AppSortColumn>(key, out var sort)
     && viewModel.IsSortedBy(sort, item.CommandParameter is "Descending");
   }
@@ -207,19 +227,27 @@ public partial class MainWindow:Window
  {
   if (ModalActive || headerClosing || viewModel.RefreshOperationActive) return;
   var details = new ModalContent("Scan details", confirmation: false) { PreferredWidth = 500 };
-  details.Add(viewModel.InventorySummary);
+  // Build the clipboard summary from the same labels as the dialog,
+  // including collapsed timings. Do not include the inventory or debug log.
+  var report = new List<string> { details.Heading };
+  void Summary(string message, double size = 14, bool muted = false, double top = 0)
+  {
+   report.Add(message);
+   details.Add(message, size, muted, top);
+  }
+  Summary(viewModel.InventorySummary);
   if (viewModel.ShowingSavedList)
   {
    if (viewModel.RegistrationCount > viewModel.TotalCount)
-    details.Add($"{viewModel.RegistrationCount} registrations  ·  {viewModel.RegistrationCount - viewModel.TotalCount} grouped with apps", 13, true);
-   details.Add("Select Check now to check for updates.", 14, true, 6);
+    Summary($"{viewModel.RegistrationCount} registrations  ·  {viewModel.RegistrationCount - viewModel.TotalCount} grouped with apps", 13, true);
+   Summary("Select Check now to check for updates.", 14, true, 6);
   }
   else if (viewModel.LastCheckedAt is not null)
   {
    var missing = viewModel.UnresolvedCount;
    if (missing > 0)
    {
-    details.Add($"No version result for {missing} " + (missing == 1 ? "app" : "apps"), 15, false, 9);
+    Summary($"Couldn’t compare versions for {missing} " + (missing == 1 ? "app" : "apps"), 15, false, 9);
     var breakdown = new StackPanel();
     foreach (var (label, count) in viewModel.UnresolvedReasons)
      breakdown.Children.Add(Line(label, count.ToString()));
@@ -227,13 +255,15 @@ public partial class MainWindow:Window
     box.SetResourceReference(BackgroundProperty, "Surface");
     details.Body.Children.Add(box);
    }
-   if (viewModel.StoreLimits.Length > 0) details.Add(viewModel.StoreLimits, 14, false, 6);
+   if (viewModel.StoreLimits.Length > 0) Summary(viewModel.StoreLimits, 14, false, 6);
    if (viewModel.CoverageSummary.Length > 0)
-    details.Add("Store matches  ·  " + viewModel.CoverageSummary, 13, true);
+    Summary("Store matches  ·  " + viewModel.CoverageSummary, 13, true);
    if (viewModel.LastTimings is { } times)
    {
     var stages = new StackPanel();
     var total = times.Inventory + times.Source + times.Comparison + times.StoreWait + times.Desktop + times.Revalidation;
+    var timingLabel = $"Scan time  ·  {total.TotalSeconds:0.0} s";
+    report.Add(timingLabel);
     void Duration(string label, TimeSpan duration)
     {
      if (duration.TotalSeconds >= .05) stages.Children.Add(Line(label, $"{duration.TotalSeconds:0.0} s"));
@@ -251,17 +281,23 @@ public partial class MainWindow:Window
     stages.Children.Add(Line("Registrations", times.Installations.ToString()));
     if (retained > 0) stages.Children.Add(Line("Kept from last scan", retained.ToString()));
     if (grouped > 0) stages.Children.Add(Line("Grouped with apps", grouped.ToString()));
-    var timing = new Expander { Header = $"Scan time  ·  {total.TotalSeconds:0.0} s", FontSize = 14,
+    var timing = new Expander { Header = timingLabel, FontSize = 14,
         Content = stages, Margin = new(0, 8, 0, 0) };
     timing.SetResourceReference(StyleProperty, "DetailToggle");
     details.Body.Children.Add(timing);
    }
   }
-  foreach (var notice in viewModel.MainWarnings) details.Add(notice, 13, true, 6);
+  var warnings = viewModel.MainWarnings;
+  foreach (var notice in warnings) details.Add(notice, 13, true, 6);
+  // Provider warnings can contain identifiers or paths. Keep the clipboard
+  // report aggregate even when the dialog has a detailed warning.
+  if (warnings.Count > 0) report.Add($"Additional warnings  {warnings.Count}");
+  details.AddHeadingCopy("Copy scan details to clipboard", () => string.Join(Environment.NewLine, report));
   await ShowModalAsync(details);
 
-  static DockPanel Line(string label, string value)
+  DockPanel Line(string label, string value)
   {
+   report.Add($"{label}  {value}");
    var line = new DockPanel { Margin = new(0, 3, 0, 3) };
    var count = new TextBlock { Text = value, FontWeight = FontWeights.SemiBold, FontSize = 14, Margin = new(12, 0, 0, 0) };
    DockPanel.SetDock(count, Dock.Right);

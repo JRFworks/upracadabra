@@ -23,6 +23,7 @@ public static class RowDetailsFormatter
         }
         Add("App", app.Name);
         Add("Publisher", app.Publisher);
+        if (row.FrameworkRelease is not null) Add("Package build", app.InstalledVersion);
         Add(row.IsStale ? "Last seen" : "Installed", RowPresentation.InstalledVersion(row));
         if (RowPresentation.HasVisibleAvailableVersion(row, now) && !row.IsStale)
             Add(RowPresentation.IsIndependentReference(row, now) && !RowPresentation.CanReviewHere(row, now)
@@ -119,6 +120,7 @@ public static class RowDetailsFormatter
             };
         }
         if (row.SharedRuntimeReason is { } reason) return reason;
+        if (row.FrameworkRelease is not null) return RowPresentation.AutomaticUpdateReason(row, now);
         if (row.SharedOfficeUpdate) return "The Office update covers this app too.";
         var store = Core.Store.StorePreferencePolicy.GetOpinion(row, now);
         if (store == Core.Store.StoreCheckOutcome.UpdateAvailable)
@@ -146,6 +148,9 @@ public static class RowDetailsFormatter
             return "Microsoft’s download is the same version as this runtime or older.";
         if (row.Catalog.RuntimeDownload is not null && row.Status == AppStatus.UnknownVersion)
             return "Microsoft’s download version couldn’t be verified. Select Check now to try again.";
+        if (RowPresentation.IsIndependentReference(row, now) &&
+            row.Catalog.DisplayLatest?.Binding is { ProviderId: MozillaReleaseProvider.Id, ComparisonSupported: false })
+            return "We couldn’t confirm this copy’s release channel. In Firefox, open Help → About Firefox to check for updates.";
         if (RowPresentation.IsIndependentReference(row, now))
             return row.Catalog.DisplayLatest!.Binding.ComparisonSupported
                 ? "We couldn’t compare this release with your installed version. It’s shown for reference only."

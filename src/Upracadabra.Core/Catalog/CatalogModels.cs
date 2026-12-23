@@ -62,6 +62,8 @@ public sealed record AppRow(InstalledApp Installed, CatalogResult Catalog, AppSt
     public IReadOnlyList<RelatedRegistration> Related { get; init; } = [];
     // Computed for the current inventory view only. Never persisted or used to redirect an update.
     [System.Text.Json.Serialization.JsonIgnore]
+    public string? FrameworkRelease { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
     public string? SharedRuntimeReason { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public bool SharedRuntimeListedSeparately => SharedRuntimeReason is not null;

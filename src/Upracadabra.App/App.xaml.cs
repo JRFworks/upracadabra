@@ -77,6 +77,7 @@ public partial class App : Application
         if (smoke) window.Title = "Upracadabra! - native UI validation";
         if(app.OwnerUiProfile=="minimum")window.SourceInitialized+=(_,_)=>{window.Width=window.MinWidth;window.Height=window.MinHeight;};
 #else
+        AppBadge.Logos = new(PackageLogos.ReadWindowsLogoAsync);
         var backend = CreateProductionUpdateBackend(enableRecovery:true);
         var window = new MainWindow(CreateProductionViewModel(data), appUpdateBackend:backend);
 #endif
@@ -195,6 +196,6 @@ public partial class App : Application
         Paint("HeaderHover", "#293B61", "#263C62", background);
         Paint("Honey", "#FFE09B", "#FFE09B", highlight);
         Paint("OnHoney", "#142042", "#142042", onHighlight);
-        Paint("Thumb", "#94A8C5", "#536887", text);
+        Paint("Thumb", "#778AA8", "#7388A8", text);
     }
 }

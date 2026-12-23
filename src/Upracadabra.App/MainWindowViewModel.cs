@@ -134,7 +134,7 @@ public sealed partial class MainWindowViewModel(RefreshCoordinator coordinator, 
     public string RefreshMessage { get; private set; } = "Ready";
     public IReadOnlyList<string> CoverageWarnings => (snapshot?.CoverageWarnings ?? []).Concat(cacheRecoveryIssue is null?[]:[cacheRecoveryIssue]).Concat(dependencyRefreshIssue is {} issue?[issue]:NativeReadsPaused?[RefreshMessage]:[]).Concat(activationRefreshIssue is null?[]:[activationRefreshIssue]).Concat(completionRefreshIssue is null?[]:[completionRefreshIssue]).ToArray();
     private static bool IsUnverified(AppRow row) => row.IsStale || row.Status is AppStatus.Unmatched or AppStatus.Ambiguous
-        or AppStatus.UnknownVersion or AppStatus.CheckFailed or AppStatus.NotChecked;
+        or AppStatus.CheckFailed or AppStatus.NotChecked || row.Status == AppStatus.UnknownVersion && row.FrameworkRelease is null;
     public int UnresolvedCount => overview.Count(IsUnverified);
     public IReadOnlyDictionary<string, int> UnresolvedReasons => overview.Where(IsUnverified)
         .GroupBy(row => row switch
@@ -145,9 +145,11 @@ public sealed partial class MainWindowViewModel(RefreshCoordinator coordinator, 
             _ when RowPresentation.IsDesktopPreview(row) => "Local preview",
             { Status: AppStatus.Unmatched } when Core.Inventory.InstalledComponent.Identify(row.Installed) is not null
                 => "Windows or app components",
-            { Status: AppStatus.Ambiguous or AppStatus.UnknownVersion } => "Unclear version or edition",
             _ when string.IsNullOrWhiteSpace(row.Installed.InstalledVersion)
                 || row.Installed.InstalledVersion.Equals("unknown", StringComparison.OrdinalIgnoreCase) => "Missing installed version",
+            { Status: AppStatus.UnknownVersion, Catalog.DisplayLatest.Binding: {
+                IndependentIdentity: true, ComparisonSupported: false } } => "Release channel unconfirmed",
+            { Status: AppStatus.Ambiguous or AppStatus.UnknownVersion } => "Unclear version or edition",
             _ => "No matching source"
         }).OrderByDescending(group => group.Count()).ToDictionary(group => group.Key, group => group.Count());
     public string UpdatesBadge => ShowingSavedList || snapshot is null ? "–" : UpdateCount.ToString();
@@ -328,15 +330,23 @@ public sealed partial class MainWindowViewModel(RefreshCoordinator coordinator, 
             var now = clock.GetUtcNow();
             bool Matches(AppRow row) => new[] { RowPresentation.Title(row, now), row.Installed.Name,
                 row.Installed.Publisher, row.Installed.CatalogPackageId, row.Catalog.Latest?.PackageId,
-                row.Installed.PackageFamilyName, row.Installed.InstalledVersion }
+                row.Installed.PackageFamilyName, row.Installed.InstalledVersion, row.FrameworkRelease }
                 .Any(value => value?.Contains(query, StringComparison.CurrentCultureIgnoreCase) == true);
             var rows = (UpdatesOnly ? DetectedUpdates : overview)
                 .Where(row => SourceFilter == UpdateSource.All || SourceOf(row, now) == SourceFilter)
                 .Where(row => query.Length == 0 || Matches(row) || !UpdatesOnly && row.Related.Any(x => Matches(x.Row))
                     || UpdatesOnly && row.OfficeProducts.Any(name => name.Contains(query, StringComparison.CurrentCultureIgnoreCase))).ToList();
+            // A live action label may involve multiple policy checks. Resolve it
+            // just once per row, with a common timestamp for the whole sort.
+            Dictionary<AppRow, string>? labels = null;
+            if (sortColumn == AppSortColumn.Status)
+            {
+                labels = new(ReferenceEqualityComparer.Instance);
+                foreach (var row in rows) labels[row] = StatusLabel(row, now);
+            }
             rows.Sort((left, right) =>
             {
-                var a = SortValue(left); var b = SortValue(right);
+                var a = labels?[left] ?? SortValue(left); var b = labels?[right] ?? SortValue(right);
                 if (sortColumn is AppSortColumn.InstalledVersion or AppSortColumn.AvailableVersion)
                 {
                     var unresolvedA = UnresolvedSortVersion(left, a); var unresolvedB = UnresolvedSortVersion(right, b);
@@ -375,7 +385,7 @@ public sealed partial class MainWindowViewModel(RefreshCoordinator coordinator, 
         var uptime = TimeSpan.FromMilliseconds(Environment.TickCount64);
         var rows = source.Select(ProtectCompletedRow).Select(ProtectActivatedRow)
             .Select(row => row with { FollowUp = InstallFollowUp.For(row, previousAttempts, now, uptime),
-                SharedRuntimeReason = null, SharedOfficeUpdate = false, OfficeProducts = [], InstallationLabel = null, Related = [], Catalog = row.Catalog with {
+                SharedRuntimeReason = null, FrameworkRelease = null, SharedOfficeUpdate = false, OfficeProducts = [], InstallationLabel = null, Related = [], Catalog = row.Catalog with {
                 Link = OfficialPagePolicy.Sanitize(row), ProductPage = ProductPagePolicy.Sanitize(row,now),
                 Latest = row.Catalog.Latest is { } latest ? latest with { InstallerUri = null } : null } }).ToArray();
         var runtimes = rows.Where(row => row.Status == AppStatus.UpdateAvailable && row.Catalog.Latest is { } release
@@ -391,6 +401,7 @@ public sealed partial class MainWindowViewModel(RefreshCoordinator coordinator, 
                 rows[Array.IndexOf(rows, legacy)] = legacy with {
                     SharedRuntimeReason = "This older entry shares the runtime listed in Updates. It needs no separate download." };
         }
+        WindowsAppRuntimeReleases.DescribeInstalled(rows, now);
         GroupFrameworkOffers(rows, now);
         GroupOfficeOffers(rows, now);
         return rows;
@@ -727,6 +738,21 @@ public sealed partial class MainWindowViewModel(RefreshCoordinator coordinator, 
         if (Options.AtStartup) await RefreshAsync();
         else if (snapshot is not null) { AllApps = true; RefreshMessage = "Showing saved inventory"; }
     }
+
+    // Only the window's startup path calls this. A later Check now, a saved
+    // snapshot or an empty filtered view must never move the user's tab.
+    internal bool OpenStartupInventory()
+    {
+        if (!Options.AtStartup || ShowingSavedList || !UpdatesOnly || RefreshOperationActive
+            || !AreUpdateActionsEnabled || CanClearSearch || SourceFilter != UpdateSource.All
+            || LastTimings is not { Installations: > 0 } || TotalCount == 0 || UpdateCount != 0
+            || snapshot is null || snapshot.Rows.All(row => row.IsStale)) return false;
+        AllApps = true;
+        return true;
+    }
+
+    internal bool StartupCoverageLimited => PartialStoreScan || MainWarnings.Count != 0
+        || UnresolvedCount >= TotalCount || snapshot?.Complete != true;
 
     private readonly Dictionary<string,AppRow> completedRows=new(StringComparer.Ordinal);
     private Task? completionRefreshTask;
@@ -1072,8 +1098,14 @@ public sealed partial class MainWindowViewModel(RefreshCoordinator coordinator, 
             PropertyChanged?.Invoke(this, new(nameof(Plan)));
         }
     }
+    private static string StatusLabel(AppRow row, DateTimeOffset now) =>
+        RowPresentation.CanReviewOwnUpdate(row, now) || RowPresentation.CanReviewHere(row, now)
+            ? RowPresentation.NativeActionLabel(row)
+            : RowPresentation.HasPageAction(row, now) ? AppDetailsAction.For(row, now).Label.TrimEnd('↗', ' ')
+            : RowPresentation.Status(row, now);
+
     private string SortValue(AppRow row) => sortColumn switch { AppSortColumn.Name => RowPresentation.Title(row, clock.GetUtcNow()), AppSortColumn.Publisher => row.Installed.Publisher,
-        AppSortColumn.Status => row.Status.ToString(), AppSortColumn.InstalledVersion => RowPresentation.InstalledVersion(row), _ => RowPresentation.AvailableVersion(row, clock.GetUtcNow()) };
+        AppSortColumn.InstalledVersion => RowPresentation.InstalledVersion(row), _ => RowPresentation.AvailableVersion(row, clock.GetUtcNow()) };
 
     private bool UnresolvedSortVersion(AppRow row, string value) => string.IsNullOrWhiteSpace(value) || value.Equals("unknown", StringComparison.OrdinalIgnoreCase)
         || !value.Any(char.IsDigit) || (sortColumn == AppSortColumn.InstalledVersion ? row.Installed.ConflictingVersions : RowPresentation.CanReviewHere(row,clock.GetUtcNow()) ? false : row.Catalog.DisplayLatest is { } display ? display.Relation == VersionRelation.Unknown : !row.Catalog.CandidatesComparable || row.Catalog.Relation == VersionRelation.Unknown);

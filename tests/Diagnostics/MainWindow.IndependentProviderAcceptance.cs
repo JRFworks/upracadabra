@@ -102,8 +102,8 @@ public partial class MainWindow
                     var technical = currentModal!.Body.Children.OfType<Expander>().Single(e => Equals(e.Header, "Technical details"));
                     technical.IsExpanded = true;
                     await Idle();
-                    Require(Descendants(technical).OfType<Button>().Any(b => Equals(b.Content, "Copy details") && b.IsVisible),
-                        item.Name + ": only expanded facts expose the copy button");
+                    Require(technical.Tag is Button { IsVisible: true, IsEnabled: true },
+                        item.Name + ": the header offers a copy action");
                 }
                 File.WriteAllText(Path.Combine(directory, "independent-" + item.Name + "-details.txt"), RowDetailsFormatter.Format(row));
                 await Capture("independent-" + item.Name); CompleteModal(false); await Idle();

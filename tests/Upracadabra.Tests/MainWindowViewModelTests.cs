@@ -55,6 +55,51 @@ public class MainWindowViewModelTests
         Assert.False(vm.VisibleApps[0].IsStale); Assert.False(vm.TryGetDownloadUri(MainWindowViewModel.RowKey(row),out _)); vm.CancelRefresh(); await refresh;
         Assert.Equal("alpha", Assert.Single(vm.VisibleApps).Installed.Identity);
     }
+    private sealed class StartupFixture : IInventoryReader, ICatalogResolver
+    {
+        public bool Empty, Unavailable, Newer;
+        public Task<InventorySnapshot> ReadAsync(CancellationToken ct) =>
+            Task.FromResult(new InventorySnapshot(Empty ? [] : [Snapshot.Rows[0].Installed], [], DateTimeOffset.UtcNow));
+        public Task<CatalogResult> ResolveAsync(InstalledApp app, CancellationToken ct) => Task.FromResult(Unavailable
+            ? new CatalogResult(MatchConfidence.None, CheckOutcome.Unmatched, null, VersionRelation.Unknown, DateTimeOffset.UtcNow, "fixture")
+            : Snapshot.Rows[0].Catalog with { Relation = Newer ? VersionRelation.Greater : VersionRelation.Equal });
+    }
+
+    [Fact]
+    public async Task StartupLandingRequiresANewUnfilteredScanWithNoUpdates()
+    {
+        var source = new StartupFixture();
+        var vm = new MainWindowViewModel(new RefreshCoordinator(source, source));
+        Assert.False(vm.OpenStartupInventory());
+        await vm.InitializeAsync();
+        Assert.True(vm.OpenStartupInventory());
+        Assert.True(vm.AllApps);
+        Assert.False(vm.StartupCoverageLimited);
+        Assert.False(vm.OpenStartupInventory());
+        vm.UpdatesOnly = true;
+        await vm.RefreshAsync();
+        Assert.True(vm.UpdatesOnly);
+        vm.SearchText = "Nothing";
+        Assert.False(vm.OpenStartupInventory());
+        vm.SearchText = "";
+        vm.SourceFilter = UpdateSource.Store;
+        Assert.False(vm.OpenStartupInventory());
+        vm.SourceFilter = UpdateSource.All;
+        source.Newer = true;
+        await vm.RefreshAsync();
+        Assert.Single(vm.DetectedUpdates);
+        Assert.False(vm.OpenStartupInventory());
+        source.Newer = false;
+        source.Unavailable = true;
+        await vm.RefreshAsync();
+        Assert.True(vm.OpenStartupInventory());
+        Assert.True(vm.StartupCoverageLimited);
+        vm.UpdatesOnly = true;
+        source.Empty = true;
+        await vm.RefreshAsync();
+        Assert.False(vm.OpenStartupInventory());
+    }
+
     private sealed class PendingInventory : IInventoryReader
     { public Task<InventorySnapshot> ReadAsync(CancellationToken ct) => new TaskCompletionSource<InventorySnapshot>(TaskCreationOptions.RunContinuationsAsynchronously).Task; }
     private sealed class EmptyInventory : IInventoryReader { public Task<InventorySnapshot> ReadAsync(CancellationToken ct) => Task.FromResult(new InventorySnapshot([], [], DateTimeOffset.UtcNow)); }

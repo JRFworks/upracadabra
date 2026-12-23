@@ -12,6 +12,10 @@ The source is available now. There’s no official installer yet. You can [build
 
 Select **Check now**. The **Updates** tab lists available updates. Use **All apps** to find an installation even when its update status is unknown. Select an app name to see its versions, what was checked and the next step. Websites open only when you choose a link.
 
+When a startup scan finds no updates, Upracadabra opens **All apps** and shows a brief summary. **Check now** leaves your current tab selected. If some versions couldn’t be compared, **Scan details** breaks down the reasons. The copy icon in its top corner includes the timing breakdown even when it’s collapsed.
+
+Choose a column heading to sort, or use the sort menu at the bottom of the table. The arrow shows the direction within each group. Select the same heading again to reverse it.
+
 Press **Ctrl+K** or **Ctrl+F** to search, or choose **Filter** to narrow the list by update source. In a wide window, use the arrows in **App details** to move between visible apps. Selecting a row keeps your checkboxes intact.
 
 | Action | What happens |
@@ -29,6 +33,8 @@ WinGet handles Python updates when it recognizes the installation. A verified Py
 For a traditional 64-bit Python 3.15 installation shared by all users, Upracadabra can also offer **Update** when WinGet has missed the installed version. Upracadabra checks the existing files, Python’s release list and WinGet’s installer details. Choose this update individually and close apps using Python 3.15. The signed Python installer may ask for Windows approval more than once.
 
 If the installation or the matching update can’t be verified, choose **Release page** to review the publisher’s options. Upracadabra keeps different Python versions separate.
+
+Windows may keep multiple versions of a shared framework. For Windows App Runtime 1.x, Upracadabra checks Microsoft’s published package builds against the matching WinGet release. If that release is installed for the same architecture and scope, earlier copies stay in **All apps**. **Technical details** includes the Windows build number. This comparison never authorizes an installation.
 
 Another updater may change an app after you scan. If Windows can no longer confirm the installation during review, Upracadabra skips it and marks the previous version **Last seen** in app details. Select **Check now** to see what is currently installed. This starts a scan without installing anything.
 
@@ -54,6 +60,8 @@ Unresolved updates stay out of the batch. Use **Check now** after updating throu
 ## Settings and privacy
 
 **Settings** saves each change immediately. Turn on **Dark mode** for a darker interface. Windows high contrast overrides both themes. Turn off **Scan when Upracadabra opens** to open **Saved apps** instead. The saved list keeps related entries together when the last scan recorded their relationship. You can still find each version by searching or opening app details. **Check now** checks every registration again before enabling updates.
+
+**Play animations** controls the header lights in both themes. They pause while a dialog is open or the window is inactive, minimized or too narrow for the artwork. Windows animation and high contrast settings take precedence.
 
 Every scan checks WinGet and supported publishers. **Check the Microsoft Store** is on by default. If the Store catalog requires an agreement, Upracadabra asks before the first scan. **Decline** turns off both packaged and desktop Store checks. You can turn them back on in **Settings**. If the terms change, Upracadabra asks again.
 

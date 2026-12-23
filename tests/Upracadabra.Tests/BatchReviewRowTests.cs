@@ -116,7 +116,7 @@ public class BatchReviewRowTests
     });
 
     [Fact]
-    public void DetailsOfferReviewBeforeInstallationAndKeepCopyInsideTheDisclosure() => Sta(() =>
+    public void DetailsOfferReviewBeforeInstallationAndKeepCopyBesideTheDisclosure() => Sta(() =>
     {
         var row = BatchElevationTests.Review("Fixture.Tools").Row;
         var now = DateTimeOffset.UtcNow;
@@ -130,6 +130,10 @@ public class BatchReviewRowTests
         Assert.Equal("Update", modal.ConfirmButton.Content);
         var technical = Assert.Single(modal.Body.Children.OfType<Expander>());
         Assert.False(technical.IsExpanded);
+        var copy = Assert.IsType<Button>(technical.Tag);
+        Assert.IsType<System.Windows.Shapes.Path>(copy.Content);
+        Assert.StartsWith("Copy technical details for ", System.Windows.Automation.AutomationProperties.GetName(copy));
+        Assert.True(copy.IsEnabled);
         Assert.DoesNotContain(modal.Actions.Children.OfType<Button>(), b => b.Content?.ToString()?.Contains("Copy") == true);
         technical.IsExpanded = true;
         Layout(modal);
@@ -137,8 +141,8 @@ public class BatchReviewRowTests
         var grid = Assert.Single(content.Children.OfType<Grid>());
         Assert.Equal(2, grid.ColumnDefinitions.Count);
         Assert.NotEmpty(grid.RowDefinitions);
-        var copy = Assert.Single(Assert.IsType<WrapPanel>(content.Children[1]).Children.OfType<Button>());
-        Assert.Contains("Copy", copy.Content?.ToString());
+        Assert.Same(copy, technical.Tag);
+        Assert.DoesNotContain(copy, content.Children.OfType<Button>());
         var text = RowDetailsFormatter.Facts(row, now);
         foreach (var pair in grid.Children.OfType<TextBlock>().GroupBy(Grid.GetRow))
         {

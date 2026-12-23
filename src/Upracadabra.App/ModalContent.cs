@@ -330,9 +330,17 @@ internal sealed partial class ModalContent : UserControl
         var content=Legal("Source terms",items.SelectMany(x=>x.Review!.SourceAgreements).Distinct().ToArray());
         content.ConfirmButton.Click+=(_,_)=>content.Consent=items.ToDictionary(x=>x.Key,x=>x.Review!.Fingerprint);return content;
     }
+    internal void AddHeadingCopy(string label, Func<string> text)
+    {
+        var copy = CopyButton(label, text);
+        copy.Margin = new(0);
+        title.Margin = new(0, 0, 38, 14);
+        ((Grid)Content).Children.Add(copy);
+    }
+
     internal static Button CopyButton(string label,Func<string> text)
     {
-        var icon=new System.Windows.Shapes.Path{Width=12,Height=14,Stretch=Stretch.Uniform,StrokeThickness=1.5,Data=Geometry.Parse("M 7,4 V 1 H 18 V 15 H 15 M 2,5 H 13 V 20 H 2 Z")};icon.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty,"Muted");
+        var icon=new System.Windows.Shapes.Path{Width=15,Height=16,Stretch=Stretch.Uniform,StrokeThickness=1.5,Data=Geometry.Parse("M 7,4 V 1 H 18 V 15 H 15 M 2,5 H 13 V 20 H 2 Z")};icon.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty,"Muted");
         var button=new Button{Content=icon,Width=26,Height=26,MinWidth=26,MinHeight=26,Padding=new(3),Background=Brushes.Transparent,BorderBrush=Brushes.Transparent,ToolTip=label,Margin=new(4),VerticalAlignment=VerticalAlignment.Top,HorizontalAlignment=HorizontalAlignment.Right};AutomationProperties.SetName(button,label);
         button.Click+=(_,e)=>{e.Handled=true;TryCopy(button,text);};return button;
     }
@@ -366,6 +374,10 @@ internal sealed partial class ModalContent : UserControl
     }
     internal static void ShowCopyFeedback(Button button,string message)
     {
+#if UI_DIAGNOSTICS
+        // WPF can move a popup from an offscreen test window onto the desktop.
+        if (Window.GetWindow(button) is { Opacity: 0, ShowActivated: false }) return;
+#endif
         // Keep ToolTip as data. Replacing it with a ToolTip while the automatic
         // hover popup binds that property would parent a popup inside a popup.
         try

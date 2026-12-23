@@ -1,6 +1,9 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Automation;
+using Upracadabra.Core.Refresh;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -19,7 +22,8 @@ public partial class MainWindow
     internal static async Task VerifySignatureAsync(string directory)
     {
         var app = (App)Application.Current;
-        var vm = CreateMockupValidationViewModel();
+        var inventory = new SignatureInventory();
+        var vm = new MainWindowViewModel(new RefreshCoordinator(inventory, inventory));
         var rows = SignatureRows();
         void Load(IEnumerable<AppRow> data) => vm.SetSnapshot(new(data.ToArray(), [], DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, true));
         var current = Enumerable.Range(1, 17).Select(i =>
@@ -60,9 +64,27 @@ public partial class MainWindow
         }
 
         await Layout();
+        if (!app.IsHighContrast) await window.CheckLogoRecyclingAsync(rows.Single(r => r.Installed.Name == "Spotify"));
         var chrome = vm.GridRows.Single(r => r.Installed.Name == "Google Chrome");
         vm.SelectedKey = MainWindowViewModel.RowKey(chrome);
         await Capture("Compact", 1040, 624);
+        var copyWriter = ModalContent.WriteClipboard;
+        string? copied = null;
+        try
+        {
+            ModalContent.WriteClipboard = value => copied = value;
+            var panel = (ModalContent)window.DetailHost.Content;
+            var details = panel.Body.Children.OfType<Expander>().Single(e => Equals(e.Header, "Technical details"));
+            var copy = (Button)details.Tag;
+            Require(!details.IsExpanded && copy.IsVisible && copy.TranslatePoint(new(), details).X > details.ActualWidth / 2,
+                "The collapsed details header does not expose a right-side copy action.");
+            copy.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Require(copied == RowDetailsFormatter.Facts(chrome, DateTimeOffset.UtcNow) && !details.IsExpanded, "Wrong app was copied.");
+            details.IsExpanded = true;
+            await Layout();
+            Require(copy.IsVisible, "Expanding hid the details copy icon.");
+        }
+        finally { ModalContent.WriteClipboard = copyWriter; }
         await Capture("Light", 1440, 900);
         var settings = ModalContent.Settings(vm, true);
         var openSettings = window.ShowModalAsync(settings);
@@ -131,9 +153,33 @@ public partial class MainWindow
         await Layout();
         Require(vm.GridRows.Count == 1 && vm.Plan.Selected.Count == 0 && !window.BatchBar.IsVisible, "Store filter included a batch.");
         vm.SourceFilter = UpdateSource.All;
+        window.lastBatchResult = null;
+        window.AppUpdateBanner.Visibility = Visibility.Collapsed;
         vm.AllApps = true;
         await Capture("All-apps", 1152, 720);
         Require(vm.GridRows.Count == 24 && !window.BatchBar.IsVisible, "All apps did not show the entire sample.");
+        var titles = new[] { window.ApplicationSort, window.InstalledSort, window.AvailableSort, window.ActionSort };
+        foreach (var title in titles.Skip(1).Append(titles[0]))
+        {
+            foreach (var arrow in new[] { "↑", "↓" })
+            {
+                title.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Layout();
+                Require(titles.Single(t => ((string)t.Content).EndsWith(arrow, StringComparison.Ordinal)) == title
+                    && titles.Where(t => t != title).All(t => ((string)t.Content).IndexOfAny(['↑', '↓']) < 0)
+                    && window.SortLabel.Text.EndsWith(arrow, StringComparison.Ordinal),
+                    "The sort arrow did not follow the chosen column.");
+                Require(title.HorizontalAlignment == HorizontalAlignment.Left, "Unaligned heading");
+                if (title == window.AvailableSort && arrow == "↓") await Capture("Sorted");
+            }
+        }
+        var sort = window.ApplicationsGrid.ContextMenu.Items.OfType<MenuItem>()
+            .Single(m => (string)m.Tag == "Publisher" && m.CommandParameter is "Descending");
+        sort.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        await Layout();
+        Require((string)window.ApplicationSort.Content == "Publisher  ↓" && window.SortLabel.Text == "Publisher  ↓",
+            "The footer sort and column indicator disagree.");
+        vm.SetSort(AppSortColumn.Name, false);
         vm.UpdatesOnly = true;
         vm.IncludeInPlan(null, true);
         window.PlanTab.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -189,11 +235,173 @@ public partial class MainWindow
         window.CompleteModal(false);
         await closed;
         Require(window.ApplicationsGrid.IsEnabled && window.PlanHost.IsEnabled, "List did not recover after results.");
+        // A fresh startup scan with no offers, including a realistically long list.
+        window.panelClosed = window.showPlan = false;
+        vm.UpdatesOnly = true;
+        vm.SelectedKey = null;
+        window.AppUpdateBanner.Visibility = Visibility.Collapsed;
+        await Layout(1100, 660);
+        await vm.InitializeAsync();
+        var notice = window.ShowStartupResultAsync();
+        await Capture("No-updates");
+        Require(vm.AllApps && vm.UpdateCount == 0 && vm.TotalCount == 260 && window.currentModal?.Heading == "No updates found",
+            $"Empty startup did not switch to All apps ({vm.RefreshMessage}, {vm.TotalCount}, {vm.UnresolvedCount}, {window.currentModal?.Heading}).");
+        window.CompleteModal(false);
+        await notice;
+        await Capture("Long-list");
+        var scroll = DialogPreviewChildren(window.ApplicationsGrid).OfType<ScrollBar>()
+            .Single(bar => bar.Orientation == Orientation.Vertical && bar.IsVisible);
+        var thumb = DialogPreviewChildren(scroll).OfType<Thumb>().Single();
+        Require(thumb.ActualHeight >= 33 && scroll.ActualWidth >= 14, $"Clipped long-list thumb {thumb.ActualHeight}/{scroll.ActualWidth}");
+        var track = (Track)scroll.Template.FindName("PART_Track", scroll);
+        var viewer = DialogPreviewChildren(window.ApplicationsGrid).OfType<ScrollViewer>().First();
+        viewer.ScrollToBottom();
+        await Layout();
+        Require(viewer.VerticalOffset > 0 && viewer.VerticalOffset >= viewer.ScrollableHeight - 1, "End of inventory not reachable.");
+        Require(track.Thumb.TranslatePoint(new(0, track.Thumb.ActualHeight), track).Y <= track.ActualHeight + 1, "Bottom thumb is cropped.");
+        viewer.ScrollToTop();
+        await Layout();
+        Require(thumb.TranslatePoint(new(), track).Y < 1, "The handle did not return to the top.");
+        Require(Equals(window.RefreshButton.Background, window.FindResource("Gold")), "Check now is not the primary action.");
+        inventory.Unmatched = true;
+        vm.UpdatesOnly = true;
+        await vm.RefreshAsync();
+        await Layout();
+        Require(vm.UpdatesOnly && !window.ModalActive, "A manual check changed tabs or raised a startup dialog.");
+        vm.AllApps = true;
+        try
+        {
+            ModalContent.WriteClipboard = value => copied = value;
+            window.ScanDetailsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Capture("Scan");
+            var dialog = window.currentModal!;
+            var copy = DialogPreviewChildren(dialog).OfType<Button>().Single(b => AutomationProperties.GetName(b) == "Copy scan details to clipboard");
+            Require(copy.IsVisible && copy.TranslatePoint(new(), dialog).X > dialog.ActualWidth * .75
+                && copy.TranslatePoint(new(), dialog).Y < 10, "Scan copy icon is not in the heading.");
+            copy.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Require(copied != null && copied.Contains("No matching source") && copied.Contains("Scan time")
+                && copied.Contains("Source records") && copied.Contains("260") && !copied.Contains("Example app"),
+                "The scan copy did not match the full aggregate report.");
+            window.CompleteModal(false);
+            await Layout();
+        }
+        finally { ModalContent.WriteClipboard = copyWriter; }
+        app.ReducedMotionPreview = false;
+        window.UpdateSummary();
+        await Layout();
+        if (window.AllowsMotion)
+        {
+            Require(window.AmbientMotionRunning, "Light mode failed to start the header.");
+            await Task.Delay(850);
+            Require(window.headerLights!.Children.OfType<Image>().Any(x => x.Opacity > .05), "Light mode did not advance.");
+            await Capture("Motion");
+            // Wait through a real pass and its rest on the composition clock.
+            await Task.Delay(TimeSpan.FromSeconds(HeaderLights.Cycle));
+            Require(window.headerLights.Children.OfType<Image>().Any(x => x.Opacity > .05),
+                "The next light-mode pass did not start.");
+            await Layout(660, 480);
+            Require(!window.AmbientMotionRunning, "Narrow header still runs animations.");
+            await Layout(1100, 660);
+            Require(window.AmbientMotionRunning, "The header failed to resume at normal width.");
+            var scan = window.ShowModalAsync(new ModalContent("Test", confirmation: false));
+            await Layout();
+            Require(!window.AmbientMotionRunning, "A modal retained the animation clock.");
+            window.CompleteModal(false);
+            await scan;
+            await Layout();
+            Require(window.AmbientMotionRunning, "Dismissing a dialog failed to resume the header.");
+            foreach (bool dark in new[] { true, false })
+            {
+                Require(vm.TrySaveOptions(vm.Options with { DarkMode = dark }), "Theme change failed.");
+                await Layout();
+                Require(window.AmbientMotionRunning, "Changing themes stopped the header.");
+            }
+            Require(vm.TrySaveOptions(vm.Options with { Animations = false }) && !window.AmbientMotionRunning, "Motion toggle did not pause.");
+            Require(vm.TrySaveOptions(vm.Options with { Animations = true }) && window.AmbientMotionRunning, "Motion toggle did not resume.");
+        }
+        File.WriteAllText(Path.Combine(directory, "motion.txt"), window.AllowsMotion ? "Verified" : "Reduced motion enabled");
         app.HighContrastPreview = true;
         app.ApplyAccessibilityColors();
         window.UpdateSummary();
         await Capture("Contrast");
         window.Close();
+    }
+
+    private async Task CheckLogoRecyclingAsync(AppRow sample)
+    {
+        static BitmapSource Pixel(byte red)
+        {
+            var image = BitmapSource.Create(1, 1, 96, 96, PixelFormats.Pbgra32, null, new byte[] { 30, 40, red, 255 }, 4);
+            image.Freeze();
+            return image;
+        }
+        static byte Red(AppBadge badge)
+        {
+            // Read the actual drawing in cell coordinates, independent of the
+            // surrounding dialog's layout offset and the window's opacity.
+            var drawing = VisualTreeHelper.GetDrawing(badge);
+            if (drawing?.Children.OfType<ImageDrawing>().SingleOrDefault()?.ImageSource is not BitmapSource image)
+                throw new InvalidOperationException("The recycled badge did not draw a logo.");
+            var color = new byte[4];
+            image.CopyPixels(color, 4, 0);
+            return color[2];
+        }
+        var first = new TaskCompletionSource<BitmapSource?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var original = AppBadge.Logos;
+        var proof = sample.Installed.IdentityEvidence[0] with { PublisherIdentity = "CN=Example" };
+        var row = sample with { Installed = sample.Installed with { IdentityEvidence = [proof] } };
+        var second = row with { Installed = row.Installed with { InstalledVersion = "2.0.0.0",
+            IdentityEvidence = [proof with { Version = "2.0.0.0", FullName = proof.FullName!.Replace("1.281.426.0", "2.0.0.0") }] } };
+        var key = PackageLogoKey.For(row)!;
+        var badge = new AppBadge { DataContext = row, Width = 48, Height = 48 };
+        var dialog = new ModalContent("Icon recycling", confirmation: false);
+        dialog.Body.Children.Add(badge);
+        // No real package lookups. Complete the two versions in reverse order.
+        AppBadge.Logos = new((requested, _) =>
+        {
+            if (requested != key) return Task.FromResult<BitmapSource?>(Pixel(180));
+            reading.TrySetResult();
+            return first.Task;
+        });
+        var open = ShowModalAsync(dialog);
+        try
+        {
+            await reading.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            badge.DataContext = second;
+            await AppBadge.Logos.GetAsync(PackageLogoKey.For(second)!);
+            await Dispatcher.InvokeAsync(UpdateLayout, DispatcherPriority.ApplicationIdle);
+            if (Red(badge) != 180) throw new InvalidOperationException("New logo did not appear.");
+            first.SetResult(Pixel(225));
+            await AppBadge.Logos.GetAsync(key);
+            await Dispatcher.InvokeAsync(UpdateLayout, DispatcherPriority.ApplicationIdle);
+            if (Red(badge) != 180) throw new InvalidOperationException("Late result replaced another app's logo.");
+            badge.DataContext = row;
+            await Dispatcher.InvokeAsync(UpdateLayout, DispatcherPriority.ApplicationIdle);
+            if (Red(badge) != 225) throw new InvalidOperationException("Scrolling back failed to reuse a loaded logo.");
+        }
+        finally
+        {
+            first.TrySetResult(null);
+            AppBadge.Logos = original;
+            CompleteModal(false);
+            await open;
+        }
+    }
+
+    private sealed class SignatureInventory : IInventoryReader, ICatalogResolver
+    {
+        public bool Unmatched { get; set; }
+        public Task<InventorySnapshot> ReadAsync(CancellationToken ct) => Task.FromResult(
+            new InventorySnapshot(Enumerable.Range(1, 260).Select(i => new InstalledApp($"Demo.{i}", $"Example app {i:000}",
+                "Sample publisher", "1.2.0", "x64", "user", "", ["Fixture"])).ToArray(), [], DateTimeOffset.UtcNow));
+
+        public Task<CatalogResult> ResolveAsync(InstalledApp app, CancellationToken ct) =>
+            Task.FromResult(Unmatched && app.Identity.EndsWith('5')
+                ? new CatalogResult(MatchConfidence.None, CheckOutcome.Unmatched, null, VersionRelation.Unknown, DateTimeOffset.UtcNow, "Fixture")
+                : new CatalogResult(MatchConfidence.High, CheckOutcome.Success,
+                    new(ManifestResolver.PublicSourceId, app.Identity, "1.2.0", "", "x64", "exe", null),
+                    VersionRelation.Equal, DateTimeOffset.UtcNow, "Fixture"));
     }
 
     private static AppRow SampleOffer(string id, string name, string publisher, string version, string target)

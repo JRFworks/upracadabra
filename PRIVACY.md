@@ -6,7 +6,9 @@
 
 Upracadabra stores your settings, consent choices, last scan and update recovery records in your Windows account’s local application data folder. These records can contain app names, versions, identifiers and installation paths. The saved list also remembers which entries were grouped together. Recovery records help Upracadabra determine whether an interrupted update needs attention.
 
-Selecting an app name opens its details inside Upracadabra. **Copy details** puts the displayed technical facts on your Windows clipboard. Check the text for personal information before sharing it.
+Upracadabra asks Windows for local logos for visible packaged apps. It keeps the images in memory while the app is open. Icon lookup does not send your app list to a web service.
+
+The copy icon beside **Technical details** puts that app’s details on the Windows clipboard. The copy icon in **Scan details** copies counts, timings and scan status without the app list or raw warning text. Check the text for personal information before sharing it.
 
 ## Which services are contacted
 

@@ -36,10 +36,13 @@ public partial class MainWindow
         };
         AutomationProperties.SetName(FilterButton, "Filter by source, " +
             (viewModel.SourceFilter == UpdateSource.All ? "all sources" : FilterLabel.Text));
-        InstalledSort.Content = viewModel.ShowingSavedList ? "Last seen" : "Installed";
+        UpdateSortLabels();
+        var primaryScan = viewModel.ShowingSavedList || count == 0;
+        RefreshButton.SetResourceReference(BackgroundProperty, primaryScan ? "Gold" : "Raised");
+        RefreshButton.SetResourceReference(ForegroundProperty, primaryScan ? "OnAccent" : "Ink");
+        RefreshButton.SetResourceReference(BorderBrushProperty, primaryScan ? "Gold" : "Line");
         TitleAction.Width = new(viewModel.ShowingSavedList ? 0 : StatusColumn.Width.Value);
         AvailableSort.Visibility = ActionSort.Visibility = viewModel.ShowingSavedList ? Visibility.Collapsed : Visibility.Visible;
-        ActionSort.Content = viewModel.AllApps || activeUpdateProgress is not null ? "Status" : "Action";
         ListFrame.VerticalAlignment = viewModel.GridRows.Count > 0 ? VerticalAlignment.Top : VerticalAlignment.Stretch;
         UpdateIconWidth();
     }

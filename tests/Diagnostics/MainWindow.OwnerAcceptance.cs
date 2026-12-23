@@ -41,8 +41,8 @@ public partial class MainWindow
    Check(Math.Abs(tableHeight-ApplicationsGrid.ActualHeight)<.5,"App details preserve the table height");
    Check(Math.Abs(top-Top)<.5&&Math.Abs(ActualHeight-height)<.5,"Opening details preserves the window");
    var technical=currentModal!.Body.Children.OfType<Expander>().Single(expander=>Equals(expander.Header,"Technical details"));
-   var copyFacts=((StackPanel)technical.Content).Children.OfType<Button>().Single(button=>Equals(button.Content,"Copy details"));
-   Check(!copyFacts.IsVisible,"Copy stays in technical details");
+   var copyFacts=(Button)technical.Tag;
+   Check(copyFacts.IsVisible&&copyFacts.IsEnabled,"Copy is available with technical details collapsed");
    technical.IsExpanded=true;await Idle();
    Check(copyFacts.IsVisible&&copyFacts.IsEnabled,"Copy is visible beside the expanded facts");
    copyFacts.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Check(copied?.Contains(selected.Installed.Name)==true,"Copy returns selected details");

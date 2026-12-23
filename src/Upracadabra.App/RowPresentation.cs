@@ -134,7 +134,7 @@ public static class RowPresentation
     public static string InstalledVersion(AppRow row) =>
         !row.SharedRuntimeListedSeparately && row.Status is AppStatus.UpdateAvailable or AppStatus.NoNewerDownload && !row.IsStale
         && VCRuntimeServicingPolicy.ComparisonVersion(row.Installed, row.Catalog.Latest, row.Catalog.Servicing, DateTimeOffset.UtcNow) is { } floor
-        ? floor : PythonDisplayVersion(row) ?? (string.IsNullOrWhiteSpace(row.Installed.InstalledVersion) ? "Unknown" : row.Installed.InstalledVersion);
+        ? floor : row.FrameworkRelease ?? PythonDisplayVersion(row) ?? (string.IsNullOrWhiteSpace(row.Installed.InstalledVersion) ? "Unknown" : row.Installed.InstalledVersion);
 
     // The installer build stays intact for WinGet, identity checks and post-install verification.
     private static string? PythonDisplayVersion(AppRow row)
@@ -308,6 +308,7 @@ public static class RowPresentation
                 _ => "Check unavailable"
             };
         if(row.SharedRuntimeListedSeparately)return "Shared runtime";
+        if (row.FrameworkRelease is not null) return "Matches release";
         if (row.FollowUp == PreviousUpdate.Restart) return "Restart required";
         var store = StorePreferencePolicy.GetOpinion(row, now);
         if (store == StoreCheckOutcome.Current) return "Up to date";
@@ -341,7 +342,7 @@ public static class RowPresentation
         return status + (row.NoCompatibleInstaller ? "\nNative applicability needs review" : "");
     }
     public static string VersionTip(AppRow row) => VersionTip(row, DateTimeOffset.UtcNow);
-    public static string VersionTip(AppRow row, DateTimeOffset now) => row.OwnRelease is not null
+    public static string VersionTip(AppRow row, DateTimeOffset now) => row.OwnRelease is not null || row.FrameworkRelease is not null
         ? RowDetailsFormatter.Summary(row, now) : AutomaticUpdateReason(row,now)+"\n" + (row.Catalog.VendorTarget is {} vendor ? $"Mozilla update target: {vendor.Version}; proven Release / x64 / en-US\n" : "") + $"Installed: {InstalledVersion(row)}\n{(row.Catalog.DisplayLatest is not null && CurrentDisplay(row, now) is null ? "Historical observation" : "Latest observed")}: {row.Catalog.DisplayLatest?.Version ?? row.Catalog.Latest?.Version ?? "Unknown"} ({row.Catalog.DisplayLatest?.Binding.ProviderId ?? "winget"})\nNative update target: {(row.Catalog.PythonSetup is null && row.Catalog.VendorTarget is null && RowPresentation.CanReviewHere(row,now) ? SelectedExecutionTarget.For(row)?.Version ?? "unavailable" : "unavailable")}\nChannel: {row.Catalog.Latest?.Channel ?? "unresolved"}; installed architecture: {row.Installed.Architecture ?? "unknown"}"
         + (RowPresentation.BlockReasonHere(row) is {} reason ? "\n" + reason : "")
         + (row.Catalog.InstalledCopy is { State: not InstalledCopyState.Exact } copy ? "\n" + copy.Reason : "")
@@ -351,6 +352,7 @@ public static class RowPresentation
     public static string AutomaticUpdateReason(AppRow row, DateTimeOffset now)
     {
         if (row.SharedRuntimeReason is { } reason) return reason;
+        if (row.FrameworkRelease is not null) return "This Windows App Runtime build matches the catalog release.";
         var store = StorePreferencePolicy.GetOpinion(row, now);
         if (store == StoreCheckOutcome.Current) return StorePreferencePolicy.CurrentReason;
         if (store == StoreCheckOutcome.UpdateAvailable) return StorePreferencePolicy.OfferReason;

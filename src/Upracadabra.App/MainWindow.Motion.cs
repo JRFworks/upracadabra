@@ -27,6 +27,9 @@ public partial class MainWindow
   StateChanged+=(_,_)=>{TraceMagic("state");UpdateHeaderMagic();UpdateRefreshRotation();UpdateRefreshPresentation();};
   IsVisibleChanged+=(_,_)=>{TraceMagic("visibility");UpdateHeaderMagic();UpdateRefreshRotation();UpdateRefreshPresentation();};
   Loaded+=(_,_)=>{TraceMagic("loaded");OnMagicSizeChanged(this,null!);};
+  // Activation and the final scan notification can precede the first paint.
+  // Recheck once the surface is actually rendered, without adding a polling timer.
+  ContentRendered+=(_,_)=>UpdateHeaderMagic();
   DpiChanged+=(_,_)=>OnMagicSizeChanged(this,null!);
  }
  private bool AllowsMotion=>SystemParameters.ClientAreaAnimation&&!((App)Application.Current).IsHighContrast&&!((App)Application.Current).ReducedMotionPreview;
@@ -50,7 +53,7 @@ public partial class MainWindow
  {
   var width=Math.Max(1,NativeConstellation.ActualWidth);var height=NativeConstellation.ActualHeight;if(height<1)return;
   var dpi=VisualTreeHelper.GetDpi(this);var pixelWidth=(int)Math.Ceiling(width*dpi.DpiScaleX);var pixelHeight=(int)Math.Ceiling(height*dpi.DpiScaleY);
-  if(surfacePixelWidth==pixelWidth&&surfacePixelHeight==pixelHeight&&surfaceDpiX==dpi.PixelsPerInchX&&surfaceDpiY==dpi.PixelsPerInchY){TraceMagic("surface unchanged; resume");UpdateHeaderMagic();return;}
+  if((width<=770||headerLights is not null)&&surfacePixelWidth==pixelWidth&&surfacePixelHeight==pixelHeight&&surfaceDpiX==dpi.PixelsPerInchX&&surfaceDpiY==dpi.PixelsPerInchY){TraceMagic("surface unchanged; resume");UpdateHeaderMagic();return;}
   surfacePixelWidth=pixelWidth;surfacePixelHeight=pixelHeight;surfaceDpiX=dpi.PixelsPerInchX;surfaceDpiY=dpi.PixelsPerInchY;headerSurfaceRebuilds++;
   TraceMagic("rebuild entered");StopHeaderMagic();NativeConstellation.Children.Clear();magicMotes.Clear();
   headerLights=null;
@@ -111,7 +114,13 @@ public partial class MainWindow
   UpdateInlineMotion();
   activeUpdateProgress?.SetMotion(MonitorMotion);
   if(!CanAnimateHeader){StopHeaderMagic();return;}
-  if(!IsLoaded||magicRebuildPending||surfacePixelWidth<1||surfacePixelHeight<1)return;
+  if(!IsLoaded||magicRebuildPending)return;
+  if(headerLights is null && NativeConstellation is { ActualWidth: > 770, ActualHeight: >= 1, IsVisible: true })
+  {
+   OnMagicSizeChanged(this,null!);
+   return;
+  }
+  if(surfacePixelWidth<1||surfacePixelHeight<1)return;
   if(AmbientMotionRunning||headerFlourish is not null)return;
   headerLights?.Play();
   if(!magicPlayed)

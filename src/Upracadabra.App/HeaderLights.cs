@@ -21,7 +21,7 @@ internal sealed class HeaderLights : Canvas
         { Interval = TimeSpan.FromSeconds(Cycle - Travel) };
     private TimeSpan? started;
     private int lastFrame = -1;
-    internal const double Cycle = 9.6;
+    internal const double Cycle = 8.2;
     private const double Travel = 7.8;
     private const double MeetingTime = 3.55;
     private const double Crossing = .566;
@@ -323,7 +323,7 @@ internal sealed class HeaderLights : Canvas
 
         double age = t - MeetingTime;
         Move(warm, goldTrack, 0, Crossing + age * .151, t);
-        Move(cool, blueTrack, LowerStrand, Crossing - age * .132, t);
+        Move(cool, blueTrack, LowerStrand, Crossing - age * .118, t);
         if (age is > 0 and < 1.4)
         {
             var scale = .18 + 1.1 * (1 - Math.Exp(-age * 2.5));
@@ -341,7 +341,7 @@ internal sealed class HeaderLights : Canvas
         if (t is <= 0 or >= 1) { sprite.Opacity = track.Opacity = 0; return; }
         var p = Position(t, strand);
         var alpha = Fade((p.X - start) / 52) * Fade((end - p.X) / 56) *
-            Fade(p.Y / 16) * Fade(t / .13) * Fade(seconds / .65) * Fade((Travel - seconds) / .45);
+            Fade(p.Y / 16) * Fade(t / .13) * Fade(seconds / .36) * Fade((Travel - seconds) / .45);
         track.Illuminate(p.X, alpha);
         sprite.Place(p, 1, alpha);
     }

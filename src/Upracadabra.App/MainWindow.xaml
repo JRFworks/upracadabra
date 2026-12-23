@@ -28,7 +28,10 @@
    <Setter Property="Template">
     <Setter.Value><ControlTemplate TargetType="Expander">
      <StackPanel>
-      <ToggleButton x:Name="Switch" HorizontalAlignment="Left" Foreground="{DynamicResource Muted}" IsChecked="{Binding IsExpanded,Mode=TwoWay,RelativeSource={RelativeSource TemplatedParent}}" Content="{TemplateBinding Header}" Cursor="Hand">
+      <DockPanel>
+       <!-- Keep the optional header action outside the disclosure hit area. -->
+       <ContentPresenter DockPanel.Dock="Right" Content="{TemplateBinding Tag}" VerticalAlignment="Center"/>
+       <ToggleButton x:Name="Switch" HorizontalAlignment="Left" Foreground="{DynamicResource Muted}" IsChecked="{Binding IsExpanded,Mode=TwoWay,RelativeSource={RelativeSource TemplatedParent}}" Content="{TemplateBinding Header}" Cursor="Hand">
        <ToggleButton.Template><ControlTemplate TargetType="ToggleButton">
         <Border Background="Transparent" Padding="3,6">
          <StackPanel Orientation="Horizontal">
@@ -41,7 +44,8 @@
          <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{DynamicResource Ink}"/></Trigger>
         </ControlTemplate.Triggers>
        </ControlTemplate></ToggleButton.Template>
-      </ToggleButton>
+       </ToggleButton>
+      </DockPanel>
       <ContentPresenter x:Name="Body" Visibility="Collapsed"/>
      </StackPanel>
      <ControlTemplate.Triggers>
@@ -146,7 +150,7 @@
     <Setter.Value>
      <ControlTemplate TargetType="RadioButton">
       <Grid Background="Transparent">
-       <Border x:Name="Tab" CornerRadius="7" TextElement.FontSize="15" BorderThickness="1" BorderBrush="Transparent" Padding="3,6" Margin="0,4,0,5">
+       <Border x:Name="Tab" CornerRadius="7" TextElement.FontSize="15" BorderThickness="1" BorderBrush="Transparent" Padding="12,5" VerticalAlignment="Center" MinHeight="36">
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
          <AccessText FontSize="15" Text="{Binding Content,RelativeSource={RelativeSource TemplatedParent}}" Foreground="{TemplateBinding Foreground}" VerticalAlignment="Center"/>
          <Border x:Name="Count" Background="{DynamicResource HeaderHover}" Margin="8,1,0,0" CornerRadius="6" Padding="7,2" MinWidth="22" VerticalAlignment="Center">
@@ -154,15 +158,18 @@
          </Border>
         </StackPanel>
        </Border>
-       <Border x:Name="Underline" Background="Transparent" Height="3" CornerRadius="1.5" Margin="4,0" VerticalAlignment="Bottom"/>
+       <Border x:Name="TabFocus" BorderThickness="2" CornerRadius="10" BorderBrush="Transparent" Margin="-3" Height="42" VerticalAlignment="Center" IsHitTestVisible="False"/>
       </Grid>
       <ControlTemplate.Triggers>
-       <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{DynamicResource HeaderInk}"/></Trigger>
-       <Trigger Property="IsChecked" Value="True">
+       <Trigger Property="IsMouseOver" Value="True">
+        <Setter TargetName="Tab" Property="Background" Value="{DynamicResource HeaderHover}"/>
         <Setter Property="Foreground" Value="{DynamicResource HeaderInk}"/>
-        <Setter TargetName="Underline" Property="Background" Value="{DynamicResource Honey}"/>
-        <Setter TargetName="Count" Property="Background" Value="{DynamicResource Honey}"/>
-        <Setter TargetName="CountText" Property="Foreground" Value="{DynamicResource OnHoney}"/>
+       </Trigger>
+       <Trigger Property="IsChecked" Value="True">
+        <Setter TargetName="Tab" Property="Background" Value="{DynamicResource Honey}"/>
+        <Setter Property="Foreground" Value="{DynamicResource OnHoney}"/>
+        <Setter TargetName="Count" Property="Background" Value="{DynamicResource OnHoney}"/>
+        <Setter TargetName="CountText" Property="Foreground" Value="{DynamicResource Honey}"/>
        </Trigger>
        <!-- Retain the tab widths, but keep the last snapshot's counts out of the live scan. -->
        <DataTrigger Binding="{Binding RefreshOperationActive}" Value="True">
@@ -170,7 +177,7 @@
        </DataTrigger>
        <MultiTrigger>
         <MultiTrigger.Conditions><Condition Property="IsKeyboardFocused" Value="True"/><Condition Property="local:FocusCue.KeyboardMode" Value="True"/></MultiTrigger.Conditions>
-        <Setter TargetName="Tab" Property="BorderBrush" Value="{DynamicResource Honey}"/>
+        <Setter TargetName="TabFocus" Property="BorderBrush" Value="{DynamicResource HeaderInk}"/>
        </MultiTrigger>
       </ControlTemplate.Triggers>
      </ControlTemplate>
@@ -183,7 +190,7 @@
    <Setter Property="Padding" Value="8,4"/>
    <Setter Property="MinHeight" Value="32"/>
    <Setter Property="MinWidth" Value="80"/>
-   <Setter Property="HorizontalAlignment" Value="Right"/>
+   <Setter Property="HorizontalAlignment" Value="Left"/>
    <Setter Property="FontWeight" Value="SemiBold"/>
    <Setter Property="FontSize" Value="13"/>
   </Style>
@@ -380,7 +387,7 @@
     <StackPanel x:Name="ViewTabs" Orientation="Horizontal" HorizontalAlignment="Left" WindowChrome.IsHitTestVisibleInChrome="True">
     <RadioButton x:Name="UpdatesToggle" Style="{StaticResource ViewTab}" GroupName="InventoryView" Content="_Updates" Tag="{Binding UpdatesBadge}"
        IsChecked="{Binding UpdatesOnly}" AutomationProperties.Name="{Binding UpdatesTabName}" KeyboardNavigation.TabIndex="0"/>
-    <RadioButton x:Name="AllAppsToggle" Style="{StaticResource ViewTab}" GroupName="InventoryView" Content="{Binding AllAppsCaption}" Tag="{Binding TotalCount}" Margin="20,0,0,0"
+    <RadioButton x:Name="AllAppsToggle" Style="{StaticResource ViewTab}" GroupName="InventoryView" Content="{Binding AllAppsCaption}" Tag="{Binding TotalCount}" Margin="8,0,0,0"
        IsChecked="{Binding AllApps}" AutomationProperties.Name="{Binding AppsTabName}" KeyboardNavigation.TabIndex="1"/>
     </StackPanel>
    </DockPanel>
@@ -392,7 +399,6 @@
       <RowDefinition Height="Auto"/>
       <RowDefinition Height="Auto"/>
       <RowDefinition Height="*"/>
-      <RowDefinition Height="Auto"/>
      </Grid.RowDefinitions>
 
      <Grid x:Name="Toolbar" SizeChanged="OnToolbarSizeChanged" Margin="0,10,0,12">
@@ -450,10 +456,10 @@
     </Button>
     <Button x:Name="RefreshButton" Height="36" MinHeight="36" Padding="12,0" Background="{DynamicResource Raised}" Click="OnRefresh" KeyboardNavigation.TabIndex="3" AutomationProperties.LiveSetting="Polite">
      <StackPanel Orientation="Horizontal">
-      <Path x:Name="RefreshGlyph" Stroke="{DynamicResource Ink}" StrokeThickness="1.65" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" VerticalAlignment="Center" Width="19" Height="19" Stretch="Uniform" Data="M17,11 A7,7 0 1 1 10,3 C13,3 15,4 17,6 M17,2 V6 H13">
+      <Path x:Name="RefreshGlyph" Stroke="{Binding Foreground,ElementName=RefreshButton}" StrokeThickness="1.65" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" VerticalAlignment="Center" Width="19" Height="19" Stretch="Uniform" Data="M17,11 A7,7 0 1 1 10,3 C13,3 15,4 17,6 M17,2 V6 H13">
        <Path.RenderTransform><RotateTransform CenterX="9.5" CenterY="9.5"/></Path.RenderTransform>
       </Path>
-      <TextBlock x:Name="RefreshLabel" Text="Check now" Margin="9,0,0,0" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="14"/>
+      <TextBlock x:Name="RefreshLabel" Foreground="{Binding Foreground,ElementName=RefreshButton}" Text="Check now" Margin="9,0,0,0" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="14"/>
      </StackPanel>
     </Button>
    </StackPanel>
@@ -469,10 +475,10 @@
    <Border x:Name="ListFrame" SizeChanged="OnListFrameResized" Background="{DynamicResource Raised}" CornerRadius="12" BorderThickness="1" BorderBrush="{DynamicResource Line}" VerticalAlignment="Top">
     <Grid>
      <Grid.RowDefinitions>
-      <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/>
+      <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
      </Grid.RowDefinitions>
      <Border x:Name="ColumnTitles" BorderThickness="0,0,0,1" Background="{DynamicResource SearchGlass}" BorderBrush="{DynamicResource Line}" CornerRadius="11,11,0,0" Height="33">
-      <Grid>
+      <Grid x:Name="HeaderCells">
        <Grid.ColumnDefinitions>
         <ColumnDefinition x:Name="TitleIcon" Width="78"/>
         <ColumnDefinition Width="*"/>
@@ -480,14 +486,14 @@
        </Grid.ColumnDefinitions>
        <Grid Grid.Column="1">
         <Grid.ColumnDefinitions><ColumnDefinition Width="10*"/><ColumnDefinition Width="12*"/></Grid.ColumnDefinitions>
-        <Button Tag="Name" Style="{StaticResource ColumnTitle}" Content="Application  ⇅" AutomationProperties.Name="Sort by application"/>
+        <Button x:Name="ApplicationSort" Tag="Name" Style="{StaticResource ColumnTitle}" Content="Application"/>
         <Grid Grid.Column="1">
          <Grid.ColumnDefinitions><ColumnDefinition Width="10*"/><ColumnDefinition Width="12*"/></Grid.ColumnDefinitions>
          <Button x:Name="InstalledSort" Style="{StaticResource ColumnTitle}" Tag="InstalledVersion" Content="Installed"/>
          <Button x:Name="AvailableSort" Style="{StaticResource ColumnTitle}" Grid.Column="1" Tag="AvailableVersion" Content="Available" Margin="21,0,0,0"/>
         </Grid>
        </Grid>
-       <Button x:Name="ActionSort" Grid.Column="2" Style="{StaticResource ColumnTitle}" Tag="Status" HorizontalAlignment="Right" Margin="0,0,18,0" Content="Action"/>
+       <Button x:Name="ActionSort" Grid.Column="2" Style="{StaticResource ColumnTitle}" Tag="Status" Margin="5,0,0,0" Content="Action"/>
       </Grid>
      </Border>
      <Border x:Name="BatchBar" Grid.Row="1" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Background="{DynamicResource SearchGlass}" Padding="9,5,13,5">
@@ -507,7 +513,7 @@
    <DataGrid x:Name="ApplicationsGrid" ItemsSource="{Binding GridRows}" IsReadOnly="True" AutoGenerateColumns="False"
     CanUserAddRows="False" CanUserDeleteRows="False" CanUserReorderColumns="False" CanUserResizeRows="False"
     SelectionMode="Single" SelectionUnit="FullRow" HeadersVisibility="Column" ColumnHeaderHeight="0" GridLinesVisibility="None" Background="Transparent"
-    SizeChanged="OnListSizeChanged" CanUserResizeColumns="False" CanUserSortColumns="False"
+    SizeChanged="OnListSizeChanged" ScrollViewer.ScrollChanged="OnGridViewportChanged" CanUserResizeColumns="False" CanUserSortColumns="False"
     ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.ScrollUnit="Pixel"
     BorderThickness="0" RowHeaderWidth="0" FontSize="14" SelectionChanged="OnSelectionChanged" PreviewMouseLeftButtonDown="OnRowPointerDown"
     EnableRowVirtualization="True" EnableColumnVirtualization="True" KeyboardNavigation.TabIndex="8" AutomationProperties.Name="Applications and updates">
@@ -521,7 +527,10 @@
       <MenuItem Header="Publisher (Z–A)" Tag="Publisher" CommandParameter="Descending" Click="OnSortList"/>
       <MenuItem Header="Installed version (newest first)" Tag="InstalledVersion" CommandParameter="Descending" Click="OnSortList"/>
       <MenuItem Header="Installed version (oldest first)" Tag="InstalledVersion" Click="OnSortList"/>
-      <MenuItem Header="Update status" Tag="Status" Click="OnSortList"/>
+      <MenuItem Header="Available version (newest first)" Tag="AvailableVersion" CommandParameter="Descending" Click="OnSortList"/>
+      <MenuItem Header="Available version (oldest first)" Tag="AvailableVersion" Click="OnSortList"/>
+      <MenuItem Header="Update status (A–Z)" Tag="Status" Click="OnSortList"/>
+      <MenuItem Header="Update status (Z–A)" Tag="Status" CommandParameter="Descending" Click="OnSortList"/>
      </ContextMenu>
     </DataGrid.ContextMenu>
     <DataGrid.Columns>
@@ -643,7 +652,7 @@
      </DataGridTemplateColumn>
      <DataGridTemplateColumn x:Name="StatusColumn" Header="Status" Width="140" SortMemberPath="Status">
       <DataGridTemplateColumn.CellTemplate><DataTemplate>
-       <StackPanel Margin="0,0,13,0">
+       <StackPanel Margin="5,0,8,0">
         <Button Style="{StaticResource Action}" Visibility="{Binding Converter={StaticResource Row},ConverterParameter=ApplyVisible}" IsEnabled="{Binding DataContext.AreUpdateActionsEnabled,RelativeSource={RelativeSource AncestorType=Window}}"
                 Background="{DynamicResource Raised}" Foreground="{DynamicResource Ink}" BorderBrush="{DynamicResource Line}" Click="OnApplyAppUpdate"
                 AutomationProperties.Name="{Binding Converter={StaticResource Row},ConverterParameter=ApplyName}" ToolTip="{Binding Converter={StaticResource Row},ConverterParameter=Summary}"
@@ -656,11 +665,11 @@
                 AutomationProperties.HelpText="{Binding Converter={StaticResource Row},ConverterParameter=Summary}">
          <DockPanel>
           <Path DockPanel.Dock="Right" Stroke="{DynamicResource Gold}" StrokeLineJoin="Round" StrokeThickness="1.3" Data="M1,9 L9,1 M2,1 H9 V8" VerticalAlignment="Center" Margin="6,0,0,0"/>
-          <TextBlock Text="{Binding Converter={StaticResource Row},ConverterParameter=ExternalLabel}" Foreground="{DynamicResource Gold}" FontSize="13" TextWrapping="Wrap" TextAlignment="Right"/>
+          <TextBlock Text="{Binding Converter={StaticResource Row},ConverterParameter=ExternalLabel}" Foreground="{DynamicResource Gold}" FontSize="13" TextWrapping="Wrap" TextAlignment="Left"/>
          </DockPanel>
         </Button>
         <TextBlock Text="{Binding Converter={StaticResource Row},ConverterParameter=Status}" Visibility="{Binding Converter={StaticResource Row},ConverterParameter=StatusNoApplyVisible}"
-                   TextWrapping="Wrap" TextAlignment="Center" Margin="18,0,0,0" VerticalAlignment="Center" FontSize="12"
+                   TextWrapping="Wrap" TextAlignment="Left" Margin="0" VerticalAlignment="Center" FontSize="12"
                    ToolTip="{Binding Converter={StaticResource Row},ConverterParameter=Summary}" AutomationProperties.HelpText="{Binding Converter={StaticResource Row},ConverterParameter=Summary}">
          <TextBlock.Style>
           <Style TargetType="TextBlock">
@@ -680,6 +689,23 @@
    </DataGrid>
    <StackPanel x:Name="EmptyState" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="28" MaxWidth="450"><TextBlock x:Name="EmptyText" Text="{Binding EmptyMessage}" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" TextAlignment="Center" AutomationProperties.LiveSetting="Polite"/><Button x:Name="RetryScanButton" Content="Try again" Click="OnRetryScan" Visibility="Collapsed" Margin="0,16,0,0" HorizontalAlignment="Center" MinWidth="116" Foreground="{DynamicResource Gold}" BorderBrush="{DynamicResource Gold}" AutomationProperties.Name="Try again: scan installed applications"/></StackPanel>
   </Grid>
+     <Border x:Name="DetailsStrip" Grid.Row="3" MinHeight="31" BorderBrush="{DynamicResource Line}"
+             BorderThickness="0,1,0,0" Background="{DynamicResource SearchGlass}" CornerRadius="0,0,11,11" Padding="12,0,8,0">
+      <DockPanel>
+       <Button x:Name="SortButton" DockPanel.Dock="Right" Style="{StaticResource FlatLink}" Click="OnSortMenu"
+               ToolTip="Sort apps" Foreground="{DynamicResource Muted}" Padding="5,2" MinHeight="27">
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+         <Path Stroke="{Binding Foreground,ElementName=SortButton}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+               Data="M1,2 H13 M1,6 H10 M1,10 H7" VerticalAlignment="Center"/>
+         <TextBlock x:Name="SortLabel" FontSize="12" FontWeight="SemiBold" Margin="7,0,0,0" VerticalAlignment="Center"
+                    Foreground="{Binding Foreground,ElementName=SortButton}"/>
+        </StackPanel>
+       </Button>
+       <Button x:Name="AppDetailsButton" Style="{StaticResource FlatLink}" Click="OnAppDetails" Content="App details"
+               Foreground="{DynamicResource Gold}" FontSize="13" Padding="4" Visibility="Collapsed"
+               AutomationProperties.Name="Details for the selected app"/>
+      </DockPanel>
+     </Border>
     </Grid>
    </Border>
 
@@ -738,20 +764,6 @@
    </Border>
   </Grid>
 
-  <Grid x:Name="DetailsStrip" Grid.Row="4" MinHeight="31">
-   <StackPanel Orientation="Horizontal" VerticalAlignment="Center" IsHitTestVisible="False">
-    <Path Stroke="{DynamicResource Muted}" StrokeThickness="1.2" StrokeLineJoin="Round" Data="M1,1 H13 V9 H1 Z M7,9 V12 M4,12 H10" VerticalAlignment="Center"/>
-    <TextBlock x:Name="MachineLabel" Text="This PC" Margin="8,0" Foreground="{DynamicResource Muted}" FontSize="12"/>
-   </StackPanel>
-   <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-   <Button x:Name="AppDetailsButton" Style="{StaticResource FlatLink}" Click="OnAppDetails" Content="App details"
-           Foreground="{DynamicResource Gold}" FontSize="13" Padding="4" Visibility="Collapsed"
-           AutomationProperties.Name="Details for the selected app"/>
-    <Button Style="{StaticResource ToolButton}" Width="32" Height="26" Click="OnSortMenu" ToolTip="Sort apps" AutomationProperties.Name="Sort apps">
-     <Path Stroke="{DynamicResource Muted}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M1,2 H11 M1,7 H8 M1,12 H5 M15,2 V15 M11,11 L15,15 19,11"/>
-    </Button>
-   </StackPanel>
-  </Grid>
  </Grid>
  </Grid>
  </Grid>

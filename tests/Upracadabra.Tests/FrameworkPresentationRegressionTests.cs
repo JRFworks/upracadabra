@@ -290,6 +290,92 @@ public sealed class FrameworkPresentationRegressionTests
         return AppStatusEvaluator.Evaluate(app, catalog with { Latest = catalog.Latest! with { Architecture = "unknown" } }, now);
     }
 
+    // Published release pairs. No runtime, registry or network access in these tests.
+    private static AppRow Retained(string build = "7000.522.1444.0", string target = "1.7.3", string arch = "x64")
+    {
+        const string name = "Microsoft.WindowsAppRuntime.1.7";
+        var full = $"{name}_{build}_{arch}__8wekyb3d8bbwe";
+        var key = @"MSIX\" + full;
+        var app = new InstalledApp("sample:" + full, name, "", build, null, null, "", ["fixture"])
+        {
+            CatalogPackageId = key, PackageFamilyName = name + "_8wekyb3d8bbwe", InstallerType = "msix",
+            IdentityEvidence = [new("winget-msix", key, name, "", build, "unknown", FullName: full)]
+        };
+        var catalog = Observation(app, target, VersionRelation.Unknown, InstalledCopyState.Ambiguous, DateTimeOffset.UtcNow);
+        var binding = catalog.NativeBinding! with { BindIdentityEvidence = true, InstalledName = app.Name,
+            InstalledPublisher = app.Publisher, IdentityEvidence = app.IdentityEvidence, ObservedChannels = app.ObservedChannels };
+        return new(app, catalog with
+        {
+            Latest = catalog.Latest! with { Architecture = "unknown" },
+            CandidatesComparable = false,
+            NativeBinding = binding,
+            Observations = [catalog.Observations[0] with { Binding = binding }],
+            InstalledCopy = catalog.InstalledCopy! with { RawLocalVersion = null }
+        }, AppStatus.UnknownVersion, false);
+    }
+
+    [Fact]
+    public void ExactPublishedBuildExplainsSideBySideVersionsWithoutChangingInventoryOrAuthority()
+    {
+        var newest = Retained();
+        var old = Retained("7000.498.2246.0");
+        var vm = Model(old, newest);
+        Assert.Equal(2, vm.TotalCount);
+        Assert.Equal(0, vm.UnresolvedCount);
+        Assert.Empty(vm.DetectedUpdates);
+        Assert.Empty(vm.AutomaticUpdateQueue);
+        var current = vm.VisibleApps[0];
+        var older = vm.VisibleApps[1];
+        Assert.Same(newest.Installed, current.Installed);
+        Assert.Same(old.Installed, older.Installed);
+        Assert.Equal("1.7.3", RowPresentation.InstalledVersion(current));
+        Assert.Equal("1.7.2", RowPresentation.InstalledVersion(older));
+        Assert.Equal("Matches release", RowPresentation.Status(current, DateTimeOffset.UtcNow));
+        Assert.Equal("Shared runtime", RowPresentation.Status(older, DateTimeOffset.UtcNow));
+        Assert.Contains("1.7.3 (x64)", RowDetailsFormatter.NextStep(older, DateTimeOffset.UtcNow));
+        Assert.Contains("7000.498.2246.0", RowDetailsFormatter.Facts(older, DateTimeOffset.UtcNow));
+        Assert.False(older.Catalog.CandidatesComparable);
+        Assert.Equal(VersionRelation.Unknown, current.Catalog.Relation);
+        Assert.DoesNotContain("FrameworkRelease", System.Text.Json.JsonSerializer.Serialize(current));
+        vm.SearchText = "1.7.2";
+        Assert.Same(older, Assert.Single(vm.VisibleApps));
+        vm.SearchText = "";
+        vm.SetSnapshot(new([older], [], DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, true));
+        Assert.Null(Assert.Single(vm.VisibleApps).FrameworkRelease);
+        Assert.Equal(1, vm.UnresolvedCount);
+    }
+
+    [Fact]
+    public void AFrameworkBuildDoesNotCoverAnotherArchitectureOrAnUnverifiedTarget()
+    {
+        var old = Retained("7000.498.2246.0");
+        var current = Retained();
+        var bad = new[]
+        {
+            Retained(arch: "x86"), Retained("7000.1.1.0"), Retained(target: "1.7.8"),
+            Retained(target: "1.7.99"), Retained(target: "1.8.3"), Retained("6000.311.13.0"),
+            current with { IsStale = true },
+            current with { Installed = current.Installed with { IdentityEvidenceIncomplete = true } },
+            current with { Catalog = current.Catalog with { IdentityConflict = true } },
+            current with { Catalog = current.Catalog with { NativeBinding = null } },
+            current with { Catalog = current.Catalog with { Observations = [] } },
+            current with { Catalog = current.Catalog with { Observations = [
+                current.Catalog.Observations[0] with { CheckedAt = DateTimeOffset.UtcNow.AddHours(-7) }] } },
+            current with { Catalog = current.Catalog with { InstalledCopy = current.Catalog.InstalledCopy! with { State = InstalledCopyState.Failed } } },
+            current with { Catalog = current.Catalog with { Latest = current.Catalog.Latest! with { SourceId = "untrusted" } } }
+        };
+        foreach (var other in bad)
+        {
+            var vm = Model(old, other);
+            var untouched = vm.VisibleApps.Single(r => r.Installed == old.Installed);
+            Assert.Null(untouched.FrameworkRelease);
+            Assert.Null(untouched.SharedRuntimeReason);
+        }
+        Assert.All(Model(old, current, current).VisibleApps, r => Assert.Null(r.FrameworkRelease));
+        var offer = current with { Status = AppStatus.UpdateAvailable };
+        Assert.All(Model(old, offer).VisibleApps, r => Assert.Null(r.FrameworkRelease));
+    }
+
     private static InstalledApp Framework(string name, string version)
     {
         var family = name + "_8wekyb3d8bbwe";
