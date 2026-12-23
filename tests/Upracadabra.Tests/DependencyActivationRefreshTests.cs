@@ -79,10 +79,33 @@ public sealed class DependencyActivationRefreshTests
         f.Inventory.Result.SetResult(Snapshot(f.Active));if(busy=="own")f.Vm.SetOwnUpdateBusy(false);else f.Vm.SetAppUpdateBusy(false);
         Assert.True(await Wait(()=>f.Inventory.Calls==1&&!f.Vm.IsRefreshing));f.Vm.StopDependencyChecks();
     }
-    [Fact]public async Task Command_lease_defers_automatic_refresh_and_releases_it_on_disposal()
+    [Fact]
+    public async Task Command_lease_defers_automatic_refresh_and_releases_it_on_disposal()
     {
-        var f=Setup();var lease=f.Vm.TryBeginUpdateCommand();Assert.NotNull(lease);await f.Vm.CheckDependencyAsync();Assert.Equal(0,f.Inventory.Calls);
-        f.Inventory.Result.SetResult(Snapshot(f.Active));lease!.Dispose();await f.Vm.CheckDependencyAsync();Assert.True(await Wait(()=>f.Inventory.Calls==1&&!f.Vm.IsRefreshing));f.Vm.StopDependencyChecks();
+        var f = Setup();
+        try
+        {
+            using (var lease = f.Vm.TryBeginUpdateCommand())
+            {
+                Assert.NotNull(lease);
+                await f.Vm.CheckDependencyAsync();
+                Assert.True(Assert.Single(f.Vm.VisibleApps).IsStale);
+                Assert.Equal(0, f.Inventory.Calls);
+                f.Inventory.Result.SetResult(Snapshot(f.Active));
+            }
+
+            // Disposal must start this refresh on its own. Polling again here can
+            // race its continuation on the test runner, outside the UI dispatcher.
+            await f.Vm.ActivationRefreshTask.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(1, f.Inventory.Calls);
+            Assert.False(f.Vm.IsRefreshing);
+            Assert.Equal(f.Active.InstalledVersion, Assert.Single(f.Vm.VisibleApps).Installed.InstalledVersion);
+
+            await f.Vm.CheckDependencyAsync();
+            await f.Vm.ActivationRefreshTask.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(1, f.Inventory.Calls);
+        }
+        finally { f.Vm.StopDependencyChecks(); }
     }
     [Fact]public async Task Already_running_manual_refresh_coalesces_activation_without_restarting_inventory()
     {
