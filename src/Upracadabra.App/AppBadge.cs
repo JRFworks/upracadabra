@@ -88,6 +88,11 @@ public sealed class AppBadge : FrameworkElement
             dc.Pop();
             return;
         }
+        if (!highContrast && AppArtwork.For(row) is { } drawing)
+        {
+            dc.DrawDrawing(drawing);
+            return;
+        }
         var (letters, color, accent) = Core.Providers.AdobeReleases.ProductCode(row.Installed) switch
         {
             "ILST" => ("Ai", "#401B0A", "#FFAC45"),

@@ -40,6 +40,78 @@ internal partial class UpdateProgressContent : UserControl
         timer.Start();
     }
 
+    private readonly List<TextBlock> positions = [];
+    private int activeIndex = -1;
+
+    internal void UsePanelLayout(bool docked)
+    {
+        Heading.FontSize = docked ? 18 : 22;
+        Grid.SetRow(Buttons, docked ? 1 : 0);
+        Buttons.Margin = docked ? new(0, 5, 0, 0) : new(0);
+        foreach (var button in new[] { Stop, HideButton })
+        {
+            button.MinHeight = docked ? 34 : 42;
+            button.Padding = docked ? new(9, 5, 9, 5) : new(18, 10, 18, 10);
+            button.FontSize = docked ? 13 : 14;
+        }
+    }
+
+    internal void SetQueue(IReadOnlyList<AppRow> approved)
+    {
+        if (approved.Count < 2) return;
+        QueueArea.Visibility = Visibility.Visible;
+        QueueSpace.Height = new(0.8, GridUnitType.Star);
+        foreach (var row in approved)
+        {
+            var line = new DockPanel { Margin = new(0, 3, 6, 3) };
+            var status = new TextBlock { Text = "Queued", FontSize = 12, Margin = new(6, 0, 0, 0) };
+            status.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+            positions.Add(status);
+            DockPanel.SetDock(status, Dock.Right);
+            line.Children.Add(status);
+            var name = RowPresentation.Title(row, DateTimeOffset.UtcNow);
+            line.Children.Add(new TextBlock { Text = name, ToolTip = name, FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis });
+            Queue.Children.Add(line);
+        }
+        double lastOffset = 0;
+        void Pause() { if (QueueScroll.ScrollableHeight > 0) Follow.Visibility = Visibility.Visible; }
+        QueueScroll.ScrollChanged += (_, args) =>
+        {
+            if (QueueScroll.IsVisible && args.ExtentHeight > 0 && args.ViewportHeight > 0)
+                lastOffset = args.VerticalOffset;
+        };
+        QueueScroll.Loaded += (_, _) =>
+        {
+            if (Follow.Visibility == Visibility.Visible) QueueScroll.ScrollToVerticalOffset(lastOffset);
+            else RevealCurrent();
+        };
+        QueueScroll.PreviewMouseWheel += (_, _) => Pause();
+        QueueScroll.PreviewMouseDown += (_, _) => Pause();
+        QueueScroll.PreviewKeyDown += (_, _) => Pause();
+        Follow.Click += (_, _) => { Follow.Visibility = Visibility.Hidden; RevealCurrent(); };
+    }
+
+    private void RevealCurrent()
+    {
+        if (activeIndex < 0 || activeIndex >= positions.Count || Follow.Visibility == Visibility.Visible || !QueueScroll.IsVisible) return;
+        positions[activeIndex].BringIntoView();
+    }
+
+    private void MarkCurrent(int index)
+    {
+        if (index < 0 || index >= positions.Count || activeIndex == index) return;
+        // Passing an item can also mean skipped or failed. Only results can say "Updated".
+        if (activeIndex >= 0)
+        {
+            positions[activeIndex].Text = "Processed";
+            positions[activeIndex].SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+        }
+        activeIndex = index;
+        positions[index].Text = "Current";
+        positions[index].SetResourceReference(TextBlock.ForegroundProperty, "Gold");
+        RevealCurrent();
+    }
+
     private void Tick()
     {
         Elapsed.Text = $"{(int)watch.Elapsed.TotalMinutes}:{watch.Elapsed.Seconds:00} elapsed";
@@ -103,6 +175,7 @@ internal partial class UpdateProgressContent : UserControl
         }
         Heading.Text = total > 1 ? "Updating apps" : "Updating app";
         Item.Text = total > 1 ? $"{position} of {total}" : "";
+        MarkCurrent(position - 1);
         var phase = PhaseLabel(progress);
         Stop.Content = progress.CanCancel ? "Cancel" : "Stop after this app";
         Stop.Visibility = canStop ? Visibility.Visible : Visibility.Collapsed;
@@ -120,6 +193,8 @@ internal partial class UpdateProgressContent : UserControl
     internal void CheckInstallations(bool motion)
     {
         Checking = true;
+        QueueArea.Visibility = Visibility.Collapsed;
+        QueueSpace.Height = new(0);
         showingHint = false;
         bool batch = Item.Text.Length > 0;
         Heading.Text = batch ? "Checking installed versions" : "Checking installed version";

@@ -49,19 +49,30 @@ internal sealed record AppDetailsAction(DetailRoute Route, string Label, Uri? Pa
 
 internal sealed partial class ModalContent
 {
-    internal static ModalContent AppDetails(AppRow row, DateTimeOffset now, Action<Uri>? openProduct = null)
+    internal static ModalContent AppDetails(AppRow row, DateTimeOffset now, Action<Uri>? openProduct = null,
+        bool inline = false, bool roomy = false, string? batchStatus = null)
     {
         var action = AppDetailsAction.For(row, now);
         var title = RowPresentation.Title(row, now);
         var panel = new ModalContent("App details for " + title, action.Label, "Close",
             confirmation: action.Route != DetailRoute.None, showHeading: false) { PreferredWidth = 500 };
-        var header = new DockPanel { Margin = new(0, 0, 0, 18) };
-        header.Children.Add(new AppBadge { DataContext = row, Width = 48, Height = 48, VerticalAlignment = VerticalAlignment.Top,
-            Margin = new(0, 1, 14, 0) });
+        if (inline)
+        {
+            panel.footer.Visibility = Visibility.Collapsed;
+            panel.CancelButton.IsDefault = false;
+            panel.Body.Margin = roomy ? new(22, 21, 22, 14) : new(15, 13, 15, 10);
+        }
+        var header = new DockPanel { Margin = new(0, 0, 0, inline && !roomy ? 11 : 18) };
+        var badge = new Viewbox { Child = new AppBadge { DataContext = row, Width = 48, Height = 48 },
+            Width = roomy ? 58 : inline ? 39 : 48, VerticalAlignment = VerticalAlignment.Top,
+            Margin = roomy ? new(0, 0, 0, 10) : new(0, 1, 12, 0) };
+        if (roomy) DockPanel.SetDock(badge, Dock.Top);
+        header.Children.Add(badge);
         var name = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        name.Children.Add(Label(title, 20, "Ink", true));
+        name.Children.Add(Label(title, roomy ? 22 : inline ? 17 : 20, "Ink", true));
         if (!string.IsNullOrWhiteSpace(row.Installed.Publisher))
             name.Children.Add(Label(row.Installed.Publisher, 13, "Muted"));
+        if (roomy) foreach (TextBlock text in name.Children) text.TextAlignment = TextAlignment.Center;
         header.Children.Add(name);
         panel.Body.Children.Add(header);
 
@@ -74,15 +85,67 @@ internal sealed partial class ModalContent
         var status = row.IsStale ? "Check needed" : RowPresentation.Status(row, now);
         var right = Version(offer ? reference ? "Publisher release" : "Available" : "Status",
             offer ? RowPresentation.AvailableVersion(row, now) : status, offer && !reference);
+        if (inline)
+        {
+            right.Margin = new(0);
+            foreach (TextBlock text in right.Children) text.TextAlignment = TextAlignment.Right;
+        }
         Grid.SetColumn(right, 1);
         versions.Children.Add(right);
         var box = new Border { Child = versions, Padding = new(14, 11, 10, 12), CornerRadius = new(10), Margin = new(0, 0, 0, 14) };
-        box.SetResourceReference(BackgroundProperty, "Surface");
+        if (inline)
+        {
+            box.Padding = new(0, roomy ? 15 : 9, 0, roomy ? 15 : 9);
+            box.CornerRadius = new(0);
+            box.BorderThickness = new(0, 1, 0, 1);
+            box.Margin = new(0, 0, 0, roomy ? 14 : 8);
+            box.SetResourceReference(BorderBrushProperty, "SubtleLine");
+        }
+        else box.SetResourceReference(BackgroundProperty, "Surface");
         panel.Body.Children.Add(box);
-        panel.Add(RowDetailsFormatter.NextStep(row, now), 14);
+        if (inline)
+        {
+            var source = MainWindowViewModel.SourceOf(row, now);
+            var sourceLabel = source switch
+            {
+                UpdateSource.Store => "Microsoft Store",
+                UpdateSource.WinGet => "WinGet",
+                UpdateSource.Publisher when row.OwnRelease is not null => "GitHub Releases",
+                UpdateSource.Publisher when row.Catalog.PythonSetup is not null => "python.org",
+                UpdateSource.Publisher => "Publisher",
+                _ => null
+            };
+            if (!row.IsStale && sourceLabel is not null) Fact("Source", sourceLabel);
+            if (row.Installed.Scope is "machine" or "user") Fact("Installed for", row.Installed.Scope == "machine" ? "All users" : "Current user");
+            if (!row.IsStale && row.Status == AppStatus.UpdateAvailable)
+                Fact("Batch update", batchStatus ?? (Core.AppUpdates.AppUpdateEligibility.CanBatch(row, now) ? "Eligible" : "Separate"));
+            var before = action.Route == DetailRoute.Review ? UpdateAppCard.BeforeUpdating(row) : null;
+            var note = new StackPanel();
+            if (before is not null) note.Children.Add(Label("ⓘ  Before updating", 13, "Gold", true));
+            var body = Label(before ?? RowDetailsFormatter.NextStep(row, now), roomy ? 14 : 13, "Ink");
+            body.Margin = new(0, before is null ? 0 : 4, 0, 0);
+            note.Children.Add(body);
+            var frame = new Border { CornerRadius = new(8), Padding = new(12, 10, 12, 10),
+                Margin = new(0, roomy ? 13 : 8, 0, 6), Child = note };
+            frame.SetResourceReference(BackgroundProperty, "HighlightRow");
+            panel.Body.Children.Add(frame);
+
+            void Fact(string key, string value)
+            {
+                var fact = new DockPanel { Margin = new(0, roomy ? 7 : 4, 0, roomy ? 7 : 4) };
+                var label = Label(key, roomy ? 14 : 13, "Muted");
+                label.Margin = new(0, 0, 8, 0);
+                fact.Children.Add(label);
+                var answer = Label(value == "Included" ? "✓  Included" : value, roomy ? 14 : 13, value == "Included" ? "Good" : "Ink", true);
+                answer.TextAlignment = TextAlignment.Right;
+                fact.Children.Add(answer);
+                panel.Body.Children.Add(fact);
+            }
+        }
+        else panel.Add(RowDetailsFormatter.NextStep(row, now), 14);
         if (action.Page is { } page)
         {
-            panel.Add("Opens " + page.IdnHost + " in your browser", 13, true);
+            if (!inline) panel.Add("Opens " + page.IdnHost + " in your browser", 13, true);
             panel.ConfirmButton.ToolTip = page.AbsoluteUri;
             AutomationProperties.SetHelpText(panel.ConfirmButton, page.IdnHost);
         }
@@ -100,7 +163,7 @@ internal sealed partial class ModalContent
         var fields = RowDetailsFormatter.Fields(row, now);
         var technical = new StackPanel();
         var table = new Grid { Margin = new(0, 4, 0, 3) };
-        table.ColumnDefinitions.Add(new() { Width = GridLength.Auto, MaxWidth = 150 });
+        table.ColumnDefinitions.Add(new() { Width = GridLength.Auto, MaxWidth = inline ? 95 : 150 });
         table.ColumnDefinitions.Add(new());
         foreach (var field in fields)
         {
@@ -124,14 +187,24 @@ internal sealed partial class ModalContent
         copy.SetResourceReference(ForegroundProperty, "Gold");
         copy.Click += (_, e) => { e.Handled = true; TryCopy(copy, () => RowDetailsFormatter.Facts(row, now)); };
         tools.Children.Add(copy);
-        if (openProduct is not null && AppDetailsAction.ProductPage(row, now) is { } product && product != action.Page)
+        if (openProduct is not null && AppDetailsAction.ProductPage(row, now) is { } product && (inline || product != action.Page))
         {
             var link = new Button { Content = "Publisher website  ↗", ToolTip = product.AbsoluteUri,
                 FontSize = 13, Padding = new(6), HorizontalAlignment = HorizontalAlignment.Left };
             link.SetResourceReference(ForegroundProperty, "Gold");
             AutomationProperties.SetName(link, "Open publisher website at " + product.IdnHost);
             link.Click += (_, e) => { e.Handled = true; openProduct(product); };
-            tools.Children.Add(link);
+            if (inline)
+            {
+                link.FontWeight = FontWeights.SemiBold;
+                link.Background = System.Windows.Media.Brushes.Transparent;
+                link.BorderThickness = new(0);
+                link.BorderBrush = System.Windows.Media.Brushes.Transparent;
+                link.MinHeight = 28;
+                link.Padding = new(0, 5, 0, 5);
+                panel.Body.Children.Add(link);
+            }
+            else tools.Children.Add(link);
         }
         technical.Children.Add(tools);
         panel.Body.Children.Add(Disclosure("Technical details", technical));
@@ -151,11 +224,11 @@ internal sealed partial class ModalContent
             line.SetResourceReference(TextBlock.ForegroundProperty, color);
             return line;
         }
-        static StackPanel Version(string caption, string value, bool accent)
+        StackPanel Version(string caption, string value, bool accent)
         {
             var part = new StackPanel { Margin = new(0, 0, 8, 0) };
             part.Children.Add(Label(caption, 12, "Muted"));
-            part.Children.Add(Label(value, 15, accent ? "Good" : "Ink", true));
+            part.Children.Add(Label(value, inline && !roomy ? 13 : 15, accent ? "Gold" : "Ink", true));
             return part;
         }
     }

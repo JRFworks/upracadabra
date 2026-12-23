@@ -17,6 +17,30 @@ public partial class App
 {
     [STAThread] public static void Main(string[] args)
     {
+        if (args is ["--signature-preview", var directory])
+        {
+            var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            app.InitializeComponent();
+            app.ReducedMotionPreview = true;
+            app.ApplyAccessibilityColors();
+            app.Startup += async (_, _) =>
+            {
+                Directory.CreateDirectory(directory);
+                try
+                {
+                    await global::Upracadabra.App.MainWindow.VerifySignatureAsync(directory);
+                    File.WriteAllText(Path.Combine(directory, "validation.txt"), "Passed");
+                    app.Shutdown(0);
+                }
+                catch (Exception error)
+                {
+                    File.WriteAllText(Path.Combine(directory, "validation.txt"), error.ToString());
+                    app.Shutdown(1);
+                }
+            };
+            Environment.ExitCode = app.Run();
+            return;
+        }
         Environment.ExitCode=InspectionCommandDispatcher.Run(args,
             directory=>RunInspection(()=>FirefoxVendorAdmissionDiagnostic.RunAsync(directory).GetAwaiter().GetResult()),
             (projection,directory)=>RunInspection(()=>FirefoxVendorAdmissionDiagnostic.LegacyFingerprintAsync(projection,directory).GetAwaiter().GetResult()),

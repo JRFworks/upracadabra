@@ -49,6 +49,7 @@ internal sealed partial class ModalContent
         motion.ToolTip = allowsMotion ? "Animate the header and progress indicators." : "Motion is reduced by Windows.";
         ToolTipService.SetShowOnDisabled(motion, true);
         AutomationProperties.SetHelpText(motion, (string)motion.ToolTip);
+        Switch("Dark mode", o => o.DarkMode, (o, v) => o with { DarkMode = v });
         content.Body.Children.Add(error);
         return content;
     }

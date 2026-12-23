@@ -143,11 +143,13 @@ internal sealed class HeaderLights : Canvas
     // moving lights. The second control handle mirrors the first at the join.
     private static (Point A, Point B, Point C, Point D) Segment(int strand, bool second)
     {
-        var join = new Point(657, 24 + strand * .8);
-        var handle = new Point(509, -16 + strand * 3);
+        var t = strand / (double)LowerStrand;
+        // The endpoint offset keeps both tracks together at Crossing.
+        var join = new Point(598, 56 + 41.09 * t);
+        var handle = new Point(521, -45 + 156 * t);
         return second
-            ? (join, join + (join - handle), new(814, 55 - strand * 3), new(977, -38 + strand))
-            : (new(340, 74 - strand), new(420, 115 - strand * 2), handle, join);
+            ? (join, join + (join - handle), new(727, 114 - 110 * t), new(846, -25 + 63 * t))
+            : (new(335, 109 - 45 * t), new(440, 132 - 73 * t), handle, join);
     }
 
     internal static Geometry Strand(int strand, Transform? projection = null)

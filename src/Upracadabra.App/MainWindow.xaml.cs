@@ -39,6 +39,9 @@ public partial class MainWindow:Window
 #endif
   var backend=appUpdateBackend??new PresentationOnlyUpdateBackend();appUpdates=new(backend);batchUpdates=new(backend);
   InitializeComponent();viewModel=vm;this.presentationOnly=presentationOnly;ownUpdates=updateController??CreateOwnUpdates();DataContext=vm;projectedItemsSource=ApplicationsGrid.ItemsSource;
+  ((App)Application.Current).SetAppearance(vm.Options.DarkMode);
+  StateChanged += (_, _) => UpdateWindowControls();
+  Desk.SizeChanged += (_, _) => PositionUpdateHost();
   vm.ReviewStoreTerms = ReviewStoreTermsAsync;
   InitializeDependencyReconciliation();
   freshnessTimer.Tick+=(_,_)=>vm.ReevaluateFreshness();Activated+=(_,_)=>vm.ReevaluateFreshness();freshnessTimer.Start();
@@ -46,7 +49,11 @@ public partial class MainWindow:Window
   magicPaused=!viewModel.Options.Animations;InitializeOwnUpdatePrompt();InitializeHeaderMagic();NativeWindowIdentity.Attach(this,IsHarness||presentationOnly);
   SourceInitialized+=(_,_)=>FitCurrentWorkArea();
   vm.PropertyChanged+=(_,e)=>{
-   if(e.PropertyName==nameof(MainWindowViewModel.Options))magicPaused=!viewModel.Options.Animations;
+   if(e.PropertyName==nameof(MainWindowViewModel.Options))
+   {
+    magicPaused=!viewModel.Options.Animations;
+    ((App)Application.Current).SetAppearance(viewModel.Options.DarkMode);
+   }
    UpdateRefreshPresentation();
    if(e.PropertyName is nameof(MainWindowViewModel.SelectedKey) or nameof(MainWindowViewModel.SelectedRow) or nameof(MainWindowViewModel.HasVisibleSelection))UpdateDetailsVisibility();else UpdateSummary();
    if(e.PropertyName==nameof(MainWindowViewModel.RefreshMessage))UIElementAutomationPeer.CreatePeerForElement(RefreshButton)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
@@ -96,14 +103,9 @@ public partial class MainWindow:Window
   AutomationProperties.SetName(RefreshButton,"Check for updates");
   AutomationProperties.SetHelpText(RefreshButton,(string)RefreshButton.ToolTip);
   UpdateHeaderMagic();UpdateRefreshRotation();UpdateRefreshPresentation();
-  var ready=viewModel.AutomaticUpdateCount;
-  UpdateAllButton.Content=$"Update {ready} apps";
-  AutomationProperties.SetName(UpdateAllButton,$"Review {ready} automatic updates");
-  UpdateAllButton.Visibility=ready>=2?Visibility.Visible:Visibility.Collapsed;
-  UpdateAllButton.IsEnabled=ready>=2&&viewModel.AreUpdateActionsEnabled&&!ownUpdates.BlocksOtherUpdates;
-  UpdateAllButton.ToolTip=$"Review all {ready} automatic updates, including apps outside this view.";
   SettingsButton.IsEnabled=viewModel.AreUpdateActionsEnabled;
   if(viewModel.RefreshOperationActive)return;
+  UpdateListHeading();
   StatusColumn.Visibility=viewModel.ShowingSavedList?Visibility.Collapsed:Visibility.Visible;
   var warnings=viewModel.MainWarnings.ToList();
   if(viewModel.RefreshMessage.StartsWith("Refresh could not",StringComparison.Ordinal))warnings.Add(viewModel.RefreshMessage);
@@ -112,7 +114,9 @@ public partial class MainWindow:Window
   RetryScanButton.Visibility=viewModel.CanRetryScan?Visibility.Visible:Visibility.Collapsed;
   ClearSearchButton.Visibility=viewModel.CanClearSearch?Visibility.Visible:Visibility.Collapsed;
   FooterText.Text=viewModel.ShowRefreshCancelledNotice?MainWindowViewModel.RefreshCancelledMessage:
-   viewModel.LastCheckedAt is { } date?(viewModel.ShowingSavedList?"Saved list · ":"Last checked ")+date.ToLocalTime().ToString(date.LocalDateTime.Date==DateTime.Today?"t":"g"):"";
+   viewModel.LastCheckedAt is { } date?(viewModel.ShowingSavedList?"Saved list · ":"Checked at ")+date.ToLocalTime().ToString(date.LocalDateTime.Date==DateTime.Today?"t":"g"):"";
+  CheckedMark.Visibility=viewModel.LastCheckedAt is not null && !viewModel.ShowingSavedList && !viewModel.ShowRefreshCancelledNotice
+   && !viewModel.PartialStoreScan ? Visibility.Visible : Visibility.Collapsed;
   FooterText.ToolTip=viewModel.InventorySummary;
   var partialStore=viewModel.PartialStoreScan;
   ScanDetailsButton.Content=partialStore?"Scan details (partial)":"Scan details";
@@ -145,16 +149,29 @@ public partial class MainWindow:Window
  private void OnRowPointerDown(object sender,MouseButtonEventArgs e)
  {
   for(var node=e.OriginalSource as DependencyObject;node is not null;node=node is Visual?VisualTreeHelper.GetParent(node):LogicalTreeHelper.GetParent(node))
-   if(node is DataGridRow row&&row.Item is AppRow){ApplicationsGrid.SelectedItem=row.Item;break;}
+  {
+   if (node is CheckBox or Button) return;
+   if (node is DataGridRow row && row.Item is AppRow)
+   {
+    if (!ModalActive && !viewModel.IsUpdatingApp) panelClosed = showPlan = false;
+    ApplicationsGrid.SelectedItem = row.Item;
+    UpdateDetailsVisibility();
+    break;
+   }
+  }
   // Preserve normal button/link input and keyboard focus behavior.
  }
  private void OnSelectionChanged(object sender,SelectionChangedEventArgs e)
- {if(projectingSelection||viewModel.RefreshOperationActive)return;if(!retainResults&&!viewModel.IsUpdatingApp&&!viewModel.IsRefreshing&&ReferenceEquals(projectedItemsSource,ApplicationsGrid.ItemsSource))AppUpdateBanner.Visibility=Visibility.Collapsed;if(ApplicationsGrid.SelectedItem is AppRow row)viewModel.SelectedKey=MainWindowViewModel.RowKey(row);else if(ReferenceEquals(projectedItemsSource,ApplicationsGrid.ItemsSource))viewModel.SelectedKey=null;UpdateDetailsVisibility();}
+ {if(projectingSelection||viewModel.RefreshOperationActive)return;if(!retainResults&&!viewModel.IsUpdatingApp&&!viewModel.IsRefreshing&&ReferenceEquals(projectedItemsSource,ApplicationsGrid.ItemsSource))AppUpdateBanner.Visibility=Visibility.Collapsed;if(ApplicationsGrid.SelectedItem is AppRow row)
+  {
+   if (ApplicationsGrid.IsKeyboardFocusWithin && !viewModel.IsUpdatingApp && !ModalActive) showPlan = false;
+   viewModel.SelectedKey=MainWindowViewModel.RowKey(row);
+  }else if(ReferenceEquals(projectedItemsSource,ApplicationsGrid.ItemsSource))viewModel.SelectedKey=null;UpdateDetailsVisibility();}
  private async void OnRetryScan(object sender,RoutedEventArgs e){if(viewModel.CanRetryScan)await viewModel.RefreshAsync();}
  private void OnClearSearch(object sender,RoutedEventArgs e){viewModel.SearchText="";SearchBox.Focus();}
  private void OnDownload(object sender,RoutedEventArgs e)
  {
-  if ((sender as Button)?.DataContext is not AppRow row || headerClosing || IsHarness || presentationOnly) return;
+  if ((sender as Button)?.DataContext is not AppRow row || ModalActive || headerClosing || IsHarness || presentationOnly) return;
   var action = AppDetailsAction.For(row, DateTimeOffset.UtcNow);
   if (viewModel.CanUseDetailsAction(row, action)) OpenExternal(action);
  }
@@ -298,6 +315,6 @@ public partial class MainWindow:Window
  {if(IsHarness||presentationOnly)return;if(!OfficialPagePolicy.IsPageUri(uri))return;try{Process.Start(new ProcessStartInfo(uri.AbsoluteUri){UseShellExecute=true});}catch(Exception error){_=ShowErrorAsync("The link could not be opened.",error.ToString());}}
  private async void OnAbout(object sender,RoutedEventArgs e)=>await ShowAboutAsync();
  private void OnKeyDown(object sender,KeyEventArgs e)
- {FocusCue.SetKeyboardMode(this,true);if(HandleRefreshKey(e)||HandleModalKey(e))return;if(e.Key==Key.F5){e.Handled=true;if(!viewModel.RefreshOperationActive&&!viewModel.IsRefreshing&&!viewModel.IsUpdatingApp){AppUpdateBanner.Visibility=Visibility.Collapsed;_=viewModel.RefreshAsync();}}else if(e.Key==Key.Escape&&viewModel.IsRefreshing){e.Handled=true;viewModel.CancelRefresh();}else if(e.Key==Key.F&&Keyboard.Modifiers==ModifierKeys.Control){e.Handled=true;SearchBox.Focus();SearchBox.SelectAll();}else if(e.SystemKey==Key.A&&Keyboard.Modifiers==ModifierKeys.Alt){e.Handled=true;OnAbout(this,new());}}
+ {FocusCue.SetKeyboardMode(this,true);if(HandleRefreshKey(e)||HandleModalKey(e))return;if(e.Key==Key.F5){e.Handled=true;if(!viewModel.RefreshOperationActive&&!viewModel.IsRefreshing&&!viewModel.IsUpdatingApp){AppUpdateBanner.Visibility=Visibility.Collapsed;_=viewModel.RefreshAsync();}}else if(e.Key==Key.Escape&&viewModel.IsRefreshing){e.Handled=true;viewModel.CancelRefresh();}else if(e.Key==Key.Escape&&viewModel.CanClearSearch&&SearchBox.IsKeyboardFocusWithin){e.Handled=true;OnClearSearch(this,new());}else if(e.Key==Key.Escape&&Inspector.IsVisible){e.Handled=true;OnClosePanel(this,new());}else if(e.Key is Key.F or Key.K&&Keyboard.Modifiers==ModifierKeys.Control){e.Handled=true;SearchBox.Focus();SearchBox.SelectAll();}else if(e.SystemKey==Key.A&&Keyboard.Modifiers==ModifierKeys.Alt){e.Handled=true;OnAbout(this,new());}}
  private void OnPointerInput(object sender,MouseButtonEventArgs e)=>FocusCue.SetKeyboardMode(this,false);
 }

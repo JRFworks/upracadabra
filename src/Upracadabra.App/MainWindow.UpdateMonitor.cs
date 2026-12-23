@@ -10,10 +10,12 @@ public partial class MainWindow
     private bool retainResults;
     private bool MonitorMotion => CanAnimate && !ModalActive;
 
-    private UpdateProgressContent StartUpdateProgress(AppRow row, int count)
+    private UpdateProgressContent StartUpdateProgress(AppRow row, int count, IReadOnlyList<AppRow>? approved = null)
     {
         var monitor = new UpdateProgressContent(StopCurrentStep, HideUpdateProgress);
+        if (approved is not null) monitor.SetQueue(approved);
         activeUpdateProgress = monitor;
+        UpdateListHeading();
         monitor.PromptHint = () => ShowPromptHint(monitor);
         ReportUpdateProgress(monitor, row, 1, count, new(AppUpdatePhase.Preparing));
         PresentUpdateProgress();
@@ -53,9 +55,7 @@ public partial class MainWindow
     private void PresentUpdateProgress()
     {
         if (activeUpdateProgress is not { Hidden:false } monitor || headerClosing || ModalActive) return;
-        ParentSurface.IsEnabled = false;
-        ModalPresenter.Content = monitor;
-        ModalLayer.Visibility = Visibility.Visible;
+        PositionUpdateHost();
         monitor.SetMotion(MonitorMotion);
         UpdateProgressBanner(monitor);
         monitor.HideButton.Focus();
@@ -87,10 +87,7 @@ public partial class MainWindow
 
     private void DetachProgress(UpdateProgressContent monitor)
     {
-        if (!ReferenceEquals(ModalPresenter.Content, monitor)) return;
-        ModalPresenter.Content = null;
-        ModalLayer.Visibility = Visibility.Collapsed;
-        ParentSurface.IsEnabled = true;
+        DetachUpdateHost(monitor);
         SignalModalHost();
     }
 
@@ -98,6 +95,7 @@ public partial class MainWindow
     {
         if (activeUpdateProgress is not { } monitor) return;
         activeUpdateProgress = null;
+        if (!headerClosing) UpdateListHeading();
         monitor.Finish();
         DetachProgress(monitor);
     }
@@ -112,6 +110,7 @@ public partial class MainWindow
             {
                 if (monitor is null) return;
                 monitor.CheckInstallations(MonitorMotion);
+                UpdateListHeading();
                 AppUpdateMessage.Text = "Checking installed versions…";
                 CancelAppUpdateButton.Content = "Stop checking";
                 CancelAppUpdateButton.IsEnabled = true;

@@ -13,6 +13,32 @@ internal partial class UpdateAppCard : UserControl
     private UpdateAppCard(AppRow row)
     {
         InitializeComponent();
+        SizeChanged += (_, args) =>
+        {
+            if (!args.WidthChanged || args.PreviousSize.Width > 0 && (args.PreviousSize.Width < 425) == (args.NewSize.Width < 425)) return;
+            bool compact = args.NewSize.Width < 425;
+            Tile.BorderThickness = compact ? new(0, 1, 0, 0) : new(1);
+            Tile.CornerRadius = compact ? new(0) : new(8);
+            Margin = compact ? new(0) : new(0, 0, 0, 6);
+            Disclosure.Padding = compact ? new(1, 9, 1, 9) : new(11, 8, 11, 8);
+            Icon.VerticalAlignment = compact ? VerticalAlignment.Top : VerticalAlignment.Center;
+            More.Margin = compact ? new(10, 0, 10, 10) : new(61, 0, 20, 12);
+            Arrow.Margin = compact ? new(6, 0, 0, 0) : new(14, 0, 2, 0);
+            Icon.Width = Icon.Height = compact ? 25 : 36;
+            Icon.Margin = new(0, compact ? 2 : 0, compact ? 10 : 12, 0);
+            AppTitle.FontSize = compact ? 14 : 16;
+            Grid.SetColumnSpan(AppTitle, compact ? 2 : 1);
+            foreach (var label in new[] { Versions, Outcome })
+            {
+                Grid.SetRow(label, compact ? 1 : 0);
+                Grid.SetColumn(label, compact ? 0 : 1);
+                Grid.SetColumnSpan(label, compact ? 2 : 1);
+                label.FontSize = compact ? 13 : 14;
+                label.HorizontalAlignment = compact ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+                label.TextAlignment = compact ? TextAlignment.Left : TextAlignment.Right;
+            }
+            Advice.FontSize = compact ? 12 : 13;
+        };
         var release = SelectedExecutionTarget.For(row);
         Badge.DataContext = row;
         AppTitle.Text = RowPresentation.Title(row, DateTimeOffset.UtcNow);
@@ -35,14 +61,22 @@ internal partial class UpdateAppCard : UserControl
         return card;
     }
 
+    internal static string? BeforeUpdating(AppRow row) => row.Catalog.PythonSetup is not null
+        ? "Close apps using Python 3.15. Python Setup will update this copy for all users. Windows may ask for approval more than once."
+        : row.Catalog.Latest?.PackageId switch
+        {
+            "Google.Chrome" => "Save your work and close Chrome.",
+            "Microsoft.VisualStudioCode" => "Save your files and close Visual Studio Code.",
+            "Python.Python.3.14" => "Close apps using Python 3.14.",
+            var id => DesktopUpgrade.Notice(id)
+        };
+
     internal UpdateAppCard(AppUpdateReview review) : this(review.Row)
     {
         Review = review;
-        Advice.Text = review.Row.Catalog.PythonSetup is not null
-            ? "Close apps using Python 3.15. Python Setup will update this copy for all users. Windows may ask for approval more than once."
-            : PythonWinGetPolicy.ReviewedPatch(review)
-                ? "Close apps using Python 3.14. This update applies to all users."
-                : DesktopUpgrade.Notice(review.Row.Catalog.Latest?.PackageId) ?? "";
+        Advice.Text = PythonWinGetPolicy.ReviewedPatch(review)
+            ? "Close apps using Python 3.14. This update applies to all users."
+            : BeforeUpdating(review.Row) ?? "";
         if (Advice.Text.Length == 0) Advice.Visibility = Visibility.Collapsed;
         if (!string.IsNullOrWhiteSpace(review.Publisher)) Publisher.Text = review.Publisher;
         AutomationProperties.SetName(Disclosure, $"{AppTitle.Text}, {Installed.Text} to {Target.Text}. {Advice.Text}");

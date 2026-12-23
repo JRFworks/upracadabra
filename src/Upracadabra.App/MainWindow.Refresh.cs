@@ -46,7 +46,7 @@ public partial class MainWindow
   {
    refreshProjectionHeld=false;
    projectingSelection=true;
-   try{if(refreshItemsBinding is not null)BindingOperations.SetBinding(ApplicationsGrid,ItemsControl.ItemsSourceProperty,refreshItemsBinding);else ApplicationsGrid.ItemsSource=viewModel.VisibleApps;
+   try{if(refreshItemsBinding is not null)BindingOperations.SetBinding(ApplicationsGrid,ItemsControl.ItemsSourceProperty,refreshItemsBinding);else ApplicationsGrid.ItemsSource=viewModel.GridRows;
     ApplicationsGrid.SelectedItem=viewModel.VisibleApps.FirstOrDefault(row=>MainWindowViewModel.RowKey(row)==viewModel.SelectedKey);projectedItemsSource=ApplicationsGrid.ItemsSource;}
    finally{projectingSelection=false;refreshItemsBinding=null;}
    UpdateDetailsVisibility();if(!headerClosing)UpdateOwnPrompt();if(!headerClosing&&lastBatchResult is not null&&!viewModel.IsUpdatingApp)PresentInlineResult(lastBatchResult);

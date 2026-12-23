@@ -3,14 +3,14 @@
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  xmlns:local="clr-namespace:Upracadabra.App" Focusable="False" Margin="0,0,0,6">
  <Border x:Name="Tile" Background="{DynamicResource Passive}" BorderBrush="{DynamicResource SubtleLine}"
-         BorderThickness="1" CornerRadius="12">
+         BorderThickness="1" CornerRadius="8">
   <StackPanel>
-   <ToggleButton x:Name="Disclosure" Cursor="Hand" HorizontalContentAlignment="Stretch"
+   <ToggleButton x:Name="Disclosure" Padding="11,8" Cursor="Hand" HorizontalContentAlignment="Stretch"
                  Background="Transparent" Foreground="{DynamicResource Ink}" FocusVisualStyle="{x:Null}">
     <ToggleButton.Template>
      <ControlTemplate TargetType="ToggleButton">
       <Border x:Name="Chrome" Background="{TemplateBinding Background}" BorderBrush="Transparent"
-              BorderThickness="1.5" CornerRadius="11" Padding="11,8">
+              BorderThickness="1.5" CornerRadius="7" Padding="{TemplateBinding Padding}">
        <ContentPresenter/>
       </Border>
       <ControlTemplate.Triggers>
@@ -29,17 +29,18 @@
       <ColumnDefinition Width="*"/>
       <ColumnDefinition Width="Auto"/>
      </Grid.ColumnDefinitions>
-     <Viewbox Width="36" Height="36" Margin="0,0,12,0" VerticalAlignment="Center">
+     <Viewbox x:Name="Icon" Width="36" Height="36" Margin="0,0,12,0" VerticalAlignment="Center">
       <local:AppBadge x:Name="Badge" Width="48" Height="48"/>
      </Viewbox>
      <StackPanel Grid.Column="1" VerticalAlignment="Center">
       <Grid>
        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
        <TextBlock x:Name="AppTitle" FontSize="16" FontWeight="SemiBold" Margin="0,0,6,0"
                   VerticalAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource Ink}"/>
        <TextBlock x:Name="Versions" Grid.Column="1" TextWrapping="Wrap" MaxWidth="214" HorizontalAlignment="Right" VerticalAlignment="Center"
                   TextAlignment="Right" FontSize="14" Foreground="{DynamicResource Muted}"><Run x:Name="Installed"/><Run Text="  →  "/><Run x:Name="Target" FontWeight="SemiBold" Foreground="{DynamicResource Good}"/></TextBlock>
-       <TextBlock x:Name="Outcome" Grid.Column="1" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center" Visibility="Collapsed"/>
+       <TextBlock x:Name="Outcome" TextWrapping="Wrap" Grid.Column="1" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center" Visibility="Collapsed"/>
       </Grid>
       <TextBlock x:Name="Advice" Margin="0,3,0,0" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" FontSize="13"/>
      </StackPanel>
@@ -57,7 +58,7 @@
      </Path>
     </Grid>
    </ToggleButton>
-   <StackPanel Margin="61,0,20,12">
+   <StackPanel x:Name="More" Margin="61,0,20,12">
     <StackPanel.Style>
      <Style TargetType="StackPanel">
       <Setter Property="Visibility" Value="Collapsed"/>

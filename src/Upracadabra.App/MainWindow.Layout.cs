@@ -13,43 +13,122 @@ public partial class MainWindow
  }
  private void FitCurrentWorkArea(){var area=CurrentWorkArea();MinWidth=Math.Min(MinWidth,Math.Max(320,area.Width-16));MinHeight=Math.Min(MinHeight,Math.Max(240,area.Height-16));Width=Math.Min(1040,area.Width-16);Height=Math.Min(624,area.Height-16);if(!double.IsNaN(Left))Left=Math.Clamp(Left,area.Left+8,Math.Max(area.Left+8,area.Right-Width-8));if(!double.IsNaN(Top))Top=Math.Clamp(Top,area.Top+8,Math.Max(area.Top+8,area.Bottom-Height-8));}
 
- private void OnSurfaceSizeChanged(object sender,SizeChangedEventArgs e)
+ private bool Wide => ParentSurface.ActualWidth >= 990;
+ private bool CanDock => Wide && Desk.ActualHeight >= 340;
+
+ private void OnSurfaceSizeChanged(object sender, SizeChangedEventArgs e)
  {
-  var size=e.NewSize;
-  var gutter=Math.Clamp(Math.Round((size.Width-1000)*.08+24),12,152);
-  // Grow the artwork gradually so a taller window never loses a row at a breakpoint.
-  var space=Math.Clamp(Math.Min((size.Height-600)/220,(size.Width-760)/180),0,1);
-  Workspace.Margin=new Thickness(gutter,0,gutter,10+Math.Round(10*space));
-  Masthead.Height=new GridLength(88+Math.Round(28*space));
-  Wordmark.Height=80+Math.Round(20*space);
-  // Keep the tagline at 11 DIPs even when the artwork scales down.
-  WordmarkTagline.FontSize=11*LogoStage.Height/Wordmark.Height;
-  NativeConstellation.Height=140+Math.Round(52*space);
+  var size = e.NewSize;
+  var gutter = Math.Clamp(Math.Round((size.Width - 1040) * .055 + 20), 12, 112);
+  var space = Math.Clamp((size.Height - 624) / 276, 0, 1);
+  Workspace.Margin = new(gutter, 0, gutter, 0);
+  HeaderRow.Margin = new(gutter, 0, 142, 0);
+  Masthead.Height = new(52 + Math.Round(16 * space));
+  Wordmark.Height = size.Width < 660 ? 27 : 40 + Math.Round(14 * space);
+  Wordmark.Margin = new(0, 0, size.Width < 700 ? 7 : 28, 0);
+  Wordmark.Visibility = size.Width < 560 ? Visibility.Collapsed : Visibility.Visible;
+  ModalLayer.Margin = new(0, Masthead.Height.Value, 0, 0);
+  Resources["InventoryRowHeight"] = 49 + Math.Round(11 * space);
+  Resources["SectionHeight"] = 32 + Math.Round(11 * space);
+  BatchBar.Padding = new(9, 5 + Math.Round(space * 4), 13, 5 + Math.Round(space * 4));
+  UpdateAllButton.MinHeight = 31 + Math.Round(space * 4);
+  ColumnTitles.Height = 33 + Math.Round(space * 9);
+  MachineLabel.Text = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000) ? "This PC   ·   Windows 11" : "This PC   ·   Windows 10";
+  WindowControls.Margin = new(0, (Masthead.Height.Value - 34) / 2, 4, 0);
+  Toolbar.Margin = new(0, 10 + space * 10, 0, 12 + space * 11);
+  PageHeading.MaxWidth = size.Width < 780 ? Math.Max(0, size.Width - gutter * 2) : Math.Max(260, size.Width - 565);
+  HeadingText.FontSize = 23 + Math.Round(7 * space);
+  DetailsStrip.MinHeight = 31 + Math.Round(9 * space);
+  PanelTabs.Height = 38 + Math.Round(9 * space);
+  UpdateDetailsVisibility();
+  PositionUpdateHost();
  }
 
- private void OnToolbarSizeChanged(object sender,SizeChangedEventArgs e)
+ private void OnToolbarSizeChanged(object sender, SizeChangedEventArgs e)
  {
-  // Leave space for both actions, the tab counts and a usable search field.
-  var stack=e.NewSize.Width<705;
-  Grid.SetRow(ViewTabs,stack?1:0);
-  Grid.SetColumnSpan(ViewTabs,stack?3:1);
-  Grid.SetColumn(SearchArea,stack?0:1);
-  Grid.SetColumnSpan(SearchArea,stack?2:1);
-  SearchArea.Margin=stack?new Thickness(0,12,10,0):new Thickness(18,0,10,0);
-  SearchField.MaxWidth=stack?double.PositiveInfinity:340;
-  ScanActions.Margin=stack?new Thickness(0,12,0,0):new Thickness();
+  var stack = e.NewSize.Width < 742;
+  Grid.SetColumnSpan(PageHeading, stack ? 3 : 1);
+  Grid.SetColumn(SearchArea, stack ? 0 : 1);
+  Grid.SetColumnSpan(SearchArea, stack ? 2 : 1);
+  Grid.SetRow(SearchArea, stack ? 1 : 0);
+  Grid.SetRow(ScanActions, stack ? 1 : 0);
+  SearchArea.Margin = stack ? new(0, 7, 8, 0) : new(14, 0, 10, 0);
+  SearchField.MaxWidth = stack ? double.PositiveInfinity : 310;
+  ScanActions.Margin = stack ? new(0, 7, 0, 0) : new();
+  if (stack) PageHeading.MaxWidth = e.NewSize.Width;
+  FilterLabel.Visibility = e.NewSize.Width < 520 ? Visibility.Collapsed : Visibility.Visible;
+  RefreshLabel.Visibility = e.NewSize.Width < 440 ? Visibility.Collapsed : Visibility.Visible;
+  UpdateSearchShortcut();
  }
 
- private void OnListSizeChanged(object sender,SizeChangedEventArgs e)
+ private void OnListFrameResized(object sender, SizeChangedEventArgs e)
  {
-  // Use the list's allocated width, including when Windows moves it to another DPI.
-  ApplicationsGrid.HeadersVisibility=e.NewSize.Width<900?DataGridHeadersVisibility.None:DataGridHeadersVisibility.Column;
+  ListFrame.Clip = new System.Windows.Media.RectangleGeometry(new Rect(e.NewSize), 12, 12);
  }
- private void UpdateDetailsVisibility()
+
+ private void OnListSizeChanged(object sender, SizeChangedEventArgs e)
  {
-  if(viewModel is null || viewModel.RefreshOperationActive) return;
-  AppDetailsButton.Visibility = viewModel.HasVisibleSelection ? Visibility.Visible : Visibility.Collapsed;
-  AppDetailsButton.IsEnabled = viewModel.AreUpdateActionsEnabled;
+  var width = e.NewSize.Width;
+  var columns = width >= 628;
+  ApplicationsGrid.HeadersVisibility = columns ? DataGridHeadersVisibility.Column : DataGridHeadersVisibility.None;
+  ColumnTitles.Visibility = columns ? Visibility.Visible : Visibility.Collapsed;
+  var status = width < 435 ? 103 : width < 800 ? 136 : 158;
+  StatusColumn.Width = new DataGridLength(status);
+  TitleAction.Width = new(viewModel.ShowingSavedList ? 0 : status);
+  UpdateIconWidth();
+ }
+
+ private void UpdateIconWidth()
+ {
+  var size = viewModel.UpdatesOnly && viewModel.Plan.Eligible.Count > 0 ? 81 : 59;
+  if (IconColumn.Width.Value != size) IconColumn.Width = new DataGridLength(size);
+  TitleIcon.Width = new(size);
+ }
+
+ private void UpdateSearchShortcut() => SearchShortcut.Visibility =
+     !viewModel.CanClearSearch && SearchArea.ActualWidth > 190 ? Visibility.Visible : Visibility.Collapsed;
+
+ private void OnColumnSort(object sender, RoutedEventArgs e)
+ {
+  if (sender is Button { Tag: string key } && Enum.TryParse<AppSortColumn>(key, out var column))
+   viewModel.SetSort(column, viewModel.IsSortedBy(column, false));
+ }
+
+ private void OnFilterMenu(object sender, RoutedEventArgs e)
+ {
+  var menu = FilterButton.ContextMenu;
+  menu.PlacementTarget = FilterButton;
+  menu.IsOpen = true;
+ }
+
+ private void OnFilterOpened(object sender, RoutedEventArgs e)
+ {
+  foreach (var choice in FilterButton.ContextMenu.Items.OfType<MenuItem>())
+   choice.IsChecked = choice.Tag is string key && key == viewModel.SourceFilter.ToString();
+ }
+
+ private void OnChooseSource(object sender, RoutedEventArgs e)
+ {
+  if (sender is MenuItem { Tag: string key } && Enum.TryParse<UpdateSource>(key, out var source))
+   viewModel.SourceFilter = source;
+ }
+
+ private void OnMinimize(object sender, RoutedEventArgs e) => SystemCommands.MinimizeWindow(this);
+ private void OnCloseWindow(object sender, RoutedEventArgs e) => Close();
+ private void OnMaximize(object sender, RoutedEventArgs e)
+ {
+  if (WindowState == WindowState.Maximized) SystemCommands.RestoreWindow(this);
+  else SystemCommands.MaximizeWindow(this);
+ }
+
+ private void UpdateWindowControls()
+ {
+  var maximized = WindowState == WindowState.Maximized;
+  var label = maximized ? "Restore" : "Maximize";
+  WindowArea.Margin = new Thickness(maximized ? SystemParameters.WindowResizeBorderThickness.Left + SystemParameters.WindowNonClientFrameThickness.Left : 0);
+  MaximizeButton.Content = maximized ? "\uE923" : "\uE922";
+  MaximizeButton.ToolTip = label;
+  System.Windows.Automation.AutomationProperties.SetName(MaximizeButton, label);
  }
 
  private async void OnAppDetails(object sender, RoutedEventArgs e)
@@ -59,6 +138,12 @@ public partial class MainWindow
   if (row is null || !viewModel.VisibleApps.Contains(row)) return;
   var key = MainWindowViewModel.RowKey(row);
   viewModel.SelectedKey = key;
+  if (Wide)
+  {
+   panelClosed = showPlan = false;
+   UpdateDetailsVisibility();
+   return;
+  }
   var now = DateTimeOffset.UtcNow;
   var action = AppDetailsAction.For(row, now);
   var panel = ModalContent.AppDetails(row, now, expected =>

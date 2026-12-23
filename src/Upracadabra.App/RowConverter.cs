@@ -20,7 +20,12 @@ public sealed class RowConverter:IValueConverter
    "Title"=>RowPresentation.Title(row,now),
    "Publisher"=>row.Related.Count == 0 || row.Related.Any(x=>x.OtherVersion) ? row.Installed.Publisher :
        string.Join("  ·  ",new[]{row.Installed.Publisher, RowDetailsFormatter.RelatedHeading(row)}.Where(x=>x.Length>0)),
-   "ExternalLabel"=>PageAction() ? AppDetailsAction.For(row,now).Label : "",
+   "ExternalLabel"=>PageAction() ? AppDetailsAction.For(row,now).Label.TrimEnd('↗', ' ') : "",
+   "UpdateRoute"=>RowPresentation.OpensStore(row,now) ? "Microsoft Store"
+       : RowPresentation.UsesCreativeCloud(row,now) ? "Creative Cloud"
+       : CanApply() ? "Individual review"
+       : PageAction() && row.Catalog.DisplayLatest?.Binding.PackageId == "Microsoft.Edge" ? "Managed by Edge"
+       : PageAction() ? "Publisher update" : row.Installed.Publisher,
    "Installed"=>RowPresentation.InstalledVersion(row),"Available"=>RowPresentation.AvailableVersion(row,now),
    "SecondaryVersion"=>RowPresentation.SecondaryVersion(row,now),"SecondaryVisible"=>RowPresentation.SecondaryVersion(row,now).Length>0?Visibility.Visible:Visibility.Collapsed,
    "AvailableVisible"=>RowPresentation.HasVisibleAvailableVersion(row,now)?Visibility.Visible:Visibility.Collapsed,
@@ -29,6 +34,7 @@ public sealed class RowConverter:IValueConverter
    "ReferenceVisible"=>!Newer()&&RowPresentation.HasVisibleAvailableVersion(row,now)?Visibility.Visible:Visibility.Collapsed,
    "NewerVisible"=>Newer()&&RowPresentation.HasVisibleAvailableVersion(row,now)?Visibility.Visible:Visibility.Collapsed,"ApplyVisible"=>CanApply()?Visibility.Visible:Visibility.Collapsed,"StatusNoApplyVisible"=>(CanApply()||PageAction())&&!row.IsStale&&row.Status!=AppStatus.CheckFailed?Visibility.Collapsed:Visibility.Visible,"ApplyName"=>row.OwnRelease is { } own ? $"Review Upracadabra update to {own.Version}" : $"Review {(row.Catalog.PythonSetup is not null ? "Python Setup" : row.Catalog.VendorTarget is null ? "Microsoft WinGet" : "Mozilla")} update to {SelectedExecutionTarget.For(row)?.Version} for {row.Installed.Name}","ApplyLabel"=>RowPresentation.NativeActionLabel(row),
    "PageActionVisible"=>PageAction()?Visibility.Visible:Visibility.Collapsed,"PageActionName"=>RowPresentation.PageActionName(row,now),"PageActionLabel"=>RowPresentation.PageActionLabel(row,now),
+   "PlanName"=>$"Include {RowPresentation.Title(row, now)} in the update plan",
    "ProductTip"=>$"View details for {row.Installed.Name}",
    "Summary"=>RowDetailsFormatter.Summary(row,now),
    "VersionTip"=>RowPresentation.VersionTip(row,now),

@@ -52,6 +52,8 @@ public partial class MainWindow
     private AppUpdateProgress inlineUpdateProgress=new(AppUpdatePhase.Preparing);
     private void ShowUpdateProgress(int position,int total,string name,AppUpdateProgress progress)
     {
+        // Ignore delayed preparation callbacks after the review has opened.
+        if (currentModal is { IsUpdatePanel: true }) return;
         inlineMessageTimer.Stop();inlineUpdateProgress=progress;AppUpdateBanner.Visibility=Visibility.Visible;BatchResultsButton.Visibility=Visibility.Collapsed;
         CancelAppUpdateButton.Content="Cancel";CancelAppUpdateButton.Visibility=Visibility.Visible;CancelAppUpdateButton.IsEnabled=appUpdateCancellation?.IsCancellationRequested!=true&&(batchUpdateActive||progress.CanCancel);
         var phase=UpdateProgressContent.PhaseLabel(progress);

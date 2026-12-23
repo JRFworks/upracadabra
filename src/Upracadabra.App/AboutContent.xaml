@@ -1,7 +1,12 @@
 <UserControl x:Class="Upracadabra.App.AboutContent" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
  <StackPanel x:Name="AboutBody">
-  <Image x:Name="AboutLogo" Source="Assets/logo-transparent-0.1.10.png" Width="280" Height="84" Stretch="Uniform" HorizontalAlignment="Center" Margin="0,0,0,12" AutomationProperties.Name="Upracadabra!"/>
-  <TextBlock x:Name="AccessibleLogo" Text="Upracadabra!" FontFamily="Georgia" FontSize="30" Foreground="{DynamicResource Ink}" HorizontalAlignment="Center" Visibility="Collapsed" Margin="0,14,0,26"/>
+  <Border Background="{DynamicResource Header}" CornerRadius="10" Margin="0,0,0,14" Padding="0,8,0,10">
+   <StackPanel>
+    <Image x:Name="AboutLogo" Source="Assets/logo-transparent-0.1.10.png" Width="246" Height="70" Stretch="Uniform" HorizontalAlignment="Center" AutomationProperties.Name="Upracadabra!"/>
+    <TextBlock Text="Because ‘Appracadabra’ was taken." HorizontalAlignment="Center" Foreground="{DynamicResource HeaderMuted}" FontSize="12"/>
+   </StackPanel>
+  </Border>
+  <TextBlock x:Name="AccessibleLogo" Text="Upracadabra!" FontFamily="Georgia" FontSize="30" Foreground="{DynamicResource Ink}" HorizontalAlignment="Center" Visibility="Collapsed" Margin="0,0,0,8"/>
   <TextBlock HorizontalAlignment="Center" TextAlignment="Center" FontSize="13" Margin="0,0,0,14"><Hyperlink x:Name="LicenseLink" Foreground="{DynamicResource Gold}" Click="OnLicense">License</Hyperlink><Run Text="  ·  "/><Hyperlink x:Name="ThirdPartyLink" Foreground="{DynamicResource Gold}" Click="OnThirdPartyNotices">Third-party notices</Hyperlink></TextBlock>
   <TextBlock HorizontalAlignment="Center" FontSize="13" Margin="0,0,0,10" Foreground="{DynamicResource Muted}"><Run x:Name="StoreMessage"/><Hyperlink x:Name="PrivacyLink" Foreground="{DynamicResource Gold}" Click="OnPrivacy">Privacy</Hyperlink></TextBlock>
   <TextBlock x:Name="VersionText" HorizontalAlignment="Center" TextAlignment="Center" Foreground="{DynamicResource Muted}" FontSize="13" Margin="0,0,0,10"/>

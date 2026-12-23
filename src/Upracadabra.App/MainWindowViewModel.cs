@@ -11,7 +11,7 @@ using Upracadabra.Core.Store;
 namespace Upracadabra.App;
 
 public enum AppSortColumn { Name, Publisher, Status, InstalledVersion, AvailableVersion }
-public sealed class MainWindowViewModel(RefreshCoordinator coordinator, SnapshotCache? cache = null, TimeProvider? timeProvider = null, IDependencyReconciliation? dependency = null, Func<TimeSpan,CancellationToken,Task>? reconciliationDelay = null, IDesktopStoreChecks? desktopStore = null,
+public sealed partial class MainWindowViewModel(RefreshCoordinator coordinator, SnapshotCache? cache = null, TimeProvider? timeProvider = null, IDependencyReconciliation? dependency = null, Func<TimeSpan,CancellationToken,Task>? reconciliationDelay = null, IDesktopStoreChecks? desktopStore = null,
     IUpdateAttemptJournal? attempts = null) : INotifyPropertyChanged
 {
     private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
@@ -315,6 +315,7 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
     public string EmptyMessage => ShowingSavedList && !IsRefreshing && (UpdatesOnly || TotalCount == 0) ? "Select Check now to check the saved apps for updates."
         : !Options.AtStartup && LastCheckedAt is null && !IsRefreshing && RefreshMessage == "Ready" ? "Select Check now to find updates." : initialScanCancelled ? "Scan cancelled" : TotalCount == 0
         ? IsRefreshing ? "Finding installed applications..." : CoverageWarnings.Count > 0 ? "Inventory is unavailable or incomplete. Select Check now to try again." : "No installed applications were found. Select Check now to check again."
+        : SourceFilter != UpdateSource.All ? "No matches. Choose All sources or clear your search."
         : CanClearSearch ? UpdatesOnly ? "No updates match your search. Try All apps." : "No apps match your search."
         : UpdatesOnly ? UnresolvedCount > 0 ? "No updates confirmed. Some apps couldn’t be checked." : "No updates found."
         : "No applications to show.";
@@ -330,6 +331,7 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
                 row.Installed.PackageFamilyName, row.Installed.InstalledVersion }
                 .Any(value => value?.Contains(query, StringComparison.CurrentCultureIgnoreCase) == true);
             var rows = (UpdatesOnly ? DetectedUpdates : overview)
+                .Where(row => SourceFilter == UpdateSource.All || SourceOf(row, now) == SourceFilter)
                 .Where(row => query.Length == 0 || Matches(row) || !UpdatesOnly && row.Related.Any(x => Matches(x.Row))
                     || UpdatesOnly && row.OfficeProducts.Any(name => name.Contains(query, StringComparison.CurrentCultureIgnoreCase))).ToList();
             rows.Sort((left, right) =>
@@ -401,6 +403,10 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
         var links = ShowingSavedList ? value.SavedGroups : value.InventoryLinks;
         overview = ProjectInventory(rows, DisplayGroups(rows, links, now, ShowingSavedList));
         snapshot = value with { Rows = rows };
+        omitted.IntersectWith(rows.Select(RowKey));
+        visibleProjection = null;
+        plan = null;
+        rowsByKey = rows.GroupBy(RowKey, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
         storeWarning = RefreshCoordinator.StoreWarning(rows);
         CoverageSummary = DescribeCoverage();
         Changed(nameof(UpdatesBadge));
@@ -408,7 +414,6 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
         Changed(nameof(ShowingSavedList));
         Changed(nameof(AppsTabName));
         Changed(nameof(UpdatesTabName));
-        visibleProjection=null;rowsByKey=snapshot.Rows.GroupBy(RowKey,StringComparer.Ordinal).ToDictionary(g=>g.Key,g=>g.First(),StringComparer.Ordinal);
         if (SelectedKey is not null && !overview.Any(x => RowKey(x) == SelectedKey)) SelectedKey = null;
         foreach (var property in new[] { nameof(VisibleApps), nameof(SelectedRow), nameof(HasVisibleSelection), nameof(DetectedUpdates), nameof(AutomaticUpdateQueue), nameof(AutomaticUpdateCount), nameof(CanStartBatch), nameof(UnresolvedCount), nameof(UpdateCount), nameof(TotalCount), nameof(InventorySummary), nameof(CoverageWarnings), nameof(LastCheckedAt), nameof(EmptyMessage) }) Changed(property);
     }
@@ -630,7 +635,11 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
         {
             var state=await dependency.CheckAsync(linked.Token);linked.Token.ThrowIfCancellationRequested();
             if(dependencyClosed)return new(NativeReadsPaused,RefreshMessage,[]);
-            NativeReadsPaused=state.NativeReadsPaused;
+            if (NativeReadsPaused != state.NativeReadsPaused)
+            {
+                NativeReadsPaused = state.NativeReadsPaused;
+                Changed(nameof(VisibleApps));
+            }
             if(state.NativeReadsPaused||state.Activated.Count>0){RefreshMessage=state.Message;Changed(nameof(RefreshMessage));Changed(nameof(CoverageWarnings));}
             Changed(nameof(NativeReadsPaused));UpdateActionStateChanged();
             if(state.Activated.Count>0){InvalidateActivatedRows(state.Activated);DependencyActivated?.Invoke(state.Activated);}
@@ -1049,7 +1058,20 @@ public sealed class MainWindowViewModel(RefreshCoordinator coordinator, Snapshot
         cancellation.Cancel();SetRefreshPhase("Cancelling refresh...");Changed(nameof(CanCancelRefresh));
     }
     private void Changed([CallerMemberName] string? property = null)
-    {if(property is nameof(VisibleApps) or nameof(SearchText) or nameof(UpdatesOnly))visibleProjection=null;PropertyChanged?.Invoke(this,new(property));}
+    {
+        var rowsChanged = property == nameof(VisibleApps);
+        if (rowsChanged || property is nameof(SearchText) or nameof(UpdatesOnly) or nameof(SourceFilter))
+        {
+            visibleProjection = null;
+            plan = null;
+        }
+        PropertyChanged?.Invoke(this, new(property));
+        if (rowsChanged)
+        {
+            PropertyChanged?.Invoke(this, new(nameof(GridRows)));
+            PropertyChanged?.Invoke(this, new(nameof(Plan)));
+        }
+    }
     private string SortValue(AppRow row) => sortColumn switch { AppSortColumn.Name => RowPresentation.Title(row, clock.GetUtcNow()), AppSortColumn.Publisher => row.Installed.Publisher,
         AppSortColumn.Status => row.Status.ToString(), AppSortColumn.InstalledVersion => RowPresentation.InstalledVersion(row), _ => RowPresentation.AvailableVersion(row, clock.GetUtcNow()) };
 

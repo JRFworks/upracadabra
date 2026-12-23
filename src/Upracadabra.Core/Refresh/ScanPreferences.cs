@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 namespace Upracadabra.Core.Refresh;
 
 // A preference is never approval of a source agreement.
-public sealed record ScanOptions(bool AtStartup = true, bool Animations = true, bool CheckStore = true);
+public sealed record ScanOptions(bool AtStartup = true, bool Animations = true, bool CheckStore = true, bool DarkMode = false);
 
 public sealed class ScanPreferences
 {
@@ -15,7 +15,7 @@ public sealed class ScanPreferences
     // postponed desktop matching, it did not decline all Store checks.
     private sealed record Saved([property: JsonRequired] bool CheckStore,
         [property: JsonRequired] bool AtStartup, [property: JsonRequired] bool Animations,
-        bool CheckPublishers = true, bool DesktopTermsDeferred = false);
+        bool CheckPublishers = true, bool DesktopTermsDeferred = false, bool DarkMode = false);
 
     public ScanPreferences(string? directory = null)
     {
@@ -27,7 +27,7 @@ public sealed class ScanPreferences
             if (!info.Exists) return;
             if (info.Length > 2048 || info.Attributes.HasFlag(FileAttributes.ReparsePoint)) throw new JsonException();
             var saved = JsonSerializer.Deserialize<Saved>(File.ReadAllBytes(file)) ?? throw new JsonException();
-            Current = new(saved.AtStartup, saved.Animations, saved.CheckStore);
+            Current = new(saved.AtStartup, saved.Animations, saved.CheckStore, saved.DarkMode);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
@@ -45,7 +45,7 @@ public sealed class ScanPreferences
             {
                 using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                     JsonSerializer.Serialize(stream, new Saved(options.CheckStore, options.AtStartup, options.Animations,
-                        DesktopTermsDeferred: !options.CheckStore));
+                        DesktopTermsDeferred: !options.CheckStore, DarkMode: options.DarkMode));
                 // Windows can briefly deny an atomic replacement while another
                 // reader still has the previous settings open. Retry just the
                 // rename, never the choice or the Store consent operation.

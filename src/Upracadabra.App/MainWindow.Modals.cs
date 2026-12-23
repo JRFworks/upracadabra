@@ -39,7 +39,7 @@ public partial class MainWindow
         }
         var completion=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);modalCompletion=completion;
         content.DismissRequested+=CompleteModal;
-        ParentSurface.IsEnabled=false;ModalPresenter.Content=content;ModalLayer.Visibility=Visibility.Visible;
+        PositionUpdateHost();
         _=Dispatcher.BeginInvoke(()=>{if(ReferenceEquals(currentModal,content))content.CancelButton.Focus();},System.Windows.Threading.DispatcherPriority.Input);
         using var registration=cancellationToken.Register(()=>Dispatcher.BeginInvoke(()=>{if(ReferenceEquals(currentModal,content))CompleteModal(false);}));
         try{return await completion.Task;}
@@ -49,7 +49,7 @@ public partial class MainWindow
             currentModal=null;modalCompletion=null;
             if(content.IsUpdatePanel){ModalCard.Margin=previousMargin;ModalCard.Padding=previousPadding;UpdateModalBounds();}
             if(updateModalSessionDepth>0){content.IsEnabled=false;}
-            else if(ReferenceEquals(ModalPresenter.Content,content)){ModalPresenter.Content=null;ModalLayer.Visibility=Visibility.Collapsed;ParentSurface.IsEnabled=true;}
+            else DetachUpdateHost(content);
             if(activeUpdateProgress is { Hidden:false })PresentUpdateProgress();
             SignalModalHost();UpdateRefreshPresentation();
             var invoker=modalInvoker;modalInvoker=null;
@@ -80,7 +80,7 @@ public partial class MainWindow
         do
         {
             legalDocument=null;
-            var content=new ModalContent("About Upracadabra!",confirmation:false,showHeading:false){PreferredWidth=480,PreferredHeight=360};
+            var content=new ModalContent("About Upracadabra!",confirmation:false,showHeading:false){PreferredWidth=480,PreferredHeight=380};
             var requested = false;
             hostedAbout = new(ownUpdates, OpenUri, () => viewModel.OwnUpdateRow is not null);
             content.Body.Children.Add(hostedAbout);

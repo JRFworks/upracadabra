@@ -12,13 +12,17 @@ The source is available now. There’s no official installer yet. You can [build
 
 Select **Check now**. The **Updates** tab lists available updates. Use **All apps** to find an installation even when its update status is unknown. Select an app name to see its versions, what was checked and the next step. Websites open only when you choose a link.
 
+Press **Ctrl+K** or **Ctrl+F** to search, or choose **Filter** to narrow the list by update source. In a wide window, use the arrows in **App details** to move between visible apps. Selecting a row keeps your checkboxes intact.
+
 | Action | What happens |
 | --- | --- |
 | **Update** | Review the version change and any apps you need to close. Confirm to start the update from the source shown. |
-| **Update in Store** | Microsoft Store opens so you can finish the update there. If the Store confirms an update without giving its version, the **Available** column says **Not listed**. |
+| **Update in Store** | Microsoft Store opens so you can finish the update there. If the Store confirms an update without giving its version, the **Available** column says **Confirmed**. |
 | **Update guide** or **Release page** | Follow the publisher’s instructions for that app. |
 
-The batch button counts only updates that can run together. Store and publisher actions stay separate. If WinGet matches the installation but still needs to verify the installer, you can review the update individually.
+Under **Update together**, uncheck anything you want to leave out. **Review** counts only the checked apps in the current search and filter. Clearing a filter restores the other apps and their checkbox choices. **Update plan** shows the order and any preparation instructions. Store actions, publisher pages and installers that need an individual review stay under **Update separately**.
+
+The final review shows what can run. Check the list before you confirm. Narrow windows use a dialog for review, progress and results. For a long queue, scrolling pauses automatic tracking. Choose **Follow current** to resume.
 
 WinGet handles Python updates when it recognizes the installation. A verified Python 3.14 patch can run in a batch. Close apps using that interpreter first. The review tells you when the update applies to all users.
 
@@ -49,7 +53,7 @@ Unresolved updates stay out of the batch. Use **Check now** after updating throu
 
 ## Settings and privacy
 
-**Settings** saves each change immediately. Turn off **Scan when Upracadabra opens** to open **Saved apps** instead. The saved list keeps related entries together when the last scan recorded their relationship. You can still find each version by searching or opening app details. **Check now** checks every registration again before enabling updates.
+**Settings** saves each change immediately. Turn on **Dark mode** for a darker interface. Windows high contrast overrides both themes. Turn off **Scan when Upracadabra opens** to open **Saved apps** instead. The saved list keeps related entries together when the last scan recorded their relationship. You can still find each version by searching or opening app details. **Check now** checks every registration again before enabling updates.
 
 Every scan checks WinGet and supported publishers. **Check the Microsoft Store** is on by default. If the Store catalog requires an agreement, Upracadabra asks before the first scan. **Decline** turns off both packaged and desktop Store checks. You can turn them back on in **Settings**. If the terms change, Upracadabra asks again.
 

@@ -21,7 +21,7 @@ public sealed class IndependentUiCompositionTests
         Assert.Contains("new MsiFamilyInventorySource()", File.ReadAllText(Path.Combine(Root(), "src/Upracadabra.App/App.xaml.cs")));
         var project = XDocument.Load(Path.Combine(Root(), "src/Upracadabra.App/Upracadabra.App.csproj"));
         var version = Assert.Single(project.Descendants("Version")).Value;
-        Assert.Equal("0.3.51", version);
+        Assert.Equal("0.3.52-preview", version);
         var number = version.Split('-')[0];
         foreach (var script in new[] { "Pack.ps1", "Pack-Store.ps1" })
             Assert.Contains($"$Version='{number}'", File.ReadAllText(Path.Combine(Root(), "scripts", script)));
@@ -66,7 +66,10 @@ public sealed class IndependentUiCompositionTests
         var style = document.Descendants(wpf + "Style").Single(s => (string?)s.Attribute("TargetType") == "DataGridRow");
         var setters = style.Elements(wpf + "Setter").ToDictionary(s => (string)s.Attribute("Property")!);
         Assert.False(setters.ContainsKey("Height"));
-        Assert.InRange((double)setters["MinHeight"].Attribute("Value")!, 44, 60);
+        Assert.Equal("{DynamicResource InventoryRowHeight}", (string?)setters["MinHeight"].Attribute("Value"));
+        XNamespace xaml = "http://schemas.microsoft.com/winfx/2006/xaml";
+        var minimum = document.Descendants().Single(element => (string?)element.Attribute(xaml + "Key") == "InventoryRowHeight");
+        Assert.InRange((double)minimum, 44, 60);
         var titles = grid.Descendants(wpf + "TextBlock").Where(t => ((string?)t.Attribute("Text"))?.Contains("ConverterParameter=Title}") == true);
         Assert.NotEmpty(titles);
         Assert.All(titles, title => Assert.Equal("Wrap", (string?)title.Attribute("TextWrapping")));

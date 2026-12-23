@@ -39,6 +39,10 @@ internal sealed partial class ModalContent : UserControl
     internal bool DismissOnBackdrop { get; private set; }
     internal bool IsUpdatePanel { get; private set; }
     private string? separate;
+    private int otherUpdates;
+    private string? reviewTitle;
+    private TextBlock? planSummary, separateNote;
+    internal bool IsInstallReview => reviewTitle is not null;
     internal string Heading => title.Text;
     public double PreferredHeight { get; set; }=double.NaN;
     public double PreferredWidth { get; set; }=480;
@@ -58,6 +62,39 @@ internal sealed partial class ModalContent : UserControl
         actions.Children.Add(CancelButton);actions.Children.Add(ConfirmButton);
         CancelButton.Click+=(_,_)=>DismissRequested?.Invoke(false);ConfirmButton.Click+=(_,_)=>DismissRequested?.Invoke(true);
     }
+    private bool panelLayout;
+    internal void UsePanelLayout(bool docked)
+    {
+        panelLayout = docked;
+        if (reviewTitle is not null)
+        {
+            title.Text = docked && batch && ConfirmButton.Visibility == Visibility.Visible
+                ? ConfirmButton.Content + "?" : reviewTitle;
+            AutomationProperties.SetName(this, title.Text);
+        }
+        if (planSummary is not null)
+            planSummary.Visibility = docked ? Visibility.Visible : Visibility.Collapsed;
+        if (separateNote is not null)
+            separateNote.Visibility = docked && planSummary is not null ? Visibility.Collapsed : Visibility.Visible;
+        title.FontSize = docked ? 19 : 22;
+        title.Margin = new(0, 0, 0, docked ? 10 : 14);
+        DockPanel.SetDock(Actions, docked ? Dock.Bottom : Dock.Right);
+        Actions.Margin = new(0, docked ? 10 : 16, 0, 0);
+        reminder.Margin = docked ? new(0, 8, 0, 0) : new(0, 16, 18, 0);
+        reminder.FontSize = docked ? 12 : 13;
+        reminder.Padding = docked ? new(9, 6, 9, 6) : new(0);
+        if (docked) reminder.SetResourceReference(TextBlock.BackgroundProperty, "HighlightRow");
+        else reminder.ClearValue(TextBlock.BackgroundProperty);
+        if (SourceButton is not null)
+            SourceButton.Content = docked ? "Accept terms and check" : "Accept source terms and check";
+        foreach (var button in Actions.Children.OfType<Button>())
+        {
+            button.MinHeight = docked ? 34 : 42;
+            button.Padding = docked ? new(10, 5, 10, 5) : new(18, 10, 18, 10);
+            button.FontSize = docked ? 13 : 14;
+        }
+    }
+
     // A passive page has one safe exit. An approval, scan or other decision
     // keeps its own secondary button and requires an explicit choice.
     internal void SetCloseOnly(bool closeOnly)
@@ -115,6 +152,7 @@ internal sealed partial class ModalContent : UserControl
         {
             var included=preparation.Items.Select(i=>i.Key).ToHashSet(StringComparer.Ordinal);
             var others=detected.Where(row=>!included.Contains(Core.Inventory.InstalledInstanceKey.For(row.Installed))).ToArray();
+            content.otherUpdates = others.Length;
             var now=DateTimeOffset.UtcNow;
             var names=others.Select(r=>RowPresentation.Title(r,now)+(RowPresentation.OpensStore(r,now)?" (Store)":"")).ToArray();
             if(names.Length>0)
@@ -131,6 +169,7 @@ internal sealed partial class ModalContent : UserControl
         Body.Children.Clear();Acceptances.Clear();displayedEffects.Clear();Consent=new Dictionary<string,string>();
         if(SourceButton is not null)Actions.Children.Remove(SourceButton);SourceButton=null;
         reviewedItems=items;reviewedQueue=queue;
+        planSummary = separateNote = null;
         IsUpdatePanel=true;PreferredWidth=606;PreferredHeight=double.NaN;
         scroll.ScrollToTop();
         var sources=items.Where(x=>x.Review?.SourceConsentRequired==true).ToArray();
@@ -142,6 +181,20 @@ internal sealed partial class ModalContent : UserControl
         {
             0=>"No updates ready",1=>batch?"Review 1 update":"Review update",_=>$"Review {count} updates"
         };
+        reviewTitle = title.Text;
+        if (compactBlocked && count > 1)
+        {
+            var viaWinGet = items.Where(x => x.Ready).All(x => x.Row.Catalog.VendorTarget is null);
+            var order = viaWinGet ? "WinGet installs these in order." : "Updates run in this order.";
+            var other = otherUpdates switch
+            {
+                0 => "", 1 => " 1 other update stays separate.", _ => $" {otherUpdates} other updates stay separate."
+            };
+            planSummary = new TextBlock { Text = order + other, FontSize = 13, TextWrapping = TextWrapping.Wrap,
+                Margin = new(0, 0, 0, 12), Visibility = Visibility.Collapsed };
+            planSummary.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+            Body.Children.Add(planSummary);
+        }
         AutomationProperties.SetName(this,Heading);
         ConfirmButton.Content=!batch?"Update":count==1?"Update 1 app":$"Update {count} apps";
         ConfirmButton.Visibility=compactBlocked?Visibility.Visible:Visibility.Collapsed;
@@ -193,7 +246,12 @@ internal sealed partial class ModalContent : UserControl
             }
         }
         if(displayedEffects.Count>0)Add("Updating approves the effects shown.",13,false,8);
-        if(compactBlocked&&separate is not null)Add(separate,13,true,6);
+        if(compactBlocked&&separate is not null)
+        {
+            Add(separate,13,true,6);
+            separateNote = (TextBlock)Body.Children[Body.Children.Count - 1];
+        }
+        if (panelLayout) UsePanelLayout(true);
         UpdateChoices();
         void UpdateChoices()
         {

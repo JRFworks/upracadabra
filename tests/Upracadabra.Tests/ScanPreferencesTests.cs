@@ -69,8 +69,12 @@ public sealed class ScanPreferencesTests : IInventoryReader, ICatalogResolver
     {
         var panel = ModalContent.Settings(vm, allowsMotion: true);
         var switches = panel.Body.Children.OfType<CheckBox>().ToArray();
-        Assert.Equal(new[] { "Scan when Upracadabra opens", "Check the Microsoft Store", "Play animations" }, switches.Select(s => s.Content.ToString()));
-        Assert.All(switches, s => Assert.True(s.IsChecked));
+        Assert.Equal(new[] { "Scan when Upracadabra opens", "Check the Microsoft Store", "Play animations", "Dark mode" }, switches.Select(s => s.Content.ToString()));
+        Assert.All(switches.Take(3), s => Assert.True(s.IsChecked));
+        Assert.False(switches[3].IsChecked);
+        switches[3].IsChecked = true;
+        Assert.Equal(new ScanOptions(DarkMode: true), new ScanPreferences(folder.FullName).Current);
+        switches[3].IsChecked = false;
         Assert.DoesNotContain(panel.Body.Children.OfType<TextBlock>(), b => b.Visibility == Visibility.Visible);
         Assert.Equal("Close", panel.CancelButton.Content);
         Assert.Equal(Visibility.Collapsed, panel.ConfirmButton.Visibility);
@@ -91,7 +95,7 @@ public sealed class ScanPreferencesTests : IInventoryReader, ICatalogResolver
         switches[0].IsChecked = true;
         Assert.Equal(new ScanOptions(Animations: false), new ScanPreferences(folder.FullName).Current);
         var reduced = ModalContent.Settings(vm, allowsMotion: false);
-        Assert.False(reduced.Body.Children.OfType<CheckBox>().Last().IsEnabled);
+        Assert.False(reduced.Body.Children.OfType<CheckBox>().ElementAt(2).IsEnabled);
         Assert.Equal(0, reads);
     });
 
@@ -150,6 +154,9 @@ public sealed class ScanPreferencesTests : IInventoryReader, ICatalogResolver
             Assert.Same(row, Assert.Single(saved.VisibleApps));
             Assert.True(saved.CanUseDetailsAction(row, AppDetailsAction.For(row, DateTimeOffset.UtcNow)));
             Assert.Empty(saved.AutomaticUpdateQueue);
+            Assert.Single(saved.GridRows);
+            Assert.Empty(saved.Plan.Eligible);
+            Assert.Empty(saved.ResolvePlan(saved.Plan));
             Assert.Contains("Saved", saved.InventorySummary);
             saved.UpdatesOnly = true;
             Assert.Contains("Check now", saved.EmptyMessage);

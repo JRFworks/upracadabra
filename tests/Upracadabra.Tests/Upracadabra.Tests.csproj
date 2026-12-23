@@ -16,12 +16,14 @@
     <Compile Include="../../src/Upracadabra.App/ModalContent.Results.cs" Link="ModalContent.Results.cs" />
     <Page Include="../../src/Upracadabra.App/UpdateProgressContent.xaml" Link="UpdateProgressContent.xaml" />
     <Compile Include="../../src/Upracadabra.App/UpdateProgressContent.cs" Link="UpdateProgressContent.cs" />
+    <Compile Include="../../src/Upracadabra.App/AppArtwork.cs" Link="AppArtwork.cs" />
     <Compile Include="../../src/Upracadabra.App/AppBadge.cs" Link="AppBadge.cs" />
     <Page Include="../../src/Upracadabra.App/UpdateAppCard.xaml" Link="UpdateAppCard.xaml" />
     <Compile Include="../../src/Upracadabra.App/UpdateAppCard.xaml.cs" Link="UpdateAppCard.xaml.cs" />
     <Compile Include="../Diagnostics/InspectionCommandDispatcher.cs" Link="InspectionCommandDispatcher.cs" />
     <Compile Include="../Diagnostics/OwnerOutcomeFixtures.cs" Link="OwnerOutcomeFixtures.cs" />
     <Compile Include="../Diagnostics/BatchElevationDiagnostic.cs" Link="BatchElevationDiagnostic.cs" />
+    <Compile Include="../../src/Upracadabra.App/MainWindowViewModel.Plan.cs" Link="MainWindowViewModel.Plan.cs" />
     <Compile Include="../../src/Upracadabra.App/MainWindowViewModel.cs" Link="MainWindowViewModel.cs" />
     <Compile Include="../../src/Upracadabra.App/CompletedInstallation.cs" Link="CompletedInstallation.cs" />
     <Compile Include="../../src/Upracadabra.App/InstallFollowUp.cs" Link="InstallFollowUp.cs" />

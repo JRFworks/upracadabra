@@ -4,11 +4,11 @@
  AutomationProperties.Name="Update progress" FontSize="14">
  <Grid>
   <Grid.RowDefinitions>
-   <RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
+   <RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition x:Name="QueueSpace" Height="0"/><RowDefinition Height="Auto"/>
   </Grid.RowDefinitions>
   <DockPanel Margin="0,0,0,14">
    <TextBlock x:Name="Item" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="{DynamicResource Gold}" FontWeight="SemiBold"/>
-   <TextBlock x:Name="Heading" FontSize="22" FontWeight="SemiBold" Text="Updating app"/>
+   <TextBlock x:Name="Heading" FontSize="22" TextWrapping="Wrap" FontWeight="SemiBold" Text="Updating app"/>
   </DockPanel>
   <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
    <StackPanel>
@@ -40,12 +40,24 @@
     <TextBlock x:Name="Guidance" AutomationProperties.LiveSetting="Polite" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,10,0,0" TextWrapping="Wrap"/>
    </StackPanel>
   </ScrollViewer>
-  <DockPanel Grid.Row="2" Margin="0,20,0,0">
+  <DockPanel Grid.Row="2" x:Name="QueueArea" Visibility="Collapsed" Margin="0,8,0,0">
+   <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+    <Button x:Name="Follow" DockPanel.Dock="Right" Content="Follow current" Visibility="Hidden" FontSize="12" Padding="7,2" MinHeight="24"/>
+    <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" FontSize="13" Text="Update order"/>
+   </DockPanel>
+   <ScrollViewer x:Name="QueueScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Update order">
+    <StackPanel x:Name="Queue"/>
+   </ScrollViewer>
+  </DockPanel>
+  <Grid Grid.Row="3" Margin="0,10,0,0">
+   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+   <TextBlock x:Name="Elapsed" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource Muted}"/>
+   <StackPanel x:Name="Buttons" HorizontalAlignment="Right" Orientation="Horizontal">
+   <Button x:Name="Stop" Content="Cancel" Margin="0,0,10,0" MinWidth="80"/>
    <Button x:Name="HideButton" DockPanel.Dock="Right" Content="Hide" MinWidth="88" FontWeight="SemiBold"
            Background="{DynamicResource Gold}" BorderBrush="{DynamicResource Gold}" Foreground="{DynamicResource OnAccent}"
            ToolTip="Keep updating in the background"/>
-   <Button x:Name="Stop" DockPanel.Dock="Right" Content="Cancel" Margin="0,0,10,0" MinWidth="80"/>
-   <TextBlock x:Name="Elapsed" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource Muted}"/>
-  </DockPanel>
+   </StackPanel>
+  </Grid>
  </Grid>
 </UserControl>

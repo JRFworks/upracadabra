@@ -56,7 +56,7 @@ public partial class MainWindow
   headerLights=null;
   // Rasterize the existing sky once per size/DPI. The small moving lights
   // have their own visual, independent of the artwork and the app list.
-  if(width>400)
+  if(width>770)
   {
    var visual=new DrawingVisual();
    var span=Math.Min(width,2180);
@@ -73,33 +73,22 @@ public partial class MainWindow
      var brush=new RadialGradientBrush(color,Color.FromArgb(0,color.R,color.G,color.B));
      dc.DrawEllipse(brush,null,new Point(x,y),rx,ry);
     }
-    Haze(656,24,382,78,Color.FromArgb(176,68,45,166));
-    Haze(846,-8,232,83,Color.FromArgb(165,31,94,169));
-    Haze(509,41,160,43,Color.FromArgb(105,110,58,187));
-    var trail=new LinearGradientBrush{StartPoint=new(0,0),EndPoint=new(1,0)};
-    // Fade in past the end of the tagline in a snapped window.
-    trail.GradientStops.Add(new(Colors.Transparent,Math.Clamp((710-width)/1100,0,.2)));
-    trail.GradientStops.Add(new(Color.FromRgb(143,99,255),.25));
-    trail.GradientStops.Add(new(Color.FromRgb(255,222,159),.51));
-    trail.GradientStops.Add(new(Color.FromRgb(88,212,255),.76));
+    Haze(542,89,196,68,Color.FromArgb(96,98,61,190));
+    Haze(722,73,161,72,Color.FromArgb(70,37,86,161));
+    var trail = new LinearGradientBrush { StartPoint=new(0,0), EndPoint=new(1,0) };
+    trail.GradientStops.Add(new(Colors.Transparent,0));
+    trail.GradientStops.Add(new(Color.FromRgb(139,104,253),.25));
+    trail.GradientStops.Add(new(Color.FromRgb(177,148,255),.52));
+    trail.GradientStops.Add(new(Color.FromRgb(112,164,248),.80));
     trail.GradientStops.Add(new(Colors.Transparent,1));
-    for(int i=0;i<22;i++)
+    var thread = new Pen(trail, 1.15);
+    thread.Freeze();
+    for (int i=0; i<22; i++)
     {
-     var curve=HeaderLights.Strand(i);
-     dc.PushOpacity(i==0?.8:i==21?.28:.035);
-     dc.DrawGeometry(null,new Pen(trail,i==0?1:2),curve);
+     dc.PushOpacity(i is 0 or 21 ? .72 : .38);
+     dc.DrawGeometry(null,thread,HeaderLights.Strand(i));
      dc.Pop();
     }
-    var random=new Random(739);
-    for(var i=0;i<132;i++)
-    {
-     var x=380+random.NextDouble()*495;var y=random.NextDouble()*74;
-     var radius=random.NextDouble()*.9+.2;
-     dc.PushOpacity(.14+random.NextDouble()*.54);
-     dc.DrawEllipse(Brushes.Lavender,null,new Point(x,y),radius/sx,radius/sy);
-     dc.Pop();
-    }
-    Haze(665,25,40,16,Color.FromArgb(108,255,202,123));
     dc.Pop();
    }
    var bitmap=new RenderTargetBitmap(pixelWidth,pixelHeight,dpi.PixelsPerInchX,dpi.PixelsPerInchY,PixelFormats.Pbgra32);
@@ -107,10 +96,10 @@ public partial class MainWindow
    NativeConstellation.Children.Add(new Image{Source=bitmap,Width=width,Height=height,Stretch=Stretch.Fill,IsHitTestVisible=false});
    for(var i=0;i<3;i++)
    {
-    var size=new[]{3,5,3}[i];
+    var size=new[]{2,3,2}[i];
     var star=new System.Windows.Shapes.Path{Data=new EllipseGeometry(new Point(2,2),2,2),
      Fill=i==1?Brushes.LemonChiffon:Brushes.White,Width=size,Height=size,Stretch=Stretch.Fill,Opacity=.45,IsHitTestVisible=false};
-    magicMotes.Add(star);Canvas.SetLeft(star,left+span*new[]{.44,.65,.79}[i]-size*.5);Canvas.SetTop(star,height*new[]{.30,.155,.23}[i]);NativeConstellation.Children.Add(star);
+    magicMotes.Add(star);Canvas.SetLeft(star,left+span*new[]{.47,.585,.715}[i]-size*.5);Canvas.SetTop(star,height*new[]{.40,.27,.45}[i]);NativeConstellation.Children.Add(star);
    }
    headerLights=new HeaderLights(width,height,(width-Workspace.ActualWidth)*.5,Wordmark.ActualWidth,magicMotes);
    NativeConstellation.Children.Insert(1,headerLights);

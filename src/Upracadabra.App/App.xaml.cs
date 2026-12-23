@@ -151,14 +151,50 @@ public partial class App : Application
     internal bool IsHighContrast => SystemParameters.HighContrast;
     internal bool ReducedMotionPreview => false;
 #endif
+    private bool darkMode;
+
+    internal void SetAppearance(bool dark)
+    {
+        if (dark == darkMode) return;
+        darkMode = dark;
+        ApplyAccessibilityColors();
+    }
+
+    // Resolve both themes through the same dynamic brushes so open dialogs,
+    // recycled cells and Windows contrast changes all update together.
     internal void ApplyAccessibilityColors()
     {
         Resources["HighContrast"] = IsHighContrast;
-        var defaults = new Dictionary<string, string> { ["Ink"]="#F5F5FF",["Muted"]="#ADB6D2",["Gold"]="#B7ADFF",["Surface"]="#0E1020",["Raised"]="#1B1F35",["Line"]="#373C57",["Good"]="#7CE3CA",["Concern"]="#FFD084",["SearchGlass"]="#191D31",["RowSelectionOutline"]="#837DD0",["OnAccent"]="#161337",["Passive"]="#181C30",["HighlightRow"]="#252A46",["SubtleLine"]="#282D48" };
-        foreach (var item in defaults)
+        void Paint(string key, string light, string dark, Color contrast)
         {
-            var color = IsHighContrast ? item.Key is "Surface" or "Raised" or "SearchGlass" or "Passive" or "HighlightRow" ? SystemColors.WindowColor : item.Key == "OnAccent" ? SystemColors.HighlightTextColor : item.Key is "Gold" or "Line" or "RowSelectionOutline" or "SubtleLine" ? SystemColors.HighlightColor : SystemColors.WindowTextColor : (Color)ColorConverter.ConvertFromString(item.Value);
-            if (Resources[item.Key] is SolidColorBrush existing && !existing.IsFrozen) existing.Color = color; else Resources[item.Key] = new SolidColorBrush(color);
+            var color = IsHighContrast ? contrast : (Color)ColorConverter.ConvertFromString(darkMode ? dark : light);
+            Resources[key] = new SolidColorBrush(color);
         }
+
+        var text = SystemColors.WindowTextColor;
+        var background = SystemColors.WindowColor;
+        var highlight = SystemColors.HighlightColor;
+        var onHighlight = SystemColors.HighlightTextColor;
+        Paint("Ink", "#102440", "#F3F7FF", text);
+        Paint("Muted", "#506380", "#ADC0DB", text);
+        Paint("Surface", "#F2F5FA", "#0B1321", background);
+        Paint("Raised", "#FFFFFF", "#152135", background);
+        Paint("Passive", "#FFFFFF", "#152135", background);
+        Paint("SearchGlass", "#F6F8FC", "#19283F", background);
+        Paint("Line", "#CBD7EB", "#3F516C", text);
+        Paint("SubtleLine", "#DDE6F2", "#293951", text);
+        Paint("Gold", "#2053D9", "#92B6FF", highlight);
+        Paint("OnAccent", "#FFFFFF", "#091933", onHighlight);
+        Paint("Good", "#00715F", "#61E4CC", text);
+        Paint("Concern", "#954700", "#FFCF8A", text);
+        Paint("HighlightRow", "#E8F0FF", "#1D3459", background);
+        Paint("RowSelectionOutline", "#B3CAFA", "#7399DC", highlight);
+        Paint("Header", "#112044", "#101E39", background);
+        Paint("HeaderInk", "#F9FBFF", "#F9FBFF", text);
+        Paint("HeaderMuted", "#D9E5FF", "#D9E5FF", text);
+        Paint("HeaderHover", "#293B61", "#263C62", background);
+        Paint("Honey", "#FFE09B", "#FFE09B", highlight);
+        Paint("OnHoney", "#142042", "#142042", onHighlight);
+        Paint("Thumb", "#94A8C5", "#536887", text);
     }
 }
