@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <ApplicationIcon>Assets/upracadabra.ico</ApplicationIcon><OutputType>WinExe</OutputType><UseWPF>true</UseWPF><StartupObject>Upracadabra.App.App</StartupObject>
-    <Version>0.3.51-preview</Version><ApplicationManifest>app.manifest</ApplicationManifest><AssemblyName>Upracadabra</AssemblyName><Product>Upracadabra!</Product><Authors>JRFworks</Authors><Company>JRFworks</Company><Copyright>Copyright © 2026 JRFworks</Copyright>
+    <Version>0.3.51</Version><ApplicationManifest>app.manifest</ApplicationManifest><AssemblyName>Upracadabra</AssemblyName><Product>Upracadabra!</Product><Authors>JRFworks</Authors><Company>JRFworks</Company><Copyright>Copyright © 2026 JRFworks</Copyright>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsPackageManager.ComInterop" Version="1.29.380" />

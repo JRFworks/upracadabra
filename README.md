@@ -20,7 +20,9 @@ Select **Check now**. The **Updates** tab lists available updates. Use **All app
 
 The batch button counts only updates that can run together. Store and publisher actions stay separate. If WinGet matches the installation but still needs to verify the installer, you can review the update individually.
 
-WinGet handles Python updates when it recognizes the installation. For a traditional 64-bit Python 3.15 installation shared by all users, Upracadabra can also offer **Update** when WinGet has missed the installed version. Upracadabra checks the existing files, Python’s release list and WinGet’s installer details. Choose this update individually and close apps using Python 3.15. The signed Python installer may ask for Windows approval more than once.
+WinGet handles Python updates when it recognizes the installation. A verified Python 3.14 patch can run in a batch. Close apps using that interpreter first. The review tells you when the update applies to all users.
+
+For a traditional 64-bit Python 3.15 installation shared by all users, Upracadabra can also offer **Update** when WinGet has missed the installed version. Upracadabra checks the existing files, Python’s release list and WinGet’s installer details. Choose this update individually and close apps using Python 3.15. The signed Python installer may ask for Windows approval more than once.
 
 If the installation or the matching update can’t be verified, choose **Release page** to review the publisher’s options. Upracadabra keeps different Python versions separate.
 
@@ -38,6 +40,8 @@ You can hide the progress window. If an installer seems to have stopped, check t
 
 After a WinGet update, Upracadabra checks the installation you approved. If Windows needs time to register the new version, Upracadabra retries the check without running the installer again.
 
+- **Updated** means the new version was confirmed. The app removes the offer without another full scan.
+- **Skipped** means no installer started for that item. Open its result to see what needs attention.
 - **Not active yet** or **Check needed** means the installed version still needs confirmation. Close the app and select **Check now** before retrying.
 - **Restart required** means you should save your work and restart Windows. Then select **Check now**.
 
@@ -78,6 +82,8 @@ Launching the app starts a real scan by default. Run tests from a regular Window
 ### One source, two Windows packages
 
 The stable branch is `main`. Test the next version on `dev`. A release uses the same reviewed commit for both Windows formats. Keep build logs, inventories, signing keys, Partner Center data and binaries outside Git.
+
+After a preview passes testing, set the project version and its matching test to the stable version. Verify both formats, then fast-forward `main` to the tested `dev` commit. Confirm the branches match and both Windows checks pass. Signing and publishing are separate steps.
 
 | Format | Updates to Upracadabra | Updates to other apps |
 | --- | --- | --- |
