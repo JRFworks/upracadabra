@@ -227,7 +227,7 @@ public sealed class DesktopReleaseTests
         Assert.Equal("Bitwarden.Bitwarden",row.Catalog.NativeBinding?.PackageId);
         Assert.Null(row.Catalog.Latest);
         Assert.Equal(AppStatus.NoNewerCatalogVersion,row.Status);
-        Assert.Equal("Matches release",RowPresentation.Status(row,DateTimeOffset.UtcNow));
+        Assert.Equal("No update available",RowPresentation.Status(row,DateTimeOffset.UtcNow));
         Assert.False(AppUpdateEligibility.CanReview(row,DateTimeOffset.UtcNow));
     }
 
@@ -245,7 +245,7 @@ public sealed class DesktopReleaseTests
             UpdatePlanningRequest.Fingerprint(app),StoreIdentityKind.DesktopProduct,PowerToysStore.Sku,SampleCode,
             app.InstalledVersion!,"machine","unknown",now,"Fixture") { CatalogSourceId=StorePreferencePolicy.StoreCatalogId };
         var current = AppStatusEvaluator.Evaluate(app,row.Catalog with { Store=store },now);
-        Assert.Equal("Up to date",RowPresentation.Status(current,now));
+        Assert.Equal("No update available",RowPresentation.Status(current,now));
         Assert.False(RowPresentation.HasPageAction(current,now));
         Assert.False(RowPresentation.HasNewerObservation(current,now));
         var offer = AppStatusEvaluator.Evaluate(app,row.Catalog with { Store=store with { Outcome=StoreCheckOutcome.UpdateAvailable } },now);

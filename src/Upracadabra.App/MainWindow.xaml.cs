@@ -100,7 +100,7 @@ public partial class MainWindow:Window
  private async void OnClosing(object? sender,CancelEventArgs e)
  {
   if(viewModel.IsUpdatingApp&&!allowMonitorClose){e.Cancel=true;if(closePromptPending)return;closePromptPending=true;
-   try{if(ModalActive)return;var prompt=new ModalContent("Close the update monitor?");prompt.Add("A running installer may continue. Upracadabra will keep monitoring its outcome in the background.");if(await ShowModalAsync(prompt)){DetachUpdateMonitor();if(batchUpdateActive||appUpdates.Progress.CanCancel)appUpdateCancellation?.Cancel();Close();}}
+   try{if(ModalActive)return;var prompt=new ModalContent("Close the update monitor?");prompt.Add("A running installer may continue. Upracadabra will keep monitoring its outcome in the background.");if(await ShowModalAsync(prompt)){DetachUpdateMonitor();if(batchUpdateActive||appUpdates.Progress.CanCancel||inlineUpdateProgress.CanCancel)appUpdateCancellation?.Cancel();Close();}}
    finally{closePromptPending=false;}return;}
   StopDependencyReconciliation();CompleteModal(false);inlineMessageTimer.Stop();pendingSelectionProjection?.Abort();headerClosing=true;UpdateRefreshPresentation();SignalModalHost();SystemParameters.StaticPropertyChanged-=OnSystemAccessibilityChanged;freshnessTimer.Stop();viewModel.CancelRefresh();CloseOwnUpdates();StopHeaderMagic();StopRefreshRotation();
  }

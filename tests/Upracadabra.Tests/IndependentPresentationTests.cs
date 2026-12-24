@@ -10,7 +10,7 @@ using System.Xml.Linq;
 namespace Upracadabra.Tests;
 public sealed class IndependentPresentationTests
 {
-    private static async Task<AppRow> Reference(bool comparable = false, string? raw = "128.10.0")
+    internal static async Task<AppRow> Reference(bool comparable = false, string? raw = "128.10.0")
     {
         var app = comparable ? IndependentInventoryBindingTests.Notepad(raw) : IndependentInventoryBindingTests.Firefox(false);
         var resolver = new ProviderCatalogResolver(new IndependentInventoryBindingTests.EmptyCatalog(),
@@ -21,7 +21,7 @@ public sealed class IndependentPresentationTests
     [Fact] public async Task ProductOnlyReferenceKeepsComparisonLimitWithoutExtraReferenceCaption()
     {
         var row = await Reference();
-        Assert.Equal("Version unverified", RowPresentation.Status(row, DateTimeOffset.UtcNow));
+        Assert.Equal("Check Firefox", RowPresentation.Status(row, DateTimeOffset.UtcNow));
         Assert.Contains("Installed channel unknown; comparison unavailable", RowPresentation.VersionTip(row));
         Assert.Contains("Installed channel unknown; comparison unavailable", RowDetailsFormatter.Format(row));
         Assert.False(RowPresentation.HasNewerObservation(row));
@@ -123,9 +123,36 @@ public sealed class IndependentPresentationTests
         Assert.Equal("141.0", Convert(row, "Available"));
         Assert.Equal(Visibility.Visible, Convert(row, "PageActionVisible"));
         Assert.Equal(Visibility.Collapsed, Convert(row, "StatusNoApplyVisible"));
-        Assert.Equal("Stable reference page", Convert(row, "PageActionLabel"));
-        Assert.Contains("Installed channel unknown; comparison unavailable", Convert(row, "PageActionName").ToString());
+        Assert.Equal("Check Firefox", Convert(row, "PageActionLabel"));
+        Assert.Contains("Release channel unconfirmed", Convert(row, "PageActionName").ToString());
     }
+    [Fact]
+    public async Task OnlyANewerUnconfirmedFirefoxReferenceNeedsAChannelCheck()
+    {
+        var row = await Reference();
+        var now = DateTimeOffset.UtcNow;
+        Assert.True(RowPresentation.NeedsFirefoxReview(row, now));
+        Assert.Equal(FirefoxReleaseEvidence.Guide, RowPresentation.GetPageUri(row, now));
+        Assert.Equal(FirefoxReleaseEvidence.Guide, AppDetailsAction.ProductPage(row, now));
+        Assert.False(RowPresentation.CanReviewHere(row, now));
+        Assert.False(RowPresentation.NeedsFirefoxReview(row, now.AddDays(1)));
+        Assert.False(RowPresentation.NeedsFirefoxReview(await Reference(true, "8.7"), now));
+        foreach (var text in new[] { "128.10.0", "127.1", "unknown" })
+        {
+            var reference = row.Catalog.DisplayLatest! with { Version = text };
+            Assert.False(RowPresentation.NeedsFirefoxReview(row with
+                { Catalog = row.Catalog with { DisplayLatest = reference, Observations = [reference] } }, now));
+        }
+        foreach (var other in new[]
+        {
+            row with { IsStale = true }, row with { Status = AppStatus.CheckFailed },
+            row with { Installed = row.Installed with { Channel = "esr" } },
+            row with { Installed = row.Installed with { ObservedChannels = ["beta"] } },
+            row with { Catalog = row.Catalog with { Observations = [] } },
+            row with { Catalog = row.Catalog with { IdentityConflict = true } }
+        }) Assert.False(RowPresentation.NeedsFirefoxReview(other, now));
+    }
+
     [Fact] public async Task NativeTargetRemainsActionableBesideUnknownVendorReference()
     {
         var row = await Reference(); var app = row.Installed with { ProductCode = row.Installed.IdentityEvidence[0].Key, Channel = "" };

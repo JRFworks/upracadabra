@@ -13,6 +13,64 @@ public class MainWindowViewModelTests
     private static MainWindowViewModel ViewModel => new(new RefreshCoordinator(new EmptyInventory(), new NoResolver())) { UpdatesOnly = false };
     private static AppSnapshot Snapshot => new([Row("alpha", "Alpha", AppStatus.UpdateAvailable, "1.10"), Row("beta", "Beta", AppStatus.Unmatched, "1.9")], [], DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, true);
 
+    [Fact]
+    public async Task FirefoxCanBeCheckedFromTheUpdatesTabWithoutClaimingARelease()
+    {
+        var row = await IndependentPresentationTests.Reference();
+        var vm = ViewModel;
+        var now = DateTimeOffset.UtcNow;
+        vm.SetSnapshot(new([row], [], now, now, true));
+        Assert.Equal(1, vm.AllAppsCount);
+        Assert.False(vm.ShowInventoryOptions);
+        vm.UpdatesOnly = true;
+        Assert.Equal(0, vm.UpdateCount);
+        Assert.Equal(1, vm.ReviewCount);
+        Assert.Equal("1", vm.UpdatesBadge);
+        Assert.Contains("1 to check", vm.InventorySummary);
+        Assert.Empty(vm.DetectedUpdates);
+        Assert.Empty(vm.AutomaticUpdateQueue);
+        Assert.Empty(vm.Plan.Eligible);
+        Assert.Equal("Check manually", vm.Plan.SeparateHeading);
+        var displayed = Assert.Single(vm.GridRows);
+        var action = AppDetailsAction.For(displayed, now);
+        Assert.Equal(DetailRoute.Page, action.Route);
+        Assert.True(vm.CanUseDetailsAction(displayed, action));
+        Assert.False(vm.CanUseDetailsAction(displayed, action with { Page = new("https://example.test/") }));
+        vm.SourceFilter = UpdateSource.WinGet;
+        Assert.Empty(vm.GridRows);
+        vm.SourceFilter = UpdateSource.Publisher;
+        Assert.Single(vm.GridRows);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AvailableSortUsesRenderedNumbersThenStoreConfirmationThenBlanks(bool descending)
+    {
+        var vm = ViewModel;
+        static AppRow Update(string version)
+        {
+            var row = Row("item" + version, "Offer " + version, AppStatus.UpdateAvailable, "1.0");
+            return row with { Catalog = row.Catalog with { Relation = VersionRelation.Greater,
+                Latest = row.Catalog.Latest! with { Version = version } } };
+        }
+        var firefox = await IndependentPresentationTests.Reference();
+        var store = StorePrecedenceTests.WithStore(StorePrecedenceTests.NativeRow(), 3);
+        var now = DateTimeOffset.UtcNow;
+        vm.SetSnapshot(new([Update("1.10"), Row("b", "Beta", AppStatus.NoNewerCatalogVersion, "1.11"),
+            firefox, store, Row("a", "Alpha", AppStatus.NoNewerCatalogVersion, "1.9"), Update("1.2")], [], now, now, true));
+        vm.SetSort(AppSortColumn.AvailableVersion, descending);
+        string[] expected = descending ? ["141.0", "1.10", "1.2"] : ["1.2", "1.10", "141.0"];
+        Assert.Equal(expected, vm.GridRows.Take(3).Select(r => RowPresentation.AvailableVersion(r, now)));
+        Assert.True(RowPresentation.StoreConfirmationOnly(vm.GridRows[3], now));
+        Assert.Equal(["Alpha", "Beta"], vm.GridRows.Skip(4).Select(r => r.Installed.Name));
+        Assert.All(vm.GridRows.Skip(4), r => Assert.False(RowPresentation.HasVisibleAvailableVersion(r, now)));
+        vm.UpdatesOnly = true;
+        Assert.Equal("Review separately", vm.Plan.SeparateHeading);
+        Assert.Equal(3, vm.UpdateCount);
+        Assert.Equal(4, vm.UpdatesListCount);
+    }
+
     [Fact] public void SelectionReusesTheVisibleProjectionUntilItsInputsChange()
     {
         var vm=ViewModel;vm.SetSnapshot(Snapshot);var first=vm.VisibleApps;
@@ -30,12 +88,13 @@ public class MainWindowViewModelTests
     [Fact] public void LocalSearchAndUpdateTogglePreserveSelectionAndUncertainty()
     {
         var vm = ViewModel; vm.SetSnapshot(Snapshot); vm.SelectedKey = MainWindowViewModel.RowKey(Snapshot.Rows[0]);
-        vm.SearchText = "Publisher"; Assert.Equal(2, vm.VisibleApps.Count);
+        vm.SearchText = "Publisher"; Assert.Single(vm.VisibleApps);
+        vm.ShowAdditionalApps = true; Assert.Equal(2, vm.VisibleApps.Count);
         vm.UpdatesOnly = true; Assert.Single(vm.VisibleApps); Assert.Equal(1, vm.UnresolvedCount); Assert.NotNull(vm.SelectedKey);
         vm.SearchText = "beta"; Assert.Empty(vm.VisibleApps); Assert.NotNull(vm.SelectedKey);
     }
     [Fact] public void SortInstalledVersionsNumericallyForDisplay()
-    { var vm = ViewModel; vm.SetSnapshot(Snapshot); vm.SetSort(AppSortColumn.InstalledVersion, false); Assert.Equal("beta", vm.VisibleApps[0].Installed.Identity); }
+    { var vm = ViewModel; vm.SetSnapshot(Snapshot); vm.ShowAdditionalApps = true; vm.SetSort(AppSortColumn.InstalledVersion, false); Assert.Equal("beta", vm.VisibleApps[0].Installed.Identity); }
     [Fact] public void SearchIncludesPackageIdentifier()
     { var vm = ViewModel; vm.SetSnapshot(Snapshot); vm.SearchText = "alpha"; Assert.Equal("Alpha", Assert.Single(vm.VisibleApps).Installed.Name); }
     [Fact] public void VanishedSelectionClearsInsteadOfBorrowingAnotherIdentity()

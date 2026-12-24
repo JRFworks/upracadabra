@@ -14,12 +14,27 @@ public partial class MainWindow
  {
   if(IsHarness||presentationOnly||ownUpdates.BlocksOtherUpdates||(sender as Button)?.DataContext is not AppRow row)return;
   if(row.OwnRelease is not null){await RunOwnInstallAsync(row);return;}
-  if(!viewModel.CanApplyUpdate(row))return;
+  if(!RowPresentation.CanReviewPublisher(row, DateTimeOffset.UtcNow) && !viewModel.CanApplyUpdate(row))return;
   await ReviewAndApplyAppUpdateAsync(row,appUpdates);
  }
  private async Task ReviewAndApplyAppUpdateAsync(AppRow row,AppUpdateCoordinator updates,Func<AppUpdateReview,ModalContent>? reviewFactory=null)
  {
   if(viewModel.IsUpdatingApp||viewModel.IsRefreshing||ownUpdates.BlocksOtherUpdates||ModalActive)return;
+#if !STORE_PACKAGE
+  var publisher = RowPresentation.CanReviewPublisher(row, DateTimeOffset.UtcNow);
+  if (publisher)
+  {
+   if (IsHarness || presentationOnly || headerClosing || reviewFactory is not null) return;
+   var action = AppDetailsAction.For(row, DateTimeOffset.UtcNow);
+   if (action.Route != DetailRoute.PublisherSetup || !viewModel.CanUseDetailsAction(row, action)) return;
+   if (!await ShowModalAsync(ModalContent.PublisherSetup(row)) || headerClosing) return;
+   if (!viewModel.CanUseDetailsAction(row, action))
+   {
+    await ShowErrorAsync("This update has changed. Select Check now to see the latest options.");
+    return;
+   }
+  }
+#endif
   using var command=viewModel.TryBeginUpdateCommand();if(command is null)return;
   if(viewModel.IsUpdatingApp||viewModel.IsRefreshing||ownUpdates.BlocksOtherUpdates)return;
   viewModel.SetAppUpdateBusy(true);((App)Application.Current).HasThirdPartyUpdateInProgress=true;appUpdateCancellation=new();lastBatchResult=null;BatchResultsButton.Visibility=Visibility.Collapsed;
@@ -29,6 +44,19 @@ public partial class MainWindow
   AppUpdateResult NoStart()=>new(false,"Update canceled. No installer started.","Cancelled"){CompletionEvidence=UpdateCompletionEvidence.NoMutation};
   try
   {
+#if !STORE_PACKAGE
+   if (publisher)
+   {
+    confirmedRow = row;
+    var publisherMonitor = StartUpdateProgress(row, 1);
+    var setup = new Platform.Windows.AppUpdates.PublisherSetup(System.IO.Path.Combine(App.LocalDataDirectory(), "nvidia-setup"));
+    attempted = true;
+    var completed = await setup.RunAsync(row, new Progress<AppUpdateProgress>(
+        state => ReportUpdateProgress(publisherMonitor, row, 1, 1, state)), appUpdateCancellation.Token);
+    single = Outcome(completed);
+    return;
+   }
+#endif
    var review=await updates.PrepareAsync(row,null,appUpdateCancellation.Token);
    var reviewedContent=reviewFactory?.Invoke(review)??ModalContent.Update(review);
    if(!await ShowPreparedReviewAsync(reviewedContent,async ct=>

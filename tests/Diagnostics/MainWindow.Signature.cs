@@ -184,7 +184,15 @@ public partial class MainWindow
                     && titles.Where(t => t != title).All(t => ((string)t.Content).IndexOfAny(['↑', '↓']) < 0),
                     "The sort arrow did not follow the chosen column.");
                 Require(title.HorizontalAlignment == HorizontalAlignment.Left, "Unaligned heading");
-                if (title == window.AvailableSort && arrow == "↓") await Capture("Sorted");
+                if (title == window.AvailableSort)
+                {
+                    var now = DateTimeOffset.UtcNow;
+                    Require(vm.GridRows.Take(6).All(r => RowPresentation.HasVisibleAvailableVersion(r, now))
+                        && RowPresentation.StoreConfirmationOnly(vm.GridRows[6], now)
+                        && vm.GridRows.Skip(7).All(r => !RowPresentation.HasVisibleAvailableVersion(r, now)),
+                        "Visible versions, Store confirmations and blank cells were mixed.");
+                    if (arrow == "↓") await Capture("Sorted");
+                }
             }
         }
         Require(window.ApplicationsGrid.ContextMenu is null && window.HeadingText.Text == "All apps", "Obsolete sort menu or stale filter.");
@@ -318,6 +326,72 @@ public partial class MainWindow
             await Layout();
         }
         finally { ModalContent.WriteClipboard = copyWriter; }
+        Require(vm.AllApps && vm.TotalCount == 260 && vm.GridRows.Count == 234 && !vm.ShowAdditionalApps
+            && window.ShowAdditionalAppsSwitch.IsVisible && window.AllAppsToggle.Tag is 234,
+            "The default view or badge included unmatched entries.");
+        await Capture("Inventory", 1152, 720);
+        Require(vm.TrySaveOptions(vm.Options with { DarkMode = true }), "Could not test the dark inventory.");
+        await Capture("Inventory-compact", 600, 480);
+        Require(vm.TrySaveOptions(vm.Options with { DarkMode = false }), "Could not restore the light inventory.");
+        window.ShowAdditionalAppsSwitch.SetCurrentValue(CheckBox.IsCheckedProperty, true);
+        await Capture("Inventory-expanded", 1152, 720);
+        Require(vm.GridRows.Count == 260 && vm.TotalCount == 260 && window.AllAppsToggle.Tag is 260,
+            "The full inventory or badge did not return.");
+        vm.SourceFilter = UpdateSource.Other;
+        await Layout();
+        Require(window.HeadingText.Text == "26 of 260 apps", "Wrong count in expanded filtered view.");
+        window.ShowAdditionalAppsSwitch.SetCurrentValue(CheckBox.IsCheckedProperty, false);
+        await Capture("Inventory-filtered", 660, 480);
+        Require(vm.EmptyMessage.Contains("26 hidden matches") && vm.AllApps && vm.GridRows.Count == 0 && window.HeadingText.Text == "0 of 234 apps"
+            && window.ShowAdditionalAppsSwitch.IsVisible && window.ShowAdditionalAppsSwitch.ActualWidth < window.ListFrame.ActualWidth,
+            "Filtering lost the switch or changed tabs.");
+        vm.SourceFilter = UpdateSource.All;
+        vm.UpdatesOnly = true;
+        var firefox = (await IndependentProviderUiFixtures.CreateCasesAsync()).Single(x => x.Name == "unknown-firefox-channel").Row;
+        Load([firefox]);
+        await Layout();
+        Require(!vm.OpenStartupInventory() && window.HeadingText.Text == "1 app to check"
+            && vm.Plan.SeparateHeading == "Check manually" && vm.UpdatesOnly, "A manual check disappeared on startup.");
+        Load([firefox, IndependentProviderUiFixtures.PublisherOffer(true), IndependentProviderUiFixtures.PublisherOffer(false),
+            rows.Single(r => r.Installed.Name == "Spotify"), rows.Single(r => r.Installed.Name == "Microsoft Edge")]);
+        vm.SetSort(AppSortColumn.Name, false);
+        vm.SelectedKey = MainWindowViewModel.RowKey(firefox);
+        await Capture("Publisher-compact", 600, 480);
+        await Capture("Publisher-actions", 1152, 720);
+        Require(!window.InventoryOptions.IsVisible && !window.BatchBar.IsVisible && vm.Plan.SeparateCount == 5
+            && window.HeadingText.Text == "4 updates · 1 to check" && vm.UpdateCount == 4 && vm.ReviewCount == 1,
+            "A channel check was treated as a confirmed or automatic update.");
+        if (!UpdateDistribution.IsStore)
+        {
+            var offers = vm.GridRows.Where(r => r.Catalog.DisplayLatest?.LocalSetupVerified == true).ToArray();
+            Require(offers.Length == 2, "Publisher preflight should find exactly two verified copies.");
+            foreach (var row in offers)
+            {
+                Require(AppDetailsAction.For(row, DateTimeOffset.UtcNow).Route == DetailRoute.PublisherSetup,
+                    "The publisher offer did not reach individual review.");
+                vm.SelectedKey = MainWindowViewModel.RowKey(row);
+                var publisherReview = ModalContent.PublisherSetup(row);
+                var showing = window.ShowModalAsync(publisherReview);
+                await Capture(row.Catalog.DisplayLatest!.Binding.PackageId == WindowsPublisherReleases.BuildTools ?
+                    "Build-tools" : "Nvidia", 1152, 720);
+                if (row.Catalog.DisplayLatest.Binding.PackageId == WindowsPublisherReleases.BuildTools)
+                    await Capture("Build-tools-compact", 600, 480);
+                Require(publisherReview.ConfirmButton.IsVisible && publisherReview.CancelButton.IsVisible, "A publisher review action is missing.");
+                window.CompleteModal(false);
+                Require(!await showing, "Dismissal approved an installer.");
+                if (row.Catalog.DisplayLatest.Binding.PackageId != WindowsPublisherReleases.NvidiaApp) continue;
+                var setup = new AppUpdateResult(false, "Sample handoff", "PublisherHandoff") { ReconciliationRequired = true };
+                var handoff = ModalContent.UpdateDetails(new([new BatchItemOutcome(row, BatchItemOutcome.Classify(setup),
+                    setup.Message, setup) { ConfirmedRow = row }], 1, false));
+                var finish = window.ShowModalAsync(handoff);
+                await Capture("Publisher-handoff", 1152, 720);
+                Require(handoff.Heading == "Finish in the installer" && !handoff.ConfirmButton.IsVisible,
+                    "An early setup exit must not claim success or offer an immediate retry.");
+                window.CompleteModal(false);
+                await finish;
+            }
+        }
+        await Layout(1152, 720);
         app.ReducedMotionPreview = false;
         window.UpdateSummary();
         await Layout();

@@ -118,7 +118,7 @@ public sealed class SharedReviewCorrectionTests
   var row=BatchElevationTests.Review().Row;var next=row.Installed with{InstalledVersion="2.0"};var inventory=new SequenceInventory(row.Installed,next);var resolver=new CompletionResolver(row.Catalog);
   var vm=new MainWindowViewModel(new(inventory,resolver)){UpdatesOnly=false};vm.SetSnapshot(new([row],[],DateTimeOffset.UtcNow,DateTimeOffset.UtcNow,true));vm.SearchText=row.Installed.Name;vm.SelectedKey=MainWindowViewModel.RowKey(row);
   await vm.RefreshAfterCompletedUpdatesAsync(Completed(row));
-  Assert.Equal(2,inventory.Calls);Assert.Equal("2.0",Assert.Single(vm.VisibleApps).Installed.InstalledVersion);Assert.Equal(0,vm.UpdateCount);Assert.Equal("Up to date",RowPresentation.Status(vm.VisibleApps.Single(),DateTimeOffset.UtcNow));
+  Assert.Equal(2,inventory.Calls);Assert.Equal("2.0",Assert.Single(vm.VisibleApps).Installed.InstalledVersion);Assert.Equal(0,vm.UpdateCount);Assert.Equal("No update available",RowPresentation.Status(vm.VisibleApps.Single(),DateTimeOffset.UtcNow));
   vm.UpdatesOnly=true;Assert.Empty(vm.VisibleApps);vm.StopDependencyChecks();
  }
  [Fact] public async Task CancellingCompletionInventoryDoesNotStartAnotherScan()

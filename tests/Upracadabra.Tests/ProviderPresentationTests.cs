@@ -94,7 +94,7 @@ public sealed class ProviderPresentationTests
     {
         var row = Row(nativeVersion: "140.0", vendorVersion: "140.0");
         row = row with { Status = AppStatus.NoNewerCatalogVersion, Catalog = row.Catalog with { Observations = [row.Catalog.DisplayLatest! with { State = state, Relation = VersionRelation.Equal }] } };
-        Assert.NotEqual("Up to date", RowPresentation.Status(row, clock.GetUtcNow()));
+        Assert.False(RowPresentation.CanSayUpToDate(row, clock.GetUtcNow()));
     }
     [Theory] [InlineData("x86")] [InlineData("arm64")] [InlineData(null)]
     public void NativeReviewDisclosesInstalledFactsAndDelegatedVariantChoice(string? architecture)

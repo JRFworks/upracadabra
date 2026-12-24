@@ -21,6 +21,8 @@ The copy icon beside **Technical details** puts that app’s details on the Wind
 
 For supported installations, Upracadabra reads public release lists or product pages from Microsoft (Office, Visual Studio Build Tools and Windows SDK), Python, NVIDIA, Logitech and Blackmagic Design. It checks the Build Tools release channel in local Visual Studio Setup data. These lookups compare versions locally and send no installed versions, product codes or installation paths. The requested page can identify the product.
 
+For NVIDIA App and Visual Studio Build Tools, the desktop edition checks local installation records and signed files. If you approve an individual update, Upracadabra rechecks the publisher’s listing. For NVIDIA App, it downloads the requested version from NVIDIA into a temporary folder under your local app data. It verifies the signature and product version before opening setup and attempts to remove the file afterward. If setup is interrupted, files may remain. For Build Tools, it passes the installation path to Microsoft’s local Visual Studio Installer. Each publisher’s installer can contact its own services.
+
 For eligible Python 3.15 updates, Upracadabra reads a public WinGet installer manifest from GitHub and verifies the existing installation locally. After you confirm the update, it downloads the matching installer from python.org. Those requests identify the target version. Upracadabra checks the file’s checksum and publisher signature before starting Python Setup. Windows checks whether the runtime is in use. Upracadabra never closes your Python processes.
 
 For supported Visual C++ runtimes, Upracadabra may read up to 512 KB of a Microsoft installer in memory to check the version. That check doesn’t save or run the installer.

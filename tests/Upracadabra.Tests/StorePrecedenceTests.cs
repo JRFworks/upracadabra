@@ -45,7 +45,7 @@ public sealed class StorePrecedenceTests
         Assert.False(RowPresentation.HasNewerObservation(row, now));
         Assert.False(RowPresentation.HasVisibleAvailableVersion(row, now));
         Assert.False(RowPresentation.HasPageAction(row, now));
-        Assert.Equal("Up to date", RowPresentation.Status(row, now));
+        Assert.Equal("No update available", RowPresentation.Status(row, now));
         Assert.StartsWith("Microsoft Store reports this app is up to date.", RowDetailsFormatter.Format(row));
         Assert.Equal("2.0.0.0", row.Catalog.Latest!.Version);
         Assert.Equal(VersionRelation.Greater, row.Catalog.Relation);
@@ -63,7 +63,7 @@ public sealed class StorePrecedenceTests
         var evaluated = AppStatusEvaluator.Evaluate(row.Installed, result, DateTimeOffset.UtcNow);
         Assert.Equal(AppStatus.NoNewerCatalogVersion, evaluated.Status);
         Assert.False(evaluated.IsStale);
-        Assert.Equal("Up to date", RowPresentation.Status(evaluated, DateTimeOffset.UtcNow));
+        Assert.Equal("No update available", RowPresentation.Status(evaluated, DateTimeOffset.UtcNow));
         Assert.Equal(relation, evaluated.Catalog.Relation);
         Assert.Equal("2.0.0.0", evaluated.Catalog.Latest!.Version);
     }
@@ -106,7 +106,7 @@ public sealed class StorePrecedenceTests
         row = AppStatusEvaluator.Evaluate(row.Installed, row.Catalog with { Outcome = CheckOutcome.Failed, Latest = null }, DateTimeOffset.UtcNow);
         Assert.False(row.IsStale);
         Assert.Equal(AppStatus.NoNewerCatalogVersion, row.Status);
-        Assert.Equal("Up to date", RowPresentation.Status(row, DateTimeOffset.UtcNow));
+        Assert.Equal("No update available", RowPresentation.Status(row, DateTimeOffset.UtcNow));
     }
 
     [Fact]

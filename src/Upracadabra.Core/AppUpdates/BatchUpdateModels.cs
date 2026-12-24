@@ -45,6 +45,7 @@ public sealed record BatchItemOutcome(AppRow Row,BatchItemDisposition Dispositio
     public AppRow? ConfirmedRow {get;init;} // Selected reviewed target; original Row remains diagnostic evidence.
     public static BatchItemDisposition Classify(AppUpdateResult result)
         =>result.VerifiedUpdated?BatchItemDisposition.Updated
+            :result is { Status:"PublisherRestart", InstallerCode:3010 or 1641, RestartReported:true }?BatchItemDisposition.RestartRequired
             :result.Status=="PendingRegistration"&&result.CompletionEvidence==UpdateCompletionEvidence.NativeOperationCompleted?BatchItemDisposition.PendingRegistration
             :result.ReconciliationRequired&&result.CompletionEvidence is not (UpdateCompletionEvidence.NoMutation or UpdateCompletionEvidence.NativeOperationCompleted)?BatchItemDisposition.Uncertain
             :result.Status=="Cancelled"||result.Status=="InstallError"&&(result.InstallerCode is 1223 or 1602||result.HResult is unchecked((int)0x800704C7) or unchecked((int)0x80070642))?BatchItemDisposition.Cancelled

@@ -45,7 +45,12 @@ internal partial class UpdateAppCard : UserControl
         Installed.Text = RowPresentation.InstalledVersion(row);
         Target.Text = release?.Version ?? "Unavailable";
         Publisher.Text = string.IsNullOrWhiteSpace(row.Installed.Publisher) ? "Unknown" : row.Installed.Publisher;
-        Source.Text = row.Catalog.PythonSetup is not null ? "python.org" : row.Catalog.VendorTarget is null ? "Windows Package Manager" : "Publisher";
+        if (row.Catalog.DisplayLatest is { LocalSetupVerified: true } publisher)
+        {
+            Source.Text = RowDetailsFormatter.SetupName(row);
+            Target.Text = publisher.Version;
+        }
+        else Source.Text = row.Catalog.PythonSetup is not null ? "python.org" : row.Catalog.VendorTarget is null ? "Windows Package Manager" : "Publisher";
         AutomationProperties.SetHelpText(Disclosure, "Show or hide update details");
         AutomationProperties.SetName(Technical, "Technical details for " + AppTitle.Text);
     }
@@ -56,6 +61,15 @@ internal partial class UpdateAppCard : UserControl
         card.Target.Text = row.OwnRelease!.Version;
         card.Source.Text = "GitHub Releases";
         card.Advice.Text = "Upracadabra will close when Setup is ready. Windows may ask for permission.";
+        AutomationProperties.SetName(card.Disclosure, $"{card.AppTitle.Text}, {card.Installed.Text} to {card.Target.Text}. {card.Advice.Text}");
+        card.Technical.Expanded += (_, _) => card.Diagnostics.Text = RowDetailsFormatter.Facts(row, DateTimeOffset.UtcNow);
+        return card;
+    }
+
+    internal static UpdateAppCard PublisherSetup(AppRow row)
+    {
+        var card = new UpdateAppCard(row);
+        card.Advice.Text = RowDetailsFormatter.NextStep(row, DateTimeOffset.UtcNow);
         AutomationProperties.SetName(card.Disclosure, $"{card.AppTitle.Text}, {card.Installed.Text} to {card.Target.Text}. {card.Advice.Text}");
         card.Technical.Expanded += (_, _) => card.Diagnostics.Text = RowDetailsFormatter.Facts(row, DateTimeOffset.UtcNow);
         return card;
@@ -88,7 +102,7 @@ internal partial class UpdateAppCard : UserControl
         var card = new UpdateAppCard(row);
         card.Disclosure.IsHitTestVisible = card.Disclosure.Focusable = false;
         card.Arrow.Visibility = card.Advice.Visibility = Visibility.Collapsed;
-        if (SelectedExecutionTarget.For(row) is null) card.Versions.Visibility = Visibility.Collapsed;
+        if (SelectedExecutionTarget.For(row) is null && row.Catalog.DisplayLatest?.LocalSetupVerified != true) card.Versions.Visibility = Visibility.Collapsed;
         AutomationProperties.SetName(card.Disclosure, $"{card.AppTitle.Text}, {card.Installed.Text} to {card.Target.Text}");
         AutomationProperties.SetHelpText(card.Disclosure, "");
         return card;

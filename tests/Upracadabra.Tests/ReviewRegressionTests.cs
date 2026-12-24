@@ -147,7 +147,7 @@ public sealed class ReviewRegressionTests
     {
         var rows = new[] { "1.9", "1.10", "", "unknown", "custom-build" }.Select(v => new AppRow(App(v) with { InstalledVersion = v }, Result, AppStatus.Unmatched, false)).ToList();
         var vm = new MainWindowViewModel(new RefreshCoordinator(new Reader(_ => throw new InvalidOperationException()), new Resolver((_, _) => Task.FromResult(Result)))) { UpdatesOnly=false };
-        vm.SetSnapshot(Saved with { Rows = rows }); vm.SetSort(AppSortColumn.InstalledVersion, descending);
+        vm.ShowAdditionalApps=true; vm.SetSnapshot(Saved with { Rows = rows }); vm.SetSort(AppSortColumn.InstalledVersion, descending);
         Assert.Equal(descending ? new[] { "1.10", "1.9" } : new[] { "1.9", "1.10" }, vm.VisibleApps.Take(2).Select(x => x.Installed.InstalledVersion));
         Assert.All(vm.VisibleApps.Skip(2), row => Assert.DoesNotContain(row.Installed.InstalledVersion, new[] { "1.9", "1.10" }));
     }

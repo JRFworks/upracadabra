@@ -39,6 +39,10 @@ public sealed record ReleaseObservation(ProviderBinding Binding, string? Version
     ObservationState State, DateTimeOffset CheckedAt, DateTimeOffset? PublishedAt, Uri? MetadataUri,
     Uri? OfficialPage, string Evidence)
 {
+    // A local scan can offer a separate review. Persisted inventory and feed
+    // data must never grant the ability to launch a publisher's installer.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool LocalSetupVerified { get; init; }
     public bool IsFresh(DateTimeOffset now) => State is ObservationState.Fresh or ObservationState.Cached
         && CheckedAt <= now && now - CheckedAt <= TimeSpan.FromHours(6);
 }

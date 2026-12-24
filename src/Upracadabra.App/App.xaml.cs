@@ -90,7 +90,13 @@ public partial class App : Application
         var store = new Upracadabra.Platform.Windows.Store.StoreUpdateProvider(new Upracadabra.Platform.Windows.Store.WindowsStoreCliRunner(maxConcurrent: 3),
             new Upracadabra.Platform.Windows.Store.WindowsStoreIdentityReader(new Upracadabra.Platform.Windows.Store.WindowsStoreRegistrationSource()));
         var desktop = new Upracadabra.Platform.Windows.Store.DesktopStoreChecks(data);
-        var coordinator = new RefreshCoordinator(reader, new Upracadabra.Core.Store.StoreSupplementingResolver(DefaultMetadataProviders.CreateResolver(catalog, global::Upracadabra.Platform.Windows.OfficeReleaseChannel.ForProduct, new PythonSetupSource(catalog), global::Upracadabra.Platform.Windows.BuildToolsChannel.IsStable), store),
+        Func<ProviderBinding, bool>? localSetup = null;
+#if !STORE_PACKAGE
+        localSetup = PublisherInstallation.CanUse;
+#endif
+        var sources = DefaultMetadataProviders.CreateResolver(catalog, global::Upracadabra.Platform.Windows.OfficeReleaseChannel.ForProduct,
+            new PythonSetupSource(catalog), global::Upracadabra.Platform.Windows.BuildToolsChannel.IsStable, localSetup);
+        var coordinator = new RefreshCoordinator(reader, new Upracadabra.Core.Store.StoreSupplementingResolver(sources, store),
             refreshCatalog: catalog.RefreshAsync, desktopStore: desktop, preferences: new ScanPreferences(data),
             groupInventory: new WindowsInventoryGroups().Find);
         return new(coordinator, new SnapshotCache(data), dependency: productionDependency,

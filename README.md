@@ -10,11 +10,13 @@ The source is available now. There’s no official installer yet. You can [build
 
 ## Check for updates
 
-Select **Check now**. The **Updates** tab lists available updates. Use **All apps** to find an installation even when its update status is unknown. Select a row to see its versions and the next step in **App details**. When the pane is hidden, press **Enter** on the row or use the details icon beside **Application**. Websites open only when you choose a link.
+Select **Check now**. The **Updates** tab lists available updates and flags apps that need a manual check. The heading counts confirmed updates and checks separately. Select a row to see its versions and the next step in **App details**. When the pane is hidden, press **Enter** on the row or use the details icon beside **Application**. Websites open only when you choose a link.
 
-When a startup scan finds no updates, Upracadabra opens **All apps** and shows a brief summary. **Check now** leaves your current tab selected. If some versions couldn’t be compared, **Scan details** breaks down the reasons. The copy icon in its top corner includes the timing breakdown even when it’s collapsed.
+**All apps** starts with a shorter list. Turn on **Show components and unchecked apps** at the bottom right to include shared runtimes, device software and apps without a version comparison. The tab count changes with the switch. Every scan still covers the full inventory, and updates stay visible. **No update available** means the scan has no newer release to offer for that entry. Open **App details** to see what the source could confirm.
 
-Choose a column heading to sort. The arrow shows the direction within each group. Select the same heading again to reverse it.
+When a startup scan finds no updates or manual checks, Upracadabra opens **All apps** and shows a brief summary. **Check now** leaves your current tab selected. If some versions couldn’t be compared, **Scan details** breaks down the reasons. The copy icon in its top corner includes the timing breakdown even when it’s collapsed.
+
+Choose a column heading to sort. The arrow shows the direction within each group. Select the same heading again to reverse it. **Available** keeps versions together in both directions, followed by Store confirmations without a version and then empty cells.
 
 Press **Ctrl+K** or **Ctrl+F** to search, or choose **Filter** to narrow the list by update source. The heading shows how many rows match. The tabs keep their totals. In a wide window, use the arrows in **App details** to move between visible apps. Selecting a row keeps your checkboxes intact.
 
@@ -22,9 +24,10 @@ Press **Ctrl+K** or **Ctrl+F** to search, or choose **Filter** to narrow the lis
 | --- | --- |
 | **Update** | Review the version change and any apps you need to close. Confirm to start the update from the source shown. |
 | **Update in Store** | Microsoft Store opens so you can finish the update there. If the Store confirms an update without giving its version, the **Available** column says **Confirmed**. |
+| **Check Firefox** | Mozilla lists a newer release, but the installed channel is unknown. The link opens Mozilla’s instructions. In Firefox, choose **Help → About Firefox** to check your channel. |
 | **Update guide**, **Downloads**, **Release page** or a publisher’s site | Follow the publisher’s instructions for that app. |
 
-Under **Update together**, uncheck anything you want to leave out. **Review** counts only the checked apps in the current search and filter. Clearing a filter restores the other apps and their checkbox choices. **Update plan** shows the order and any preparation instructions. Store actions, publisher pages and installers that need an individual review stay under **Update separately**.
+Under **Update together**, uncheck anything you want to leave out. **Review** counts only the checked apps in the current search and filter. Clearing a filter restores the other apps and their checkbox choices. **Update plan** shows the order and any preparation instructions. Store actions, publisher pages and installers that need an individual review stay separate. This group reads **Review separately** when it also includes a manual check.
 
 The final review shows what can run. Check the list before you confirm. Narrow windows use a dialog for review, progress and results. For a long queue, scrolling pauses automatic tracking. Choose **Follow current** to resume.
 
@@ -34,11 +37,18 @@ For a traditional 64-bit Python 3.15 installation shared by all users, Upracadab
 
 If the installation or the matching update can’t be verified, choose **Release page** to review the publisher’s options. Upracadabra keeps different Python versions separate.
 
-When WinGet can’t match an installation, Upracadabra can compare supported versions of NVIDIA App, Logitech G HUB, DaVinci Resolve, Visual Studio Build Tools and the Windows SDK with their publishers’ listings. Resolve stays on the installed major version. Build Tools requires the Stable channel. Windows SDK checks stay on the installed build series. These listings open official pages and never join **Update together**.
+When WinGet can’t match an installation, the desktop edition can offer two more individual updates. Each requires confirmation. The Store edition uses the publisher links for both.
+
+- **NVIDIA App** checks the installed app, downloads the exact x64 release from NVIDIA and verifies its signature and product version. Finish in NVIDIA Setup. Graphics drivers are separate.
+- **Visual Studio Build Tools 2026** uses the installed Visual Studio Installer for a verified Stable installation in the default location. Finish any builds first. Microsoft selects the latest Stable release, which may be newer than the one scanned.
+
+If setup opens another window and exits early, finish there and select **Check now**. Upracadabra only reports **Updated** after confirming the new version for the same installation.
+
+For other supported publisher listings, use the official links. Choose the correct edition of DaVinci Resolve and back up your projects first. Resolve checks stay on your major version. Windows SDK checks stay on your build series. If you use Visual Studio Installer to manage the SDK, update Build Tools first and check again. Logitech G HUB also uses its publisher’s page.
 
 **Scan details** counts shared components and device software separately when their owner can be identified. The checks still count as unresolved until a source confirms a version. Selecting a row shows where to check next. The copied report includes the number of desktop and packaged registrations for which the Store returned a status, including those already current.
 
-Windows may keep multiple versions of a shared framework. For Windows App Runtime 1.x, Upracadabra checks Microsoft’s published package builds against the matching WinGet release. If that release is installed for the same architecture and scope, earlier copies stay in **All apps**. **Technical details** includes the Windows build number. This comparison never authorizes an installation.
+Windows may keep multiple versions of a shared framework. For Windows App Runtime 1.x, Upracadabra checks Microsoft’s published package builds against the matching WinGet release. If that release is installed for the same architecture and scope, turn on **Show components and unchecked apps** in **All apps** to see earlier copies. **Technical details** includes the Windows build number. This comparison never authorizes an installation.
 
 Another updater may change an app after you scan. If Windows can no longer confirm the installation during review, Upracadabra skips it and marks the previous version **Last seen** in app details. Select **Check now** to see what is currently installed. This starts a scan without installing anything.
 

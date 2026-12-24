@@ -12,7 +12,7 @@ public sealed class RowConverter:IValueConverter
   if(value is not AppRow row)return "";var now=DateTimeOffset.UtcNow;
   // WPF invokes this converter separately for each binding in every realized row.
   // Defer validation until a binding actually needs that decision.
-  bool CanApply() => RowPresentation.CanReviewOwnUpdate(row,now) || RowPresentation.CanReviewHere(row,now);
+  bool CanApply() => RowPresentation.CanReviewOwnUpdate(row,now) || RowPresentation.CanReviewHere(row,now) || RowPresentation.CanReviewPublisher(row,now);
   bool Newer() => RowPresentation.HasNewerObservation(row,now);
   bool PageAction() => RowPresentation.HasPageAction(row,now);
   return parameter?.ToString() switch
@@ -23,16 +23,19 @@ public sealed class RowConverter:IValueConverter
    "ExternalLabel"=>PageAction() ? AppDetailsAction.For(row,now).Label.TrimEnd('↗', ' ') : "",
    "UpdateRoute"=>RowPresentation.OpensStore(row,now) ? "Microsoft Store"
        : RowPresentation.UsesCreativeCloud(row,now) ? "Creative Cloud"
+       : RowPresentation.NeedsFirefoxReview(row,now) ? "Channel unconfirmed"
+       : RowPresentation.CanReviewPublisher(row,now) ? RowDetailsFormatter.SetupName(row)
        : CanApply() ? "Individual review"
        : PageAction() && row.Catalog.DisplayLatest?.Binding.PackageId == "Microsoft.Edge" ? "Managed by Edge"
        : PageAction() ? "Publisher update" : row.Installed.Publisher,
    "Installed"=>RowPresentation.InstalledVersion(row),"Available"=>RowPresentation.AvailableVersion(row,now),
    "SecondaryVersion"=>RowPresentation.SecondaryVersion(row,now),"SecondaryVisible"=>RowPresentation.SecondaryVersion(row,now).Length>0?Visibility.Visible:Visibility.Collapsed,
    "AvailableVisible"=>RowPresentation.HasVisibleAvailableVersion(row,now)?Visibility.Visible:Visibility.Collapsed,
-   "StoreVersionMissing"=>row.Catalog.Store is { } store && string.IsNullOrWhiteSpace(store.OfferedVersion)
-       && RowPresentation.OpensStore(row,now) ? Visibility.Visible : Visibility.Collapsed,
+   "StoreVersionMissing"=>RowPresentation.StoreConfirmationOnly(row,now) ? Visibility.Visible : Visibility.Collapsed,
    "ReferenceVisible"=>!Newer()&&RowPresentation.HasVisibleAvailableVersion(row,now)?Visibility.Visible:Visibility.Collapsed,
-   "NewerVisible"=>Newer()&&RowPresentation.HasVisibleAvailableVersion(row,now)?Visibility.Visible:Visibility.Collapsed,"ApplyVisible"=>CanApply()?Visibility.Visible:Visibility.Collapsed,"StatusNoApplyVisible"=>(CanApply()||PageAction())&&!row.IsStale&&row.Status!=AppStatus.CheckFailed?Visibility.Collapsed:Visibility.Visible,"ApplyName"=>row.OwnRelease is { } own ? $"Review Upracadabra update to {own.Version}" : $"Review {(row.Catalog.PythonSetup is not null ? "Python Setup" : row.Catalog.VendorTarget is null ? "Microsoft WinGet" : "Mozilla")} update to {SelectedExecutionTarget.For(row)?.Version} for {row.Installed.Name}","ApplyLabel"=>RowPresentation.NativeActionLabel(row),
+   "NewerVisible"=>Newer()&&RowPresentation.HasVisibleAvailableVersion(row,now)?Visibility.Visible:Visibility.Collapsed,"ApplyVisible"=>CanApply()?Visibility.Visible:Visibility.Collapsed,"StatusNoApplyVisible"=>(CanApply()||PageAction())&&!row.IsStale&&row.Status!=AppStatus.CheckFailed?Visibility.Collapsed:Visibility.Visible,"ApplyName"=>RowPresentation.CanReviewPublisher(row,now)
+       ? $"Review the update for {RowPresentation.Title(row,now)} with {RowDetailsFormatter.SetupName(row)}"
+       : row.OwnRelease is { } own ? $"Review Upracadabra update to {own.Version}" : $"Review {(row.Catalog.PythonSetup is not null ? "Python Setup" : row.Catalog.VendorTarget is null ? "Microsoft WinGet" : "Mozilla")} update to {SelectedExecutionTarget.For(row)?.Version} for {row.Installed.Name}","ApplyLabel"=>RowPresentation.NativeActionLabel(row),
    "PageActionVisible"=>PageAction()?Visibility.Visible:Visibility.Collapsed,"PageActionName"=>RowPresentation.PageActionName(row,now),"PageActionLabel"=>RowPresentation.PageActionLabel(row,now),
    "PlanName"=>$"Include {RowPresentation.Title(row, now)} in the update plan",
    "Summary"=>RowDetailsFormatter.Summary(row,now),

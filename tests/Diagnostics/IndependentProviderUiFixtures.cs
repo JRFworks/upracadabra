@@ -8,6 +8,37 @@ namespace Upracadabra.App;
 internal sealed record IndependentProviderUiCase(string Name, AppRow Row);
 internal static class IndependentProviderUiFixtures
 {
+    internal static AppRow PublisherOffer(bool studio)
+    {
+        var now = DateTimeOffset.UtcNow;
+        string name = studio ? "Visual Studio Build Tools 2026" : "NVIDIA App 11.1.2.10";
+        string product = studio ? WindowsPublisherReleases.BuildTools : WindowsPublisherReleases.NvidiaApp;
+        string vendor = studio ? "Microsoft Corporation" : "NVIDIA Corporation";
+        string version = studio ? "18.2.1" : "11.1.2.10";
+        string key = studio ? "abcdef01" : "{00000001-BEEF-4123-9001-000000000002}_Display.NvApp";
+        string arp = (studio ? @"ARP\Machine\X86\" : @"ARP\Machine\X64\") + key;
+        var app = new InstalledApp("product:" + key, name, vendor, version, null, "machine", null, ["Fixture"])
+        {
+            ProductCode = key, CatalogPackageId = arp, InstallerType = "exe",
+            IdentityEvidence = [new("registry", key, name, vendor, version, "machine", studio ? "32" : "64"),
+                new("winget-arp", arp, name, vendor, version, "machine")]
+        };
+        var feed = new Uri(studio ? "https://learn.microsoft.com/en-us/visualstudio/releases/2026/release-history"
+            : "https://www.nvidia.com/en-us/software/nvidia-app/");
+        var page = studio ? new Uri("https://learn.microsoft.com/en-us/visualstudio/install/update-visual-studio") : feed;
+        var binding = new ProviderBinding(WindowsPublisherReleases.Id, feed.Host, product, null, app.Identity,
+            app.Scope, null, key, null) { IndependentIdentity = true, ComparisonSupported = true, ReleaseChannel = "stable",
+            InstalledName = name, InstalledVersion = version, InstalledPublisher = vendor, IdentityEvidence = app.IdentityEvidence };
+        var offer = new ReleaseObservation(binding, studio ? "18.2.3" : "11.1.2.32", VersionRelation.Greater,
+            ObservationState.Fresh, now, null, feed, page, "Synthetic publisher listing")
+            { LocalSetupVerified = !Core.AppUpdates.UpdateDistribution.IsStore };
+        var catalog = new CatalogResult(MatchConfidence.None, CheckOutcome.Unmatched, null, VersionRelation.Unknown, now, "Fixture")
+        {
+            DisplayLatest = offer, Observations = [offer], OfficialPageActions = [new(binding, page, now, offer.Evidence)]
+        };
+        return new(app, catalog, AppStatus.UpdateAvailable, false);
+    }
+
     internal static async Task<IReadOnlyList<AppRow>> CreateRowsAsync() => (await CreateCasesAsync()).Select(x => x.Row).ToArray();
     internal static async Task<IReadOnlyList<IndependentProviderUiCase>> CreateCasesAsync()
     {

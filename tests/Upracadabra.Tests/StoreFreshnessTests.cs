@@ -18,7 +18,7 @@ public sealed class StoreFreshnessTests
         {
             vm.SetSnapshot(new([row], [], clock.GetUtcNow(), clock.GetUtcNow(), true)); vm.ReevaluateFreshness();
             var current = Assert.Single(vm.VisibleApps); Assert.False(current.IsStale);
-            Assert.Equal("Up to date", RowPresentation.Status(current, clock.GetUtcNow())); Assert.Equal(0, vm.UpdateCount);
+            Assert.Equal("No update available", RowPresentation.Status(current, clock.GetUtcNow())); Assert.Equal(0, vm.UpdateCount);
         }
         finally { vm.StopDependencyChecks(); }
     }

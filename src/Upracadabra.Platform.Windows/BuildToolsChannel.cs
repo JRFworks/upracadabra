@@ -7,8 +7,11 @@ namespace Upracadabra.Platform.Windows;
 // confirm the preselected Stable channel, never provide a URL to request.
 public static class BuildToolsChannel
 {
-    public static bool IsStable(string key, string version)
+    public static bool IsStable(string key, string version) => TryRead(key, version, out _);
+
+    internal static bool TryRead(string key, string version, out string? verifiedLocation)
     {
+        verifiedLocation = null;
         if (key.Length != 8 || !key.All(char.IsAsciiHexDigit)) return false;
         try
         {
@@ -28,7 +31,9 @@ public static class BuildToolsChannel
             if (file.Length is < 1 or > 524288) return false;
             var bytes = new byte[file.Length];
             file.ReadExactly(bytes);
-            return Matches(bytes, folder, version);
+            if (!Matches(bytes, folder, version)) return false;
+            verifiedLocation = folder;
+            return true;
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or System.Security.SecurityException)
         {

@@ -11,6 +11,13 @@ public static class RowDetailsFormatter
     internal static string Facts(AppRow row, DateTimeOffset now) =>
         string.Join("\n", Fields(row, now).Select(field => field.Label + "    " + field.Value));
 
+    internal static string SetupName(AppRow row) => row.Catalog.DisplayLatest?.Binding.PackageId switch
+    {
+        WindowsPublisherReleases.BuildTools => "Visual Studio Installer",
+        WindowsPublisherReleases.NvidiaApp => "NVIDIA Setup",
+        _ => "Publisher"
+    };
+
     internal static IReadOnlyList<(string Label, string Value)> Fields(AppRow row, DateTimeOffset now)
     {
         var app = row.Installed;
@@ -142,6 +149,10 @@ public static class RowDetailsFormatter
                 ? "Upracadabra can update this app with WinGet. You’ll review it first."
                 : "WinGet needs to check the installer for this copy. You’ll review it before installation.";
         }
+        if (RowPresentation.CanReviewPublisher(row, now))
+            return row.Catalog.DisplayLatest!.Binding.PackageId == WindowsPublisherReleases.BuildTools
+                ? "Finish any builds first. Visual Studio Installer updates this copy to the latest Stable release, which may be newer than shown."
+                : "Upracadabra verifies the signed download. Finish in NVIDIA Setup. This update is for NVIDIA App only.";
         if (RowPresentation.UsesCreativeCloud(row, now))
             return "Adobe manages updates in Creative Cloud. Choose Apps → Manage updates.";
         if (row.Status == AppStatus.NoNewerDownload)
@@ -171,7 +182,7 @@ public static class RowDetailsFormatter
             return binding?.PackageId switch
             {
                 WindowsPublisherReleases.WindowsSdk =>
-                    $"Choose SDK {RowPresentation.AvailableVersion(row, now)} on Microsoft’s downloads page. If Visual Studio manages this SDK, use Visual Studio Installer.",
+                    $"If you use Visual Studio, update it first and check again. For a standalone SDK, choose {RowPresentation.AvailableVersion(row, now)} on Microsoft’s downloads page.",
                 WindowsPublisherReleases.BuildTools =>
                     "Open Visual Studio Installer and select Update next to Build Tools 2026.",
                 WindowsPublisherReleases.Resolve =>

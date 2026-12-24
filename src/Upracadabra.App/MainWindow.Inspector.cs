@@ -21,14 +21,17 @@ public partial class MainWindow
     private void UpdateListHeading()
     {
         var count = viewModel.UpdateCount;
+        var review = viewModel.ReviewCount;
         HeadingText.Text = viewModel.ShowingSavedList ? "Saved apps" : viewModel.AllApps ? "All apps"
             : activeUpdateProgress is { Checking: true } ? "Checking installed versions"
-            : activeUpdateProgress is not null ? "Updating apps" : count == 0 ? "App updates"
+            : activeUpdateProgress is not null ? "Updating apps"
+            : review > 0 ? count == 0 ? $"{Apps(review)} to check" : $"{count} {(count == 1 ? "update" : "updates")} · {review} to check"
+            : count == 0 ? "App updates"
             : count == 1 ? "1 update available" : $"{count} updates available";
         if (activeUpdateProgress is null && (viewModel.SourceFilter != UpdateSource.All || viewModel.CanClearSearch))
         {
-            var total = viewModel.UpdatesOnly ? count : viewModel.TotalCount;
-            var noun = viewModel.UpdatesOnly ? (total == 1 ? "update" : "updates")
+            var total = viewModel.UpdatesOnly ? count + review : viewModel.AllAppsCount;
+            var noun = viewModel.UpdatesOnly && review == 0 ? (total == 1 ? "update" : "updates")
                 : viewModel.ShowingSavedList ? (total == 1 ? "saved app" : "saved apps")
                 : total == 1 ? "app" : "apps";
             HeadingText.Text = $"{viewModel.GridRows.Count} of {total} {noun}";
@@ -45,7 +48,7 @@ public partial class MainWindow
         AutomationProperties.SetName(FilterButton, "Filter by source, " +
             (viewModel.SourceFilter == UpdateSource.All ? "all sources" : FilterLabel.Text));
         UpdateSortLabels();
-        var primaryScan = viewModel.ShowingSavedList || count == 0;
+        var primaryScan = viewModel.ShowingSavedList || count + review == 0;
         RefreshButton.SetResourceReference(BackgroundProperty, primaryScan ? "Gold" : "Raised");
         RefreshButton.SetResourceReference(ForegroundProperty, primaryScan ? "OnAccent" : "Ink");
         RefreshButton.SetResourceReference(BorderBrushProperty, primaryScan ? "Gold" : "Line");

@@ -32,7 +32,7 @@ public sealed class FrameworkPresentationRegressionTests
         Assert.False(RowPresentation.HasNewerObservation(row, now));
         Assert.False(RowPresentation.HasVisibleAvailableVersion(row, now));
         Assert.False(RowPresentation.HasPageAction(row, now));
-        Assert.Equal(state == InstalledCopyState.Failed ? "Check failed" : relation == VersionRelation.Unknown ? "Version unverified" : "No update found", RowPresentation.Status(row, now));
+        Assert.Equal(state == InstalledCopyState.Failed ? "Check failed" : relation == VersionRelation.Unknown ? "Version unverified" : "No update available", RowPresentation.Status(row, now));
         Assert.Equal(Visibility.Collapsed, Convert(row, "AvailableVisible"));
         Assert.Equal(Visibility.Collapsed, Convert(row, "PageActionVisible"));
         var details = RowDetailsFormatter.Format(row);
@@ -65,7 +65,7 @@ public sealed class FrameworkPresentationRegressionTests
         Assert.False(RowPresentation.HasVisibleAvailableVersion(row, now));
         Assert.False(RowPresentation.HasPageAction(row, now));
         Assert.False(RowPresentation.HasNewerObservation(row, now));
-        Assert.Equal("No update found", RowPresentation.Status(row, now));
+        Assert.Equal("No update available", RowPresentation.Status(row, now));
         Assert.Contains(version, RowDetailsFormatter.Format(row));
     }
 
@@ -129,7 +129,7 @@ public sealed class FrameworkPresentationRegressionTests
         Assert.True(result.CandidatesComparable);
         Assert.Equal(VersionRelation.Less, result.Relation);
         var row = AppStatusEvaluator.Evaluate(app, result, DateTimeOffset.UtcNow);
-        Assert.Equal("No update found", RowPresentation.Status(row, DateTimeOffset.UtcNow));
+        Assert.Equal("No update available", RowPresentation.Status(row, DateTimeOffset.UtcNow));
         Assert.StartsWith("The installed version is newer than the catalog entry.", RowDetailsFormatter.Format(row));
         Assert.False(RowPresentation.HasVisibleAvailableVersion(row));
         Assert.False(RowPresentation.HasPageAction(row, DateTimeOffset.UtcNow));
@@ -330,7 +330,7 @@ public sealed class FrameworkPresentationRegressionTests
         Assert.Same(old.Installed, older.Installed);
         Assert.Equal("1.7.3", RowPresentation.InstalledVersion(current));
         Assert.Equal("1.7.2", RowPresentation.InstalledVersion(older));
-        Assert.Equal("Matches release", RowPresentation.Status(current, DateTimeOffset.UtcNow));
+        Assert.Equal("No update available", RowPresentation.Status(current, DateTimeOffset.UtcNow));
         Assert.Equal("Shared runtime", RowPresentation.Status(older, DateTimeOffset.UtcNow));
         Assert.Contains("1.7.3 (x64)", RowDetailsFormatter.NextStep(older, DateTimeOffset.UtcNow));
         Assert.Contains("7000.498.2246.0", RowDetailsFormatter.Facts(older, DateTimeOffset.UtcNow));
@@ -416,7 +416,7 @@ public sealed class FrameworkPresentationRegressionTests
     private static MainWindowViewModel Model(params AppRow[] rows)
     {
         var vm = new MainWindowViewModel(new RefreshCoordinator(new EmptyInventory(), new Resolver(rows[0].Catalog)))
-        { UpdatesOnly = false };
+        { UpdatesOnly = false, ShowAdditionalApps = true };
         vm.SetSnapshot(new(rows, [], DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, true));
         return vm;
     }

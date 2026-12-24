@@ -32,12 +32,13 @@ internal sealed partial class ModalContent
         var offerScan = safeToScan && recheck is null && outcomes.Any(x => !x.Display.Updated &&
             (x.Item.Disposition is BatchItemDisposition.Blocked or BatchItemDisposition.NeedsReview
                 or BatchItemDisposition.PendingActivation or BatchItemDisposition.FinishedUnverified
-                || x.Item.NativeResult?.Status is "NotUpdated" or "VerificationFailed"));
+                || x.Item.NativeResult?.Status is "NotUpdated" or "VerificationFailed" or "PublisherChanged" or "PublisherBlocked"));
         var title = outcomes.Length switch
         {
             0 => "Update results",
             1 when updated == 1 => "Update complete",
             1 when allCancelled => "Update canceled",
+            1 when outcomes[0].Item.NativeResult?.Status == "PublisherHandoff" => "Finish in the installer",
             1 when outcomes[0].Item.Disposition == BatchItemDisposition.RestartRequired => "Restart required",
             1 when outcomes[0].Item.Disposition == BatchItemDisposition.PendingActivation => "Waiting for Windows",
             1 when MainWindowViewModel.RegistrationRejected(outcomes[0].Item) => "Check needed",
@@ -159,14 +160,24 @@ internal sealed partial class ModalContent
         };
     }
 
-    internal static string? PythonSetupGuidance(BatchItemOutcome item) => PythonSetupNotice(item)?.Message;
+    private static OutcomeDisplay? PublisherNotice(BatchItemOutcome item) =>
+        item.Row.Catalog.DisplayLatest?.LocalSetupVerified != true ? null : item.NativeResult?.Status switch
+        {
+            "PublisherHandoff" => new("Setup opened", $"Finish in {RowDetailsFormatter.SetupName(item.Row)}, then select Check now.", "Gold"),
+            "PublisherChanged" => new("Check needed", "Couldn’t confirm this copy and the latest release. Select Check now.", "Gold"),
+            "PublisherBlocked" => new("Couldn’t start", "Setup couldn’t be verified or opened. Use the publisher’s page or try Check now."),
+            "PublisherError" => new("Check setup", $"Review {RowDetailsFormatter.SetupName(item.Row)} before trying again."),
+            _ => null
+        };
+
+    internal static string? SetupGuidance(BatchItemOutcome item) => (PublisherNotice(item) ?? PythonSetupNotice(item))?.Message;
 
     private static OutcomeDisplay Describe(BatchItemOutcome item, bool pending)
     {
         var native = item.NativeResult;
         var row = item.ConfirmedRow ?? item.Row;
         var version = native?.Installation?.InstalledVersion ?? SelectedExecutionTarget.For(row)?.Version;
-        var display = PythonSetupNotice(item) ?? item.Disposition switch
+        var display = PublisherNotice(item) ?? PythonSetupNotice(item) ?? item.Disposition switch
         {
             BatchItemDisposition.Updated when pending || native?.ReconciliationRequired == true =>
                 new OutcomeDisplay("Check needed", "The update finished. Check the installed version before retrying."),

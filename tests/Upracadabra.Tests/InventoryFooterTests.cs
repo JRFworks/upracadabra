@@ -62,6 +62,18 @@ public sealed class InventoryFooterTests
             Assert.False(vm.UpdatesOnly);
             Assert.True(vm.AllApps);
             Assert.Equal(2, vm.UnresolvedCount);
+            Assert.False(vm.ShowAdditionalApps);
+            Assert.Equal(2, vm.AllAppsCount);
+            Assert.Equal(3, vm.TotalCount);
+            Assert.Equal(2, vm.VisibleApps.Count);
+            vm.SearchText = "Fixture.Unmatched";
+            Assert.Empty(vm.VisibleApps);
+            Assert.Contains("1 hidden match", vm.EmptyMessage);
+            vm.SearchText = "no such app";
+            Assert.DoesNotContain("hidden", vm.EmptyMessage);
+            vm.SearchText = "";
+            vm.ShowAdditionalApps = true;
+            Assert.Equal(3, vm.AllAppsCount);
             Assert.Equal(3, vm.VisibleApps.Count);
             Assert.Single(vm.AutomaticUpdateQueue);
             vm.SearchText = "Fixture.Unmatched";
@@ -158,7 +170,8 @@ public sealed class InventoryFooterTests
         Assert.Equal(2, vm.UnresolvedCount);
         Assert.Equal(2, vm.TotalCount);
         Assert.Empty(vm.AutomaticUpdateQueue);
-        Assert.Equal(owner, RowPresentation.Status(row, DateTimeOffset.UtcNow));
+        Assert.Equal(owner, InstalledComponent.Identify(row.Installed)!.Owner);
+        Assert.Equal(owner == "App framework" ? "No update available" : owner, RowPresentation.Status(row, DateTimeOffset.UtcNow));
         Assert.False(RowPresentation.CanSayUpToDate(row, DateTimeOffset.UtcNow));
         foreach (var invalid in new[] { app with { PackageFamilyName = package + "_other" },
             app with { CatalogPackageId = "other" }, app with { Scope = "user" }, app with { InstalledVersion = "0.0.0.0" },

@@ -146,6 +146,8 @@ public sealed class VCRuntimeServicingTests
                 Assert.Equal(current, Assert.Single(vm.VisibleApps).Installed);
                 Assert.False(vm.TryGetDownloadUri(MainWindowViewModel.RowKey(old), out _));
                 vm.UpdatesOnly = false;
+                Assert.Single(vm.VisibleApps);
+                vm.ShowAdditionalApps = true;
                 Assert.Equal(2, vm.VisibleApps.Count);
                 var shared = Assert.Single(vm.VisibleApps, r => r.Installed == legacy);
                 Assert.Equal("Shared runtime", RowPresentation.Status(shared, now));
@@ -175,7 +177,7 @@ public sealed class VCRuntimeServicingTests
         Assert.False(RowPresentation.HasVisibleAvailableVersion(row));
         Assert.False(RowPresentation.HasPageAction(row, DateTimeOffset.UtcNow));
         Assert.False(RowPresentation.CanSayUpToDate(row, DateTimeOffset.UtcNow));
-        Assert.Equal("No update found", RowPresentation.Status(row, DateTimeOffset.UtcNow));
+        Assert.Equal("No update available", RowPresentation.Status(row, DateTimeOffset.UtcNow));
         var details = RowDetailsFormatter.Format(row);
         Assert.StartsWith("A newer Visual C++ runtime is already installed for this entry.", details);
         Assert.Contains(Raw, details); Assert.Contains(Current, details);
@@ -382,7 +384,7 @@ public sealed class VCRuntimeServicingTests
         var result = await new ProviderCatalogResolver(catalog, [], []).ResolveAsync(app, default);
         var row = AppStatusEvaluator.Evaluate(app, result, DateTimeOffset.UtcNow);
         Assert.Contains(result.Relation, new[] { VersionRelation.Equal, VersionRelation.Less });
-        Assert.Equal("No update found", RowPresentation.Status(row, DateTimeOffset.UtcNow));
+        Assert.Equal("No update available", RowPresentation.Status(row, DateTimeOffset.UtcNow));
         Assert.False(RowPresentation.CanSayUpToDate(row, DateTimeOffset.UtcNow));
         Assert.False(CatalogStatusPresentation.CanSayUpToDate(row, DateTimeOffset.UtcNow));
         Assert.StartsWith("A newer Visual C++ runtime is already installed for this entry.", RowDetailsFormatter.Format(row));
@@ -398,7 +400,7 @@ public sealed class VCRuntimeServicingTests
             var result = await new ProviderCatalogResolver(catalog, [], [], metadataBudget: TimeSpan.FromMilliseconds(250)).ResolveAsync(app, default);
             var row = AppStatusEvaluator.Evaluate(app, result, DateTimeOffset.UtcNow);
             Assert.NotNull(result.Servicing); Assert.Equal(VersionRelation.Equal, result.Relation);
-            Assert.Equal("No update found", RowPresentation.Status(row, DateTimeOffset.UtcNow));
+            Assert.Equal("No update available", RowPresentation.Status(row, DateTimeOffset.UtcNow));
             Assert.StartsWith("A newer Visual C++ runtime is already installed for this entry.", RowDetailsFormatter.Format(row));
         }
         finally { pending.TrySetResult(null); }

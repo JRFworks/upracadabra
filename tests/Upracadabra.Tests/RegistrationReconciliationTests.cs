@@ -205,7 +205,7 @@ public sealed class RegistrationReconciliationTests
         var app = Package("Example.App","2.0.0.0",true);
         var member = Package("Example.App","1.0.0.0",false);
         var scan = new Scan(app,member);
-        var vm = new MainWindowViewModel(new RefreshCoordinator(scan,scan)){ AllApps=true };
+        var vm = new MainWindowViewModel(new RefreshCoordinator(scan,scan)){ AllApps=true, ShowAdditionalApps=true };
         var now = DateTimeOffset.UtcNow;
         var result = new CatalogResult(MatchConfidence.None,CheckOutcome.Unmatched,null,VersionRelation.Unknown,now,"fixture");
         var parent = new AppRow(app,result,AppStatus.Unmatched,false);
@@ -262,7 +262,7 @@ public sealed class RegistrationReconciliationTests
         var older = Package("Example.App","1.0.0.0",false);
         var scan = new Scan(older,current);
         var coordinator = new RefreshCoordinator(scan,scan,groupInventory:(apps,_)=>Links([Full(current)],apps.Values.ToArray()));
-        var vm = new MainWindowViewModel(coordinator) { AllApps=true };
+        var vm = new MainWindowViewModel(coordinator) { AllApps=true, ShowAdditionalApps=true };
         var snapshot = await coordinator.RefreshAsync(default);
         vm.SetSnapshot(snapshot);
         Assert.Equal(2,scan.Checks);
@@ -407,6 +407,7 @@ public sealed class RegistrationReconciliationTests
             Assert.Equal(4,scan.Checks);
             Assert.Equal(2,lookups);
             Assert.Equal(2,saved.TotalCount);
+            saved.ShowAdditionalApps=true;
             Assert.Equal(2,saved.VisibleApps.Count);
             Assert.All(saved.VisibleApps,row=>Assert.Empty(row.Related));
             var again = Open();
@@ -440,6 +441,8 @@ public sealed class RegistrationReconciliationTests
         Assert.True(RowPresentation.OpensStore(shown,DateTimeOffset.UtcNow));
         Assert.Empty(vm.AutomaticUpdateQueue);
         vm.AllApps=true;
+        Assert.True(RowPresentation.OpensStore(Assert.Single(vm.VisibleApps),DateTimeOffset.UtcNow));
+        vm.ShowAdditionalApps=true;
         Assert.Equal(2,vm.VisibleApps.Count);
     }
 }

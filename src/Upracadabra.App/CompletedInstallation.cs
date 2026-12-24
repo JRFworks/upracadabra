@@ -46,10 +46,43 @@ internal static class CompletedInstallation
                 && Guid.TryParse(w.Key.Split('\\').Last(), out var key) && id == key));
     }
 
+    private static AppRow? ProjectPublisher(BatchItemOutcome item, AppRow current)
+    {
+        if (item is not { Disposition: BatchItemDisposition.Updated, ConfirmedRow: { } approved,
+                NativeResult: { VerifiedUpdated: true, ReconciliationRequired: false, Status: "Ok",
+                    CompletionEvidence: UpdateCompletionEvidence.NativeOperationCompleted, Installation: { } receipt } }
+            || item.Row != approved || current.Installed != approved.Installed
+            || current.Catalog.DisplayLatest != approved.Catalog.DisplayLatest
+            || WindowsPublisherReleases.IndividualSetup(current, DateTimeOffset.UtcNow) is not { } offer
+            || receipt.InstalledFingerprint != UpdatePlanningRequest.Fingerprint(current.Installed)
+            || receipt.PackageId != offer.Binding.PackageId || receipt.TargetVersion != offer.Version
+            || receipt.ComparedToTarget is not (VersionRelation.Equal or VersionRelation.Greater)
+            || NumericReleaseVersion.Compare(receipt.InstalledVersion, offer.Version) != receipt.ComparedToTarget
+            || !NumericReleaseVersion.TryParse(receipt.InstalledVersion, false, out var parts)
+            || (receipt.PackageId == WindowsPublisherReleases.NvidiaApp ? parts is not [11, _, _, > 0] : parts is not [18, _, _]))
+            return null;
+
+        // Keep the original witnesses as history. A further action requires a
+        // new scan. No executable, release binding or launch permission survives.
+        var installed = current.Installed with
+        {
+            Name = receipt.PackageId == WindowsPublisherReleases.NvidiaApp ? "NVIDIA App" : current.Installed.Name,
+            InstalledVersion = receipt.InstalledVersion, ObservedVersions = [receipt.InstalledVersion]
+        };
+        if (InstalledInstanceKey.For(installed) != InstalledInstanceKey.For(current.Installed)) return null;
+        var equal = receipt.ComparedToTarget == VersionRelation.Equal;
+        return new(installed, new(MatchConfidence.None, CheckOutcome.Success, null,
+                equal ? VersionRelation.Equal : VersionRelation.Less, DateTimeOffset.UtcNow,
+                "The publisher’s installation was verified after setup."),
+            equal ? AppStatus.NoNewerCatalogVersion : AppStatus.InstalledNewer, false);
+    }
+
     // Only replace the exact reviewed offer. A second installation, new offer,
     // unproven successor or competing update needs independent reconciliation.
     public static AppRow? Project(BatchItemOutcome item, AppRow current)
     {
+        if (item.Row.Catalog.DisplayLatest?.LocalSetupVerified == true)
+            return ProjectPublisher(item, current);
         if (item.Row.Catalog.PythonSetup is not null)
             return PythonSetupPolicy.Project(item, current, DateTimeOffset.UtcNow);
         var review = item.ConfirmedRow ?? item.Row;

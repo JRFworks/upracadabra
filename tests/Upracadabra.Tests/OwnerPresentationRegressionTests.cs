@@ -15,8 +15,8 @@ public sealed class OwnerPresentationRegressionTests
             new(MatchConfidence.None, CheckOutcome.Unmatched, null, VersionRelation.Unknown, DateTimeOffset.UtcNow, "No reliable comparison."), status, false);
         Assert.Equal(status switch {
             AppStatus.Unmatched => "No verified source", AppStatus.UnknownVersion => "Version unverified",
-            _ => "No update found" }, RowPresentation.Status(row, DateTimeOffset.UtcNow));
-        Assert.NotEqual("Up to date", RowPresentation.Status(row, DateTimeOffset.UtcNow));
+            _ => "No update available" }, RowPresentation.Status(row, DateTimeOffset.UtcNow));
+        Assert.False(RowPresentation.CanSayUpToDate(row, DateTimeOffset.UtcNow));
         Assert.Contains("Unknown", RowPresentation.VersionTip(row));
     }
     [Fact] public void SelectionKeysRetainTwoRegistryViewsOfSameGuid()

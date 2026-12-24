@@ -9,7 +9,7 @@ namespace Upracadabra.App;
 
 // The dialog proposes a destination, never a launch permission. Recheck the
 // displayed row, destination and busy state after dismissal.
-internal enum DetailRoute { None, Review, SelfUpdate, Page, Store, CreativeCloud, Scan, WindowsUpdate }
+internal enum DetailRoute { None, Review, PublisherSetup, SelfUpdate, Page, Store, CreativeCloud, Scan, WindowsUpdate }
 
 internal sealed record AppDetailsAction(DetailRoute Route, string Label, Uri? Page = null)
 {
@@ -24,6 +24,7 @@ internal sealed record AppDetailsAction(DetailRoute Route, string Label, Uri? Pa
             if (!own.IsFresh(now) || row.Status == AppStatus.CheckFailed) return new(DetailRoute.Scan, "Check now");
             return new(DetailRoute.None, "");
         }
+        if (RowPresentation.CanReviewPublisher(row, now)) return new(DetailRoute.PublisherSetup, "Update");
         if (RowPresentation.CanReviewHere(row, now)) return new(DetailRoute.Review, RowPresentation.NativeActionLabel(row));
         if (RowPresentation.OpensStore(row, now)) return new(DetailRoute.Store, "Update in Store");
         if (RowPresentation.UsesCreativeCloud(row, now)) return new(DetailRoute.CreativeCloud, "Open Creative Cloud");
@@ -44,7 +45,8 @@ internal sealed record AppDetailsAction(DetailRoute Route, string Label, Uri? Pa
 
     internal static Uri? ProductPage(AppRow row, DateTimeOffset now) =>
         row.IsStale || row.Catalog.IdentityConflict || row.Installed.ConflictingVersions || row.Installed.HasConflictingKnownChannels
-            ? null : ProviderPagePolicy.GetAction(row, now)?.Page ?? ProductPagePolicy.Sanitize(row, now)
+            ? null : RowPresentation.NeedsFirefoxReview(row, now) ? FirefoxReleaseEvidence.Guide
+            : ProviderPagePolicy.GetAction(row, now)?.Page ?? ProductPagePolicy.Sanitize(row, now)
                 ?? ComponentSupport(row, now);
 
     internal static Uri? ComponentSupport(AppRow row, DateTimeOffset now) =>

@@ -135,8 +135,19 @@ internal sealed partial class ModalContent : UserControl
     internal static ModalContent OwnUpdate(AppRow row)
     {
         if (!RowPresentation.CanReviewOwnUpdate(row, DateTimeOffset.UtcNow)) throw new InvalidOperationException();
+        return IndividualUpdate(UpdateAppCard.OwnUpdate(row));
+    }
+    internal static ModalContent PublisherSetup(AppRow row)
+    {
+        if (!RowPresentation.CanReviewPublisher(row, DateTimeOffset.UtcNow)) throw new InvalidOperationException();
+        var content = IndividualUpdate(UpdateAppCard.PublisherSetup(row));
+        content.Add("Windows may ask for administrator approval.", 13, true, 12);
+        return content;
+    }
+    private static ModalContent IndividualUpdate(UpdateAppCard card)
+    {
         var content = new ModalContent("Review update", "Update", "Cancel") { PreferredWidth = 540, IsUpdatePanel = true };
-        content.Body.Children.Add(UpdateAppCard.OwnUpdate(row));
+        content.Body.Children.Add(card);
         content.ConfirmButton.SetResourceReference(BackgroundProperty, "Gold");
         content.ConfirmButton.SetResourceReference(ForegroundProperty, "OnAccent");
         content.ConfirmButton.FontWeight = FontWeights.SemiBold;
@@ -411,6 +422,8 @@ internal sealed partial class ModalContent : UserControl
             if (SelectedExecutionTarget.For(outcome.Row) is { } initial && initial.Version != target.Version)
                 text += $"\nOriginal scan target: {initial.Version}";
         }
+        if (outcome.Row.Catalog.DisplayLatest is { LocalSetupVerified: true } offer)
+            text += $"\nScanned release: {offer.Version}\nInstaller: {RowDetailsFormatter.SetupName(outcome.Row)}";
         if(failure is not null)text+="\n"+FailureDetails(failure);
         if(outcome.NativeResult is { } native)
         {

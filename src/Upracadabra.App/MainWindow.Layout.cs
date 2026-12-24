@@ -195,7 +195,8 @@ public partial class MainWindow
   switch (action.Route)
   {
    case DetailRoute.SelfUpdate: await RunOwnInstallAsync(row); break;
-   case DetailRoute.Review: await ReviewAndApplyAppUpdateAsync(row, appUpdates); break;
+   case DetailRoute.Review:
+   case DetailRoute.PublisherSetup: await ReviewAndApplyAppUpdateAsync(row, appUpdates); break;
    case DetailRoute.Scan: await viewModel.RefreshAsync(); break;
    default: OpenExternal(action); break;
   }

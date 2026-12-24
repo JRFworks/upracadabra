@@ -8,7 +8,8 @@ namespace Upracadabra.Core.Providers;
 // These are publisher observations only. Nothing from a feed becomes an installer,
 // a command argument, a network destination or permission to install.
 public sealed partial class WindowsPublisherReleases(BoundedMetadataClient client,
-    Func<string, string, string?>? officeChannel = null, Func<string, string, bool>? stableBuildTools = null) : IReleaseMetadataProvider
+    Func<string, string, string?>? officeChannel = null, Func<string, string, bool>? stableBuildTools = null,
+    Func<ProviderBinding, bool>? localSetup = null) : IReleaseMetadataProvider
 {
     public const string Id = "windows-publisher-releases";
     public const string Office = "office-click-to-run";

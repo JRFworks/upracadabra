@@ -89,7 +89,46 @@ public sealed partial class WindowsPublisherReleases
             latest is null ? "No matching Windows release was verified." :
                 id == WindowsSdk ? "Installed and latest SDK builds in the same Windows SDK release series." :
                 id == Resolve ? "Matching Windows releases for this major version in both Resolve editions." :
-                "Stable Windows release from the publisher's catalog.");
+                "Stable Windows release from the publisher's catalog.")
+        {
+            LocalSetupVerified = !AppUpdates.UpdateDistribution.IsStore && comparison == VersionRelation.Greater
+                && id is BuildTools or NvidiaApp && localSetup?.Invoke(binding) == true
+        };
+    }
+
+    // A review requires the exact, still-current installation and independent
+    // publisher observation. The launcher repeats the machine checks at use.
+    public static ReleaseObservation? IndividualSetup(AppRow row, DateTimeOffset now)
+    {
+        if (AppUpdates.UpdateDistribution.IsStore || row.IsStale || row.Status != AppStatus.UpdateAvailable
+            || row.FollowUp != PreviousUpdate.None || row.OwnRelease is not null || row.SharedOfficeUpdate
+            || row.SharedRuntimeListedSeparately || row.Catalog.IdentityConflict
+            || row.Catalog is not { NativeBinding: null, VendorTarget: null, PythonSetup: null,
+                Latest: null, Confidence: MatchConfidence.None, Outcome: CheckOutcome.Unmatched,
+                DisplayLatest: { State: ObservationState.Fresh, LocalSetupVerified: true, Relation: VersionRelation.Greater, Version: { } version,
+                    Binding: { ProviderId: Id, PackageId: BuildTools or NvidiaApp, ReleaseChannel: "stable",
+                        IndependentIdentity: true, ComparisonSupported: true, ProductCode: not null } binding } release }
+            || !release.IsFresh(now) || !binding.Binds(row.Installed)
+            || Store.StorePreferencePolicy.GetOpinion(row, now) is Store.StoreCheckOutcome.Current or Store.StoreCheckOutcome.UpdateAvailable
+            || Mapping(row.Installed) is not { } mapping || mapping.PackageId != binding.PackageId
+            || binding.SourceId != mapping.SourceId || release.OfficialPage != mapping.OfficialPage
+            || release.MetadataUri != Listings[binding.PackageId].Feed
+            || !NumericReleaseVersion.TryParse(version, false, out var parts)
+            || (binding.PackageId == NvidiaApp ? parts is not [11, _, _, > 0] : parts is not [18, _, _])
+            || NumericReleaseVersion.Compare(version, row.Installed.InstalledVersion) != VersionRelation.Greater
+            || ProviderPagePolicy.GetAction(row, now, x => x == release) is null) return null;
+        return release;
+    }
+
+    public static async Task<bool> RecheckSetupAsync(ReleaseObservation reviewed,
+        Func<string, string, bool> stableBuildTools, CancellationToken token)
+    {
+        if (reviewed.Binding.PackageId is not (BuildTools or NvidiaApp)) return false;
+        using var fresh = BoundedMetadataClient.ForDesktopCatalogs();
+        var provider = new WindowsPublisherReleases(fresh, stableBuildTools: stableBuildTools);
+        var current = await provider.ObserveAsync(reviewed.Binding, reviewed.Binding.InstalledVersion, token);
+        return current is { State: ObservationState.Fresh, Relation: VersionRelation.Greater }
+            && current.Version == reviewed.Version && current.MetadataUri == reviewed.MetadataUri;
     }
 
     internal static Dictionary<string,string> ParseListing(string id, ReadOnlyMemory<byte> body, DateTimeOffset now)

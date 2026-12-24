@@ -16,6 +16,8 @@ public sealed class UpdatePlan
         var separate = visible.Where(r => !eligible.Contains(r)).ToArray();
         OrderedRows = Eligible.Concat(separate).ToArray();
         FirstSeparate = separate.FirstOrDefault();
+        SeparateHeading = !separate.Any(r => r.Status == AppStatus.UnknownVersion) ? "Update separately"
+            : separate.All(r => r.Status == AppStatus.UnknownVersion) ? "Check manually" : "Review separately";
         Selected = BatchUpdateCoordinator.OrderForConfirmation(Eligible.Where(r => !omitted.Contains(MainWindowViewModel.RowKey(r))));
     }
 
@@ -23,6 +25,7 @@ public sealed class UpdatePlan
     public IReadOnlyList<AppRow> Selected { get; }
     public IReadOnlyList<AppRow> OrderedRows { get; }
     public AppRow? FirstSeparate { get; }
+    public string SeparateHeading { get; }
     public int SeparateCount => OrderedRows.Count - Eligible.Count;
     public bool CanInclude(AppRow row) => Eligible.Contains(row, ReferenceEqualityComparer.Instance);
     public bool Includes(AppRow row) => Selected.Contains(row, ReferenceEqualityComparer.Instance);

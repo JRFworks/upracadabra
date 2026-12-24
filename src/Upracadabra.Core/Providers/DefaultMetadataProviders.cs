@@ -13,8 +13,9 @@ public static class DefaultMetadataProviders
         new(ManifestResolver.PublicSourceId,"Microsoft.PowerToys","",GitHubReleaseProvider.Id,"github.com","microsoft/PowerToys",new("https://learn.microsoft.com/en-us/windows/powertoys/install")),
         new(ManifestResolver.PublicSourceId,"Microsoft.PowerShell","",GitHubReleaseProvider.Id,"github.com","PowerShell/PowerShell",new("https://learn.microsoft.com/en-us/powershell/scripting/install/install-powershell-on-windows")) });
     public static ProviderCatalogResolver CreateResolver(IReadOnlyCatalog catalog, Func<string, string, string?>? officeChannel = null,
-        AppUpdates.IPythonSetupSource? python = null, Func<string, string, bool>? stableBuildTools = null)
+        AppUpdates.IPythonSetupSource? python = null, Func<string, string, bool>? stableBuildTools = null,
+        Func<ProviderBinding, bool>? localSetup = null)
         => new(catalog, [new MozillaReleaseProvider(SharedClient), new GitHubReleaseProvider(SharedClient),
             new AdobeReleases(AdobeClient), new DesktopReleases(DesktopClient),
-            new WindowsPublisherReleases(DesktopClient, officeChannel, stableBuildTools)], Mappings, python: python);
+            new WindowsPublisherReleases(DesktopClient, officeChannel, stableBuildTools, localSetup)], Mappings, python: python);
 }

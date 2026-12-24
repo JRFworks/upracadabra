@@ -21,7 +21,7 @@ public sealed class IndependentUiCompositionTests
         Assert.Contains("new MsiFamilyInventorySource()", File.ReadAllText(Path.Combine(Root(), "src/Upracadabra.App/App.xaml.cs")));
         var project = XDocument.Load(Path.Combine(Root(), "src/Upracadabra.App/Upracadabra.App.csproj"));
         var version = Assert.Single(project.Descendants("Version")).Value;
-        Assert.Equal("0.3.54-preview", version);
+        Assert.Equal("0.3.55-preview", version);
         var number = version.Split('-')[0];
         foreach (var script in new[] { "Pack.ps1", "Pack-Store.ps1" })
             Assert.Contains($"$Version='{number}'", File.ReadAllText(Path.Combine(Root(), "scripts", script)));
@@ -115,7 +115,7 @@ public sealed class IndependentUiCompositionTests
         foreach (var package in new[] { "firefox-stable", "keepassxreboot/keepassxc" })
         {
             var row = rows.First(x => x.Catalog.Outcome == CheckOutcome.Unmatched && x.Catalog.DisplayLatest?.Binding.PackageId == package);
-            Assert.Equal("Version unverified", RowPresentation.Status(row, DateTimeOffset.UtcNow)); Assert.False(RowPresentation.HasNewerObservation(row));
+            Assert.Equal(package == "firefox-stable" ? "Check Firefox" : "Version unverified", RowPresentation.Status(row, DateTimeOffset.UtcNow)); Assert.False(RowPresentation.HasNewerObservation(row));
             Assert.Equal(VersionRelation.Unknown, row.Catalog.DisplayLatest!.Relation); Assert.False(row.Catalog.DisplayLatest.Binding.ComparisonSupported);
         }
     }

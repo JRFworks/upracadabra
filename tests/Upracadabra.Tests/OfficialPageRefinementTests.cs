@@ -44,7 +44,8 @@ public sealed class OfficialPageRefinementTests
     {
         var vm=Vm; var update=Row(DownloadKind.OfficialPage,"https://vendor.example/downloads/"); var unmatched=update with { Installed=update.Installed with { Identity="unmatched",Name="Unmatched" },Status=AppStatus.Unmatched }; Seed(vm,update,unmatched);
         Assert.True(vm.UpdatesOnly); Assert.Single(vm.VisibleApps); Assert.Equal(1,vm.UnresolvedCount);
-        vm.UpdatesOnly=false; Assert.Equal(2,vm.VisibleApps.Count);
+        vm.UpdatesOnly=false; Assert.Single(vm.VisibleApps);
+        vm.ShowAdditionalApps=true; Assert.Equal(2,vm.VisibleApps.Count);
     }
     private sealed class Inventory:IInventoryReader { public Task<InventorySnapshot> ReadAsync(CancellationToken ct)=>Task.FromResult(new InventorySnapshot([],[],DateTimeOffset.UtcNow)); }
     private sealed class Resolver:ICatalogResolver { public Task<CatalogResult> ResolveAsync(InstalledApp app,CancellationToken ct)=>throw new InvalidOperationException("Local view actions cannot fetch metadata."); }
