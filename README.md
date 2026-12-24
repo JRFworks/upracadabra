@@ -27,7 +27,7 @@ Press **Ctrl+K** or **Ctrl+F** to search, or choose **Filter** to narrow the lis
 | **Check Firefox** | Mozilla lists a newer release, but the installed channel is unknown. The link opens Mozilla’s instructions. In Firefox, choose **Help → About Firefox** to check your channel. |
 | **Update guide**, **Downloads**, **Release page** or a publisher’s site | Follow the publisher’s instructions for that app. |
 
-Under **Update together**, uncheck anything you want to leave out. **Review** counts only the checked apps in the current search and filter. Clearing a filter restores the other apps and their checkbox choices. **Update plan** shows the order and any preparation instructions. Store actions, publisher pages and installers that need an individual review stay separate. This group reads **Review separately** when it also includes a manual check.
+When the list includes both batch updates and individual actions, headings separate the two groups. Uncheck any apps you want to leave out. **Review** counts only the checked apps in the current search and filter. Clearing a filter restores the other apps and their checkbox choices. **Update plan** shows the order and any preparation instructions.
 
 The final review shows what can run. Check the list before you confirm. Narrow windows use a dialog for review, progress and results. For a long queue, scrolling pauses automatic tracking. Choose **Follow current** to resume.
 

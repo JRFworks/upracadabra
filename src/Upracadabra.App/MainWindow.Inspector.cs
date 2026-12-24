@@ -77,8 +77,8 @@ public partial class MainWindow
         IncludeAll.IsChecked = count == 0 ? false : count == total ? true : null;
         PlanReview.IsEnabled = UpdateAllButton.IsEnabled = ready && count > 0;
         BatchBar.Visibility = hasPlan ? Visibility.Visible : Visibility.Collapsed;
-        BatchTitle.Text = "Update together";
-        BatchSource.Text = count != total ? $"{count} of {total} selected"
+        BatchTitle.Visibility = plan.HasGroups ? Visibility.Visible : Visibility.Collapsed;
+        BatchSource.Text = !plan.HasGroups || count != total ? $"{count} of {total} selected"
             : plan.Eligible.All(r => r.Catalog.VendorTarget is null) ? "·   WinGet" : Apps(total);
         if (!hasPlan) showPlan = false;
         var row = viewModel.HasVisibleSelection ? viewModel.SelectedRow : viewModel.GridRows.FirstOrDefault();

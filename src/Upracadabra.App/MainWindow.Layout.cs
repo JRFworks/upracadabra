@@ -19,10 +19,14 @@ public partial class MainWindow
  private void OnSurfaceSizeChanged(object sender, SizeChangedEventArgs e)
  {
   var size = e.NewSize;
-  var gutter = Math.Clamp(Math.Round((size.Width - 1040) * .055 + 20), 12, 112);
+  // Keep the inventory, actions and inspector within one readable span.
+  // The window background and caption buttons still reach the screen edges.
+  const double maximumWorkspace = 1600;
+  var gutter = Math.Max(Math.Max(12, Math.Round((size.Width - 1040) * .055 + 20)),
+      (size.Width - maximumWorkspace) / 2);
   var space = Math.Clamp((size.Height - 624) / 276, 0, 1);
   Workspace.Margin = new(gutter, 0, gutter, 10 + Math.Round(space * 10));
-  HeaderRow.Margin = new(gutter, 0, 142, 0);
+  HeaderRow.Margin = new(gutter, 0, Math.Max(155, gutter), 0);
   Masthead.Height = new(52 + Math.Round(16 * space));
   Wordmark.Height = size.Width < 660 ? 27 : 40 + Math.Round(14 * space);
   Wordmark.Margin = new(0, 0, size.Width < 700 ? 7 : 28, 0);
@@ -35,7 +39,8 @@ public partial class MainWindow
   ColumnTitles.Height = 33 + Math.Round(space * 9);
   WindowControls.Margin = new(0, (Masthead.Height.Value - 34) / 2, 4, 0);
   Toolbar.Margin = new(0, 10 + space * 10, 0, 12 + space * 11);
-  PageHeading.MaxWidth = size.Width < 780 ? Math.Max(0, size.Width - gutter * 2) : Math.Max(260, size.Width - 565);
+  var workspaceWidth = size.Width - gutter * 2;
+  PageHeading.MaxWidth = workspaceWidth < 742 ? Math.Max(0, workspaceWidth) : Math.Max(260, workspaceWidth - 525);
   HeadingText.FontSize = 23 + Math.Round(7 * space);
   PanelTabs.Height = 38 + Math.Round(9 * space);
   UpdateDetailsVisibility();

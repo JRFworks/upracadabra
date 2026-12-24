@@ -51,11 +51,11 @@ public partial class MainWindow
  }
  private void RebuildHeaderSurface()
  {
-  var width=Math.Max(1,NativeConstellation.ActualWidth);var height=NativeConstellation.ActualHeight;if(height<1)return;
+  var width=Math.Max(1,HeaderArtwork.ActualWidth);var height=HeaderArtwork.ActualHeight;if(height<1)return;
   var dpi=VisualTreeHelper.GetDpi(this);var pixelWidth=(int)Math.Ceiling(width*dpi.DpiScaleX);var pixelHeight=(int)Math.Ceiling(height*dpi.DpiScaleY);
   if((width<=770||headerLights is not null)&&surfacePixelWidth==pixelWidth&&surfacePixelHeight==pixelHeight&&surfaceDpiX==dpi.PixelsPerInchX&&surfaceDpiY==dpi.PixelsPerInchY){TraceMagic("surface unchanged; resume");UpdateHeaderMagic();return;}
   surfacePixelWidth=pixelWidth;surfacePixelHeight=pixelHeight;surfaceDpiX=dpi.PixelsPerInchX;surfaceDpiY=dpi.PixelsPerInchY;headerSurfaceRebuilds++;
-  TraceMagic("rebuild entered");StopHeaderMagic();NativeConstellation.Children.Clear();magicMotes.Clear();
+  TraceMagic("rebuild entered");StopHeaderMagic();HeaderArtwork.Children.Clear();magicMotes.Clear();
   headerLights=null;
   // Rasterize the existing sky once per size/DPI. The small moving lights
   // have their own visual, independent of the artwork and the app list.
@@ -96,16 +96,16 @@ public partial class MainWindow
    }
    var bitmap=new RenderTargetBitmap(pixelWidth,pixelHeight,dpi.PixelsPerInchX,dpi.PixelsPerInchY,PixelFormats.Pbgra32);
    bitmap.Render(visual);bitmap.Freeze();
-   NativeConstellation.Children.Add(new Image{Source=bitmap,Width=width,Height=height,Stretch=Stretch.Fill,IsHitTestVisible=false});
+   HeaderArtwork.Children.Add(new Image{Source=bitmap,Width=width,Height=height,Stretch=Stretch.Fill,IsHitTestVisible=false});
    for(var i=0;i<3;i++)
    {
     var size=new[]{2,3,2}[i];
     var star=new System.Windows.Shapes.Path{Data=new EllipseGeometry(new Point(2,2),2,2),
      Fill=i==1?Brushes.LemonChiffon:Brushes.White,Width=size,Height=size,Stretch=Stretch.Fill,Opacity=.45,IsHitTestVisible=false};
-    magicMotes.Add(star);Canvas.SetLeft(star,left+span*new[]{.47,.585,.715}[i]-size*.5);Canvas.SetTop(star,height*new[]{.40,.27,.45}[i]);NativeConstellation.Children.Add(star);
+    magicMotes.Add(star);Canvas.SetLeft(star,left+span*new[]{.47,.585,.715}[i]-size*.5);Canvas.SetTop(star,height*new[]{.40,.27,.45}[i]);HeaderArtwork.Children.Add(star);
    }
    headerLights=new HeaderLights(width,height,(width-Workspace.ActualWidth)*.5,Wordmark.ActualWidth,magicMotes);
-   NativeConstellation.Children.Insert(1,headerLights);
+   HeaderArtwork.Children.Insert(1,headerLights);
   }
   TraceMagic("rebuild completed");UpdateHeaderMagic();
  }
@@ -115,7 +115,7 @@ public partial class MainWindow
   activeUpdateProgress?.SetMotion(MonitorMotion);
   if(!CanAnimateHeader){StopHeaderMagic();return;}
   if(!IsLoaded||magicRebuildPending)return;
-  if(headerLights is null && NativeConstellation is { ActualWidth: > 770, ActualHeight: >= 1, IsVisible: true })
+  if(headerLights is null && HeaderArtwork is { ActualWidth: > 770, ActualHeight: >= 1, IsVisible: true })
   {
    OnMagicSizeChanged(this,null!);
    return;

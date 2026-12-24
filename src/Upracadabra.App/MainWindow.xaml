@@ -55,14 +55,18 @@
    </Setter>
   </Style>
   <Style x:Key="SettingsSwitch" TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
+   <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
    <Setter Property="Cursor" Value="Hand"/>
    <Setter Property="HorizontalAlignment" Value="Stretch"/>
    <Setter Property="Template">
     <Setter.Value><ControlTemplate TargetType="CheckBox">
      <DockPanel Background="Transparent" MinHeight="34">
-      <Border x:Name="Rail" DockPanel.Dock="Right" Width="46" Height="24" BorderThickness="1" BorderBrush="{DynamicResource Muted}" CornerRadius="12" Background="{DynamicResource Surface}">
-       <Ellipse x:Name="Knob" Width="16" Height="16" Fill="{DynamicResource Muted}" HorizontalAlignment="Left" Margin="3"/>
-      </Border>
+      <!-- A focus cue must never shrink the knob's layout slot at fractional DPI. -->
+      <Grid DockPanel.Dock="Right" Width="54" Height="32" VerticalAlignment="Center">
+       <Border x:Name="SwitchFocus" BorderThickness="2" BorderBrush="{DynamicResource Ink}" CornerRadius="16" Visibility="Collapsed"/>
+       <Border x:Name="Rail" Margin="4" BorderThickness="1" BorderBrush="{DynamicResource Muted}" CornerRadius="12" Background="{DynamicResource Surface}"/>
+       <Ellipse x:Name="Knob" Width="16" Height="16" Fill="{DynamicResource Muted}" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="8,0"/>
+      </Grid>
       <ContentPresenter VerticalAlignment="Center"/>
      </DockPanel>
      <ControlTemplate.Triggers>
@@ -74,7 +78,7 @@
       </Trigger>
       <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".6"/></Trigger>
       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Rail" Property="BorderBrush" Value="{DynamicResource Ink}"/></Trigger>
-      <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Rail" Property="BorderBrush" Value="{DynamicResource Ink}"/><Setter TargetName="Rail" Property="BorderThickness" Value="2"/></Trigger>
+      <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="SwitchFocus" Property="Visibility" Value="Visible"/></Trigger>
      </ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value>
    </Setter>
@@ -306,7 +310,7 @@
     <Setter.Value><ControlTemplate TargetType="DataGridRow">
      <Grid>
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-      <Border Background="{DynamicResource SearchGlass}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="17,6" MinHeight="{DynamicResource SectionHeight}"
+      <Border x:Name="SeparateHeader" Background="{DynamicResource SearchGlass}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="17,6" MinHeight="{DynamicResource SectionHeight}"
               IsHitTestVisible="False">
        <Border.Visibility>
         <MultiBinding Converter="{StaticResource PlanBinding}" ConverterParameter="Separate">
@@ -350,17 +354,20 @@
     <RowDefinition Height="*"/>
    </Grid.RowDefinitions>
    <Border Background="{DynamicResource Header}"/>
-   <Canvas x:Name="NativeConstellation" IsHitTestVisible="False" ClipToBounds="True" SizeChanged="OnMagicSizeChanged">
-    <Canvas.OpacityMask>
-     <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-      <GradientStop Color="Transparent" Offset=".36"/>
-      <GradientStop Color="White" Offset=".48"/>
-      <GradientStop Color="White" Offset=".70"/>
-      <GradientStop Color="Transparent" Offset=".80"/>
-     </LinearGradientBrush>
-    </Canvas.OpacityMask>
-   </Canvas>
-   <DockPanel x:Name="HeaderRow" Margin="20,0,144,0">
+   <Grid x:Name="NativeConstellation" IsHitTestVisible="False">
+    <Canvas x:Name="HeaderArtwork" MaxWidth="1728" ClipToBounds="True" SizeChanged="OnMagicSizeChanged">
+     <Canvas.OpacityMask>
+      <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+       <GradientStop Color="Transparent" Offset=".36"/>
+       <GradientStop Color="White" Offset=".48"/>
+       <GradientStop Color="White" Offset=".70"/>
+       <GradientStop Color="Transparent" Offset=".80"/>
+      </LinearGradientBrush>
+     </Canvas.OpacityMask>
+    </Canvas>
+   </Grid>
+   <Border Background="{DynamicResource HeaderHover}" Width="1" Height="20" Margin="0,0,142,0" HorizontalAlignment="Right"/>
+   <DockPanel x:Name="HeaderRow" Margin="20,0,155,0">
     <Viewbox x:Name="Wordmark" Height="36" Stretch="Uniform" IsHitTestVisible="False" Margin="0,0,30,0" VerticalAlignment="Center">
    <Grid x:Name="LogoStage" Width="266" Height="82">
     <Border x:Name="ApprovedHeaderArtwork" RenderOptions.BitmapScalingMode="HighQuality" Width="266" HorizontalAlignment="Left" AutomationProperties.Name="Upracadabra!">
@@ -382,7 +389,6 @@
      <Path Stroke="{DynamicResource HeaderInk}" StrokeThickness="1.55" StrokeLineJoin="Round" Width="21" Height="21" Stretch="Uniform"
            Data="M10,1 H14 L15,3.7 17,4.9 20,4.5 22.1,8 20.2,10.5 V13.5 L22.1,16 20,19.5 17,19.1 15,20.3 14,23 H10 L9,20.3 7,19.1 4,19.5 1.9,16 3.8,13.5 V10.5 L1.9,8 4,4.5 7,4.9 9,3.7Z M12,8.4 A3.6,3.6 0 1 1 11.99,8.4 Z"/>
     </Button>
-     <Border Background="{DynamicResource HeaderHover}" Width="1" Height="20" Margin="12,0,0,0"/>
     </StackPanel>
     <StackPanel x:Name="ViewTabs" Orientation="Horizontal" HorizontalAlignment="Left" WindowChrome.IsHitTestVisibleInChrome="True">
     <RadioButton x:Name="UpdatesToggle" Style="{StaticResource ViewTab}" GroupName="InventoryView" Content="_Updates" Tag="{Binding UpdatesBadge}"
@@ -661,7 +667,7 @@
    <StackPanel x:Name="EmptyState" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="28" MaxWidth="450"><TextBlock x:Name="EmptyText" Text="{Binding EmptyMessage}" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" TextAlignment="Center" AutomationProperties.LiveSetting="Polite"/><Button x:Name="RetryScanButton" Content="Try again" Click="OnRetryScan" Visibility="Collapsed" Margin="0,16,0,0" HorizontalAlignment="Center" MinWidth="116" Foreground="{DynamicResource Gold}" BorderBrush="{DynamicResource Gold}" AutomationProperties.Name="Try again: scan installed applications"/></StackPanel>
   </Grid>
      <Border x:Name="InventoryOptions" Grid.Row="3" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Line}"
-             Padding="12,3,15,3" CornerRadius="0,0,11,11" Background="{DynamicResource SearchGlass}">
+             Padding="12,4,11,4" CornerRadius="0,0,11,11" Background="{DynamicResource SearchGlass}">
       <Border.Style>
        <Style TargetType="Border">
         <Setter Property="Visibility" Value="Collapsed"/>
@@ -675,7 +681,7 @@
                 ToolTip="Include shared components, device software and apps we couldn’t check. Updates stay visible either way."
                 AutomationProperties.Name="Show components and unchecked apps"
                 AutomationProperties.HelpText="{Binding ToolTip,RelativeSource={RelativeSource Self}}">
-       <TextBlock Text="Show components and unchecked apps" FontSize="13" Foreground="{DynamicResource Ink}" TextWrapping="Wrap" Margin="0,0,12,0"/>
+       <TextBlock Text="Show components and unchecked apps" FontSize="13" Foreground="{DynamicResource Ink}" TextWrapping="Wrap" Margin="0,0,8,0"/>
       </CheckBox>
      </Border>
     </Grid>

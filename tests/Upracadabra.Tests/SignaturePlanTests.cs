@@ -105,13 +105,29 @@ public sealed class SignaturePlanTests
         Assert.Equal(2, vm.GridRows.Count);
         Assert.Equal("Desktop", Assert.Single(vm.Plan.Selected).Installed.Name);
         Assert.Same(vm.GridRows[1], vm.Plan.FirstSeparate);
+        Assert.True(vm.Plan.HasGroups);
+        vm.IncludeInPlan(null, false);
+        Assert.True(vm.Plan.HasGroups); // Unchecking keeps each section intact.
+        vm.IncludeInPlan(null, true);
         vm.SourceFilter = UpdateSource.Store;
         Assert.Equal(store.Installed.Identity, Assert.Single(vm.GridRows).Installed.Identity);
         Assert.Empty(vm.Plan.Selected);
+        Assert.False(vm.Plan.HasGroups);
+        Assert.Equal(1, vm.Plan.SeparateCount);
         vm.SourceFilter = UpdateSource.WinGet;
         Assert.Equal("Desktop", Assert.Single(vm.GridRows).Installed.Name);
         Assert.Single(vm.Plan.Selected);
         Assert.Null(vm.Plan.FirstSeparate);
+        Assert.False(vm.Plan.HasGroups);
+        vm.SourceFilter = UpdateSource.All;
+        Assert.True(vm.Plan.HasGroups);
+        vm.SearchText = "Store fixture";
+        Assert.False(vm.Plan.HasGroups);
+        vm.SearchText = "no match";
+        Assert.Empty(vm.GridRows);
+        Assert.False(vm.Plan.HasGroups);
+        vm.SearchText = "";
+        Assert.True(vm.Plan.HasGroups);
     }
 
     [Fact] public void ALongListKeepsItsSelectionsThroughSortAndNewScan()

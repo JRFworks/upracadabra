@@ -45,13 +45,14 @@ public partial class MainWindow
             await window.Dispatcher.InvokeAsync(window.UpdateLayout, DispatcherPriority.ApplicationIdle);
             await window.Dispatcher.InvokeAsync(window.UpdateLayout, DispatcherPriority.ApplicationIdle);
         }
-        async Task Capture(string state, int width = 0, int height = 0)
+        async Task Capture(string state, int width = 0, int height = 0, double scale = 1)
         {
             await Layout(width, height);
             var area = window.WindowArea;
             foreach (var row in DialogPreviewChildren(window.ApplicationsGrid).OfType<DataGridRow>())
                 Require(row.MinHeight is >= 44 and <= 60, "Inventory row minimum was outside the supported range.");
-            var bitmap = new RenderTargetBitmap((int)area.ActualWidth, (int)area.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+            var bitmap = new RenderTargetBitmap((int)Math.Round(area.ActualWidth * scale), (int)Math.Round(area.ActualHeight * scale),
+                96 * scale, 96 * scale, PixelFormats.Pbgra32);
             bitmap.Render(area);
             var encoder = new PngBitmapEncoder();
             encoder.Frames.Add(BitmapFrame.Create(bitmap));
@@ -63,7 +64,40 @@ public partial class MainWindow
             if (!condition) throw new InvalidOperationException(message);
         }
 
+        bool HasSeparateHeader() => DialogPreviewChildren(window.ApplicationsGrid).OfType<Border>()
+            .Any(b => b.Name == "SeparateHeader" && b.IsVisible);
+        static void CheckSwitch(CheckBox box)
+        {
+            FrameworkElement Part(string name) => (FrameworkElement)box.Template.FindName(name, box);
+            var knob = Part("Knob");
+            var rail = Part("Rail");
+            var offset = knob.TranslatePoint(new Point(), rail);
+            Require(Math.Abs(knob.ActualWidth - knob.ActualHeight) < .1 && knob.ActualWidth >= 15.9
+                && offset.Y >= 3 && offset.Y + knob.ActualHeight <= rail.ActualHeight - 3
+                && offset.X >= 3 && offset.X + knob.ActualWidth <= rail.ActualWidth - 3
+                && (box.IsChecked == true ? offset.X > rail.ActualWidth / 2 : offset.X < rail.ActualWidth / 2)
+                && System.Windows.Controls.Primitives.LayoutInformation.GetLayoutClip(knob) is null,
+                $"The switch thumb is clipped at {VisualTreeHelper.GetDpi(knob).DpiScaleX:P0} scaling.");
+        }
+
         await Layout();
+        // Measure the production template at each pixel scale, with the focus
+        // ring visible, without giving the offscreen window keyboard focus.
+        foreach (double scale in new[] { 1, 1.25, 1.5, 1.75, 2 })
+        {
+            var box = new CheckBox { Style = window.ShowAdditionalAppsSwitch.Style, UseLayoutRounding = true };
+            VisualTreeHelper.SetRootDpi(box, new DpiScale(scale, scale));
+            box.ApplyTemplate();
+            ((Border)box.Template.FindName("SwitchFocus", box)).SetCurrentValue(VisibilityProperty, Visibility.Visible);
+            foreach (bool enabled in new[] { false, true })
+            {
+                box.IsChecked = enabled;
+                box.Measure(new Size(320, 36));
+                box.Arrange(new Rect(0, 0, 320, 36));
+                box.UpdateLayout();
+                CheckSwitch(box);
+            }
+        }
         if (!app.IsHighContrast) await window.CheckLogoRecyclingAsync(rows.Single(r => r.Installed.Name == "Spotify"));
         var chrome = vm.GridRows.Single(r => r.Installed.Name == "Google Chrome");
         vm.SelectedKey = MainWindowViewModel.RowKey(chrome);
@@ -86,9 +120,11 @@ public partial class MainWindow
         }
         finally { ModalContent.WriteClipboard = copyWriter; }
         await Capture("Light", 1440, 900);
+        Require(window.BatchTitle.IsVisible && HasSeparateHeader(), "Mixed update groups lost their labels.");
         var settings = ModalContent.Settings(vm, true);
         var openSettings = window.ShowModalAsync(settings);
         await Capture("Settings");
+        foreach (var option in settings.Body.Children.OfType<CheckBox>()) CheckSwitch(option);
         var theme = settings.Body.Children.OfType<CheckBox>().Single(c => c.Content as string == "Dark mode");
         theme.IsChecked = true;
         window.CompleteModal(false);
@@ -153,11 +189,15 @@ public partial class MainWindow
         await CancelReview(3);
         vm.SearchText = "Git";
         await Layout();
+        Require(window.BatchBar.IsVisible && !window.BatchTitle.IsVisible && !HasSeparateHeader(),
+            "The batch-only view needs selection controls without group headings.");
+        await Capture("Selection-only");
         await CancelReview(1);
         vm.SearchText = "";
         vm.SourceFilter = UpdateSource.Store;
         await Layout();
-        Require(vm.GridRows.Count == 1 && vm.Plan.Selected.Count == 0 && !window.BatchBar.IsVisible, "Store filter included a batch.");
+        Require(vm.GridRows.Count == 1 && vm.Plan.Selected.Count == 0 && !window.BatchBar.IsVisible && !HasSeparateHeader(),
+            "The filtered Store row retained a batch or a redundant heading.");
         Require(window.HeadingText.Text == "1 of 7 updates", "Filtered updates did not show the visible count.");
         window.AppUpdateBanner.Visibility = Visibility.Collapsed;
         vm.AllApps = true;
@@ -330,11 +370,18 @@ public partial class MainWindow
             && window.ShowAdditionalAppsSwitch.IsVisible && window.AllAppsToggle.Tag is 234,
             "The default view or badge included unmatched entries.");
         await Capture("Inventory", 1152, 720);
+        CheckSwitch(window.ShowAdditionalAppsSwitch);
+        var focus = (Border)window.ShowAdditionalAppsSwitch.Template.FindName("SwitchFocus", window.ShowAdditionalAppsSwitch);
+        focus.SetCurrentValue(VisibilityProperty, Visibility.Visible);
+        await Capture("Inventory-focused", 1040, 624, 1.5);
+        CheckSwitch(window.ShowAdditionalAppsSwitch);
         Require(vm.TrySaveOptions(vm.Options with { DarkMode = true }), "Could not test the dark inventory.");
         await Capture("Inventory-compact", 600, 480);
         Require(vm.TrySaveOptions(vm.Options with { DarkMode = false }), "Could not restore the light inventory.");
         window.ShowAdditionalAppsSwitch.SetCurrentValue(CheckBox.IsCheckedProperty, true);
         await Capture("Inventory-expanded", 1152, 720);
+        CheckSwitch(window.ShowAdditionalAppsSwitch);
+        focus.ClearValue(VisibilityProperty);
         Require(vm.GridRows.Count == 260 && vm.TotalCount == 260 && window.AllAppsToggle.Tag is 260,
             "The full inventory or badge did not return.");
         vm.SourceFilter = UpdateSource.Other;
@@ -351,7 +398,8 @@ public partial class MainWindow
         Load([firefox]);
         await Layout();
         Require(!vm.OpenStartupInventory() && window.HeadingText.Text == "1 app to check"
-            && vm.Plan.SeparateHeading == "Check manually" && vm.UpdatesOnly, "A manual check disappeared on startup.");
+            && vm.Plan.SeparateHeading == "Check manually" && vm.UpdatesOnly && !HasSeparateHeader(),
+            "A lone manual check disappeared or retained a group heading.");
         Load([firefox, IndependentProviderUiFixtures.PublisherOffer(true), IndependentProviderUiFixtures.PublisherOffer(false),
             rows.Single(r => r.Installed.Name == "Spotify"), rows.Single(r => r.Installed.Name == "Microsoft Edge")]);
         vm.SetSort(AppSortColumn.Name, false);
@@ -361,6 +409,37 @@ public partial class MainWindow
         Require(!window.InventoryOptions.IsVisible && !window.BatchBar.IsVisible && vm.Plan.SeparateCount == 5
             && window.HeadingText.Text == "4 updates · 1 to check" && vm.UpdateCount == 4 && vm.ReviewCount == 1,
             "A channel check was treated as a confirmed or automatic update.");
+        Require(!HasSeparateHeader(), "An all-separate list repeated the update count as a group.");
+        // Windows may cap the size of an offscreen HWND to the test monitor.
+        // Host the real content at a fixed size independent of that limit.
+        var viewport = new Canvas();
+        var area = window.WindowArea;
+        window.Content = viewport;
+        viewport.Children.Add(area);
+        area.Width = 5120 / 1.5;
+        area.Height = 1440;
+        await Capture("Ultrawide", scale: 1.5);
+        var workspace = window.Workspace;
+        var margin = workspace.TranslatePoint(new Point(), window.ParentSurface).X;
+        Require(Math.Abs(area.ActualWidth * 1.5 - 5120) <= 1 && Math.Abs(area.ActualHeight * 1.5 - 2160) <= 1
+            && workspace.ActualWidth is >= 1599 and <= 1601 && Math.Abs(2 * margin + workspace.ActualWidth - window.ParentSurface.ActualWidth) <= 2
+            && window.ListFrame.ActualWidth <= 1200 && window.Inspector.IsVisible
+            && Math.Abs(window.HeaderRow.TranslatePoint(new Point(), window.ParentSurface).X - margin) < 2
+            && window.NativeConstellation.ActualWidth == window.ParentSurface.ActualWidth
+            && window.HeaderArtwork.ActualWidth <= 1729
+            && window.WindowControls.TranslatePoint(new Point(window.WindowControls.ActualWidth, 0), window.WindowArea).X
+                >= window.WindowArea.ActualWidth - 6, "Ultrawide controls lost their alignment.");
+        window.panelClosed = true;
+        window.UpdateDetailsVisibility();
+        await Layout();
+        Require(!window.Inspector.IsVisible && Math.Abs(window.ListFrame.ActualWidth - workspace.ActualWidth) < 2
+            && !HasSeparateHeader(), "Closing details stretched the list or restored a redundant header.");
+        window.panelClosed = false;
+        viewport.Children.Remove(area);
+        area.ClearValue(WidthProperty);
+        area.ClearValue(HeightProperty);
+        window.Content = area;
+        await Layout(1152, 720);
         if (!UpdateDistribution.IsStore)
         {
             var offers = vm.GridRows.Where(r => r.Catalog.DisplayLatest?.LocalSetupVerified == true).ToArray();

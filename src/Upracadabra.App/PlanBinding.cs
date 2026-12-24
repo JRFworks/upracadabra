@@ -17,7 +17,7 @@ public sealed class PlanBinding : IMultiValueConverter
         {
             "Selected" => plan.Includes(row),
             "Individual" => plan.FirstSeparate is not null && !plan.CanInclude(row),
-            "Separate" => ReferenceEquals(row, plan.FirstSeparate) ? Visibility.Visible : Visibility.Collapsed,
+            "Separate" => plan.HasGroups && ReferenceEquals(row, plan.FirstSeparate) ? Visibility.Visible : Visibility.Collapsed,
             _ => plan.CanInclude(row) ? Visibility.Visible : Visibility.Collapsed
         };
     }

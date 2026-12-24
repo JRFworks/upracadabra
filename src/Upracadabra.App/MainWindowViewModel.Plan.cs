@@ -25,6 +25,7 @@ public sealed class UpdatePlan
     public IReadOnlyList<AppRow> Selected { get; }
     public IReadOnlyList<AppRow> OrderedRows { get; }
     public AppRow? FirstSeparate { get; }
+    public bool HasGroups => Eligible.Count > 0 && SeparateCount > 0;
     public string SeparateHeading { get; }
     public int SeparateCount => OrderedRows.Count - Eligible.Count;
     public bool CanInclude(AppRow row) => Eligible.Contains(row, ReferenceEqualityComparer.Instance);
