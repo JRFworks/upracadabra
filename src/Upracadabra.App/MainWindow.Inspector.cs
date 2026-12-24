@@ -199,7 +199,7 @@ public partial class MainWindow
                 if (headerClosing || ModalActive || !ReferenceEquals(detailRow, row) ||
                     !viewModel.CanUseDetailsAction(row, action) || IsHarness || presentationOnly) return;
                 if (action.Route == DetailRoute.Scan) await viewModel.RefreshAsync();
-                else OpenExternal(action);
+                else await OpenExternalAsync(row, action);
             };
             content.Body.Children.Insert(content.Body.Children.Count - 1, link);
         }

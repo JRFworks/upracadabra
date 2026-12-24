@@ -85,7 +85,7 @@ public partial class MainWindow:Window
  {
   if(headerClosing || ModalActive || !viewModel.OpenStartupInventory()) return;
   RefreshButton.Focus();
-  var compared = viewModel.TotalCount > viewModel.UnresolvedCount;
+  var compared = viewModel.HasUpdateResults;
   var summary = new ModalContent(compared ? "No updates found" : "Couldn’t check for updates", confirmation: false)
   {
    PreferredWidth = 420
@@ -169,17 +169,31 @@ public partial class MainWindow:Window
   }else if(ReferenceEquals(projectedItemsSource,ApplicationsGrid.ItemsSource))viewModel.SelectedKey=null;UpdateDetailsVisibility();}
  private async void OnRetryScan(object sender,RoutedEventArgs e){if(viewModel.CanRetryScan)await viewModel.RefreshAsync();}
  private void OnClearSearch(object sender,RoutedEventArgs e){viewModel.SearchText="";SearchBox.Focus();}
- private void OnDownload(object sender,RoutedEventArgs e)
+ private async void OnDownload(object sender,RoutedEventArgs e)
  {
   if ((sender as Button)?.DataContext is not AppRow row || ModalActive || headerClosing || IsHarness || presentationOnly) return;
   var action = AppDetailsAction.For(row, DateTimeOffset.UtcNow);
-  if (viewModel.CanUseDetailsAction(row, action)) OpenExternal(action);
+  if (viewModel.CanUseDetailsAction(row, action)) await OpenExternalAsync(row, action);
  }
- private void OpenExternal(AppDetailsAction action)
+ private bool openingClient;
+ private async Task OpenExternalAsync(AppRow row, AppDetailsAction action)
  {
   if (IsHarness || presentationOnly || headerClosing) return;
   switch (action.Route)
   {
+   case DetailRoute.OpenApp:
+    if (openingClient || ModalActive || !viewModel.CanUseDetailsAction(row, action)) return;
+    openingClient = true;
+    try
+    {
+     bool StillCurrent() => !headerClosing && !ModalActive && viewModel.CanUseDetailsAction(row, action);
+     var opened = await Task.Run(() => Platform.Windows.AppUpdates.InstalledAppLauncher.TryOpen(
+         row.Installed, () => Dispatcher.Invoke(StillCurrent)));
+     if (!opened && StillCurrent())
+      await ShowErrorAsync("Couldn’t open this app. Open it from Start or select Check now to refresh its details.");
+    }
+    finally { openingClient = false; }
+    break;
    case DetailRoute.CreativeCloud:
     if (!Platform.Windows.AppUpdates.CreativeCloudLauncher.TryOpen()) OpenUri(Core.Providers.AdobeReleases.Instructions);
     break;
@@ -215,7 +229,8 @@ public partial class MainWindow:Window
    report.Add(message);
    details.Add(message, size, muted, top);
   }
-  Summary(viewModel.InventorySummary);
+  report.Add(viewModel.InventorySummary);
+  details.Add(viewModel.ScanSummary);
   if (viewModel.ShowingSavedList)
   {
    if (viewModel.RegistrationCount > viewModel.TotalCount)
@@ -224,18 +239,34 @@ public partial class MainWindow:Window
   }
   else if (viewModel.LastCheckedAt is not null)
   {
-   var missing = viewModel.UnresolvedCount;
-   if (missing > 0)
+   var coverage = new StackPanel();
+   coverage.Children.Add(Line("Apps and components", viewModel.TotalCount.ToString()));
+   coverage.Children.Add(Line("Shown in All apps", viewModel.AllAppsCount.ToString()));
+   var resultLabel = viewModel.TotalCount > viewModel.AllAppsCount ? "Version results including hidden items" : "Version results";
+   coverage.Children.Add(Line(resultLabel, (viewModel.TotalCount - viewModel.UnresolvedCount).ToString()));
+   if (viewModel.UnresolvedCount > 0)
    {
-    Summary($"Couldn’t compare versions for {missing} " + (missing == 1 ? "app" : "apps"), 15, false, 9);
     var breakdown = new StackPanel();
+    var caption = new TextBlock { Text = "Other items", FontSize = 14, FontWeight = FontWeights.SemiBold, Margin = new(0, 2, 0, 4) };
+    breakdown.Children.Add(caption);
     foreach (var (label, count) in viewModel.UnresolvedReasons)
      breakdown.Children.Add(Line(label, count.ToString()));
-    var box = new Border { Child = breakdown, CornerRadius = new(10), Padding = new(14, 8, 14, 8), Margin = new(0, 2, 0, 8) };
+    var box = new Border { Child = breakdown, CornerRadius = new(10), Padding = new(12, 8, 12, 8), Margin = new(0, 7, 0, 4) };
     box.SetResourceReference(BackgroundProperty, "Surface");
-    details.Body.Children.Add(box);
+    coverage.Children.Add(box);
    }
-   if (viewModel.StoreLimits.Length > 0) Summary(viewModel.StoreLimits, 14, false, 6);
+   if (viewModel.StoreLimits is { Length: > 0 } store)
+   {
+    if (viewModel.PartialStoreScan) Summary(store, 14, false, 6);
+    else
+    {
+     report.Add(store);
+     var note = new TextBlock { Text = store, FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new(0, 6, 0, 2) };
+     note.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+     coverage.Children.Add(note);
+    }
+   }
+   Section("Scan coverage", coverage);
    if (viewModel.CoverageSummary.Length > 0)
     report.Add("Microsoft Store returned update status  ·  " + viewModel.CoverageSummary);
    if (viewModel.LastTimings is { } times)
@@ -261,10 +292,7 @@ public partial class MainWindow:Window
     stages.Children.Add(Line("Registrations", times.Installations.ToString()));
     if (retained > 0) stages.Children.Add(Line("Kept from last scan", retained.ToString()));
     if (grouped > 0) stages.Children.Add(Line("Grouped with apps", grouped.ToString()));
-    var timing = new Expander { Header = timingLabel, FontSize = 14,
-        Content = stages, Margin = new(0, 8, 0, 0) };
-    timing.SetResourceReference(StyleProperty, "DetailToggle");
-    details.Body.Children.Add(timing);
+    Section(timingLabel, stages);
    }
   }
   var warnings = viewModel.MainWarnings;
@@ -274,6 +302,13 @@ public partial class MainWindow:Window
   if (warnings.Count > 0) report.Add($"Additional warnings  {warnings.Count}");
   details.AddHeadingCopy("Copy scan details to clipboard", () => string.Join(Environment.NewLine, report));
   await ShowModalAsync(details);
+
+  void Section(string label, StackPanel body)
+  {
+   var section = new Expander { Header = label, FontSize = 14, Content = body, Margin = new(0, 8, 0, 0) };
+   section.SetResourceReference(StyleProperty, "DetailToggle");
+   details.Body.Children.Add(section);
+  }
 
   DockPanel Line(string label, string value)
   {

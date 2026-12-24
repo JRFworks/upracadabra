@@ -14,6 +14,7 @@ public enum AppSortColumn { Name, Status, InstalledVersion, AvailableVersion }
 public sealed partial class MainWindowViewModel(RefreshCoordinator coordinator, SnapshotCache? cache = null, TimeProvider? timeProvider = null, IDependencyReconciliation? dependency = null, Func<TimeSpan,CancellationToken,Task>? reconciliationDelay = null, IDesktopStoreChecks? desktopStore = null,
     IUpdateAttemptJournal? attempts = null) : INotifyPropertyChanged
 {
+    internal Func<Core.Inventory.InstalledApp, bool>? VerifyClient { get; init; }
     private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
     private AppSnapshot? snapshot;
     private IReadOnlyList<AppRow> overview = [];
@@ -153,6 +154,38 @@ public sealed partial class MainWindowViewModel(RefreshCoordinator coordinator, 
             && (!NativeReadsPaused||current.Catalog.VendorTarget is not null)
             && RowPresentation.CanReviewHere(current, clock.GetUtcNow());
     }
+    // This preference applies only to a deliberate Update click on a current row.
+    // A plan can also contain just one app, but its Review button always means review.
+    internal bool CanStartDirectly(AppRow row) =>
+        !Options.ConfirmIndividualUpdates && !ShowingSavedList && !RefreshOperationActive &&
+        row.FollowUp == PreviousUpdate.None && !row.IsStale && row.Status == AppStatus.UpdateAvailable &&
+        snapshot is not null && rowsByKey.TryGetValue(RowKey(row), out var current) && ReferenceEquals(row, current) &&
+        snapshot.Rows.Count(item => RowKey(item) == RowKey(row)) == 1 &&
+        VisibleApps.Any(item => ReferenceEquals(item, row));
+
+    internal bool CanStartPreparedUpdate(AppRow clicked, AppUpdateReview review)
+    {
+        if (!CanStartDirectly(clicked) || review.SourceConsentRequired || review.SourceAgreements.Count != 0 ||
+            review.PackageAgreements.Count != 0 || review.MaterialEffects is not null || review.MaterialConsent is not null ||
+            review.FirefoxPrivacy is not null || review.VendorReceipt is not null || clicked.Catalog.VendorTarget is not null)
+            return false;
+        var now = clock.GetUtcNow();
+        if (!RowPresentation.CanReviewHere(clicked, now) ||
+            !NativeUpdatePolicy.SameTarget(SelectedExecutionTarget.For(clicked), SelectedExecutionTarget.For(review.Row)))
+            return false;
+
+        // Native preparation may fill in unknown facts, but must prove the exact
+        // installed copy and the target that was on screen. Unknown routes stop here.
+        return review.SelectionMode switch
+        {
+            NativeSelectionMode.NativeInstalledAwareV1 =>
+                clicked.Catalog.PythonSetup is null && NativeUpdatePolicy.IsValidInitialSelection(clicked, review, now),
+            NativeSelectionMode.PythonSetupV1 =>
+                clicked.Catalog.PythonSetup is not null && ReferenceEquals(clicked, review.Row),
+            _ => false
+        };
+    }
+
     public const string RefreshCancelledMessage = "Refresh cancelled";
     private bool refreshCancelledNoticeVisible;
     private long refreshCancelledNoticeGeneration;
@@ -177,6 +210,8 @@ public sealed partial class MainWindowViewModel(RefreshCoordinator coordinator, 
     private static bool IsUnverified(AppRow row) => row.IsStale || row.Status is AppStatus.Unmatched or AppStatus.Ambiguous
         or AppStatus.CheckFailed or AppStatus.NotChecked || row.Status == AppStatus.UnknownVersion && row.FrameworkRelease is null;
     public int UnresolvedCount => overview.Count(IsUnverified);
+    internal bool HasUpdateResults => overview.Any(row => !row.IsStale && row.Status is
+        AppStatus.UpdateAvailable or AppStatus.NoNewerCatalogVersion or AppStatus.InstalledNewer or AppStatus.NoNewerDownload);
     public IReadOnlyDictionary<string, int> UnresolvedReasons => overview.Where(IsUnverified)
         .GroupBy(row => row switch
         {
@@ -345,19 +380,21 @@ public sealed partial class MainWindowViewModel(RefreshCoordinator coordinator, 
     }
     public DateTimeOffset? LastCheckedAt => snapshot?.CompletedAt;
     public bool ShowingSavedList { get; private set; }
-    public string InventorySummary
+    public string InventorySummary => DescribeScan(includeInventory: true);
+    internal string ScanSummary => DescribeScan(includeInventory: false);
+    private string DescribeScan(bool includeInventory)
     {
-        get
-        {
-            var updates = UpdateCount; var applications = TotalCount;
-            if (LastCheckedAt is not { } date) return "Select Check now to scan installed apps.";
-            var checkedAt = date.ToLocalTime().ToString("g");
-            if (ShowingSavedList) return $"Saved list  •  {applications} {(applications == 1 ? "application" : "applications")}  •  {checkedAt}";
-            var label = updates == AutomaticUpdateCount ? $"{updates} {(updates == 1 ? "update" : "updates")} available"
-                : $"{updates} newer {(updates == 1 ? "release" : "releases")}";
-            if (ReviewCount > 0) label += $" • {ReviewCount} to check";
-            return $"{label} • {applications} {(applications == 1 ? "application" : "applications")} • {checkedAt}";
-        }
+        var updates = UpdateCount; var applications = TotalCount;
+        if (LastCheckedAt is not { } date) return "Select Check now to scan installed apps.";
+        var checkedAt = date.ToLocalTime().ToString("g");
+        if (ShowingSavedList) return $"Saved list  •  {applications} {(applications == 1 ? "application" : "applications")}  •  {checkedAt}";
+        var label = updates == AutomaticUpdateCount ? $"{updates} {(updates == 1 ? "update" : "updates")} available"
+            : $"{updates} newer {(updates == 1 ? "release" : "releases")}";
+        if (ReviewCount > 0) label += $" • {ReviewCount} to check";
+        if (includeInventory) return $"{label} • {applications} {(applications == 1 ? "application" : "applications")} • {checkedAt}";
+        if (updates == 0 && ReviewCount == 0)
+            label = HasUpdateResults ? "No updates found" : "No update results";
+        return $"{label}  •  {checkedAt}";
     }
     public bool CanClearSearch => !string.IsNullOrWhiteSpace(SearchText);
     public bool CanRetryScan => initialScanCancelled && !RefreshOperationActive;
@@ -368,7 +405,7 @@ public sealed partial class MainWindowViewModel(RefreshCoordinator coordinator, 
         : HiddenMatchCount() is > 0 and var hidden ? $"{hidden} hidden {(hidden == 1 ? "match" : "matches")}. Use the switch below to show {(hidden == 1 ? "it" : "them")}."
         : SourceFilter != UpdateSource.All ? "No matches. Choose All sources or clear your search."
         : CanClearSearch ? UpdatesOnly ? "No updates match your search. Try All apps." : "No apps match your search."
-        : UpdatesOnly ? UnresolvedCount > 0 ? "No updates found. Some apps couldn’t be checked." : "No updates found."
+        : UpdatesOnly ? HasUpdateResults ? "No updates found." : "No update results. See scan details."
         : "No applications to show.";
     private int HiddenMatchCount()
     {
@@ -690,6 +727,9 @@ public sealed partial class MainWindowViewModel(RefreshCoordinator coordinator, 
                 VisibleApps.Any(candidate => ReferenceEquals(candidate, row)) && RowPresentation.CanReviewPublisher(row, clock.GetUtcNow()),
             DetailRoute.Store => CanOpenStoreOffer(row),
             DetailRoute.CreativeCloud => CanOpenCreativeCloud(row),
+            DetailRoute.OpenApp => !ShowingSavedList && !RefreshOperationActive &&
+                VisibleApps.Any(candidate => ReferenceEquals(candidate, row)) &&
+                RowPresentation.LocalClient(row, clock.GetUtcNow()) is not null,
             DetailRoute.Page => action.Page is not null && TryGetDownloadUri(RowKey(row), out var page)
                 && page == action.Page && OfficialPagePolicy.IsPageUri(page),
             DetailRoute.WindowsUpdate => true,
@@ -1076,6 +1116,32 @@ public sealed partial class MainWindowViewModel(RefreshCoordinator coordinator, 
         if(refreshCancellation?.IsCancellationRequested==true)phase="Cancelling refresh...";
         if(RefreshPhaseMessage==phase)return;RefreshPhaseMessage=phase;Changed(nameof(RefreshPhaseMessage));
     }
+    // File/signature checks are limited to manual update candidates on a worker
+    // thread. Never probe from a WPF binding, saved inventory or test replay.
+    internal static AppSnapshot AttachLocalClients(AppSnapshot scan, DateTimeOffset now,
+        Func<Core.Inventory.InstalledApp, bool> verify, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var clients = scan.Rows.GroupBy(row => Platform.Windows.AppUpdates.InstalledAppLauncher.Identify(row.Installed));
+        var verified = new HashSet<AppRow>(ReferenceEqualityComparer.Instance);
+        foreach (var group in clients)
+        {
+            token.ThrowIfCancellationRequested();
+            if (group.Key is null || group.Count() != 1) continue;
+            var row = group.First();
+            if (RowPresentation.LocalClientCandidate(row, now) == group.Key && verify(row.Installed))
+                verified.Add(row);
+        }
+        token.ThrowIfCancellationRequested();
+        if (verified.Count == 0 && scan.Rows.All(row => !row.Catalog.LocalAppVerified)) return scan;
+        return scan with { Rows = scan.Rows.Select(row =>
+        {
+            var ready = verified.Contains(row);
+            return ready == row.Catalog.LocalAppVerified ? row :
+                row with { Catalog = row.Catalog with { LocalAppVerified = ready } };
+        }).ToArray() };
+    }
+
     private async Task RefreshCoreAsync()
     {
         if(IsRefreshing||IsUpdatingApp||ownUpdateBusy||HasUpdateCommand||dependencyClosed)return;
@@ -1115,6 +1181,12 @@ public sealed partial class MainWindowViewModel(RefreshCoordinator coordinator, 
             if (OwnScanner is not null && !completionRefreshRunning && !UpdateDistribution.IsStore)
                 ownCheck = OwnScanner.CheckAsync(clock, releaseLifetime.Token);
             var fresh=await coordinator.PrepareRefreshAsync(token, progress, checkStore);
+            var display = fresh;
+            if (VerifyClient is { } verify)
+            {
+                SetRefreshPhase("Checking built-in updaters…");
+                display = await Task.Run(() => AttachLocalClients(fresh, clock.GetUtcNow(), verify, token), token);
+            }
             if (ownCheck is { IsCompleted: false }) SetRefreshPhase("Checking Upracadabra…");
             var ownResult = ownCheck is not null ? await ownCheck :
                 previous?.Rows.FirstOrDefault(r => r.OwnRelease is not null && !r.IsStale) is { OwnRelease: { } earlier } prior
@@ -1125,7 +1197,7 @@ public sealed partial class MainWindowViewModel(RefreshCoordinator coordinator, 
             // claim to roll back cache writes or re-enable a protected completed target.
             refreshPublishing=true;Changed(nameof(CanCancelRefresh));SetRefreshPhase("Updating the application list...");
             coordinator.PublishPreparedSnapshot(fresh);
-            fresh=RetainCompletionInformation(RetainActivationInformation(fresh,previous),previous);
+            fresh=RetainCompletionInformation(RetainActivationInformation(display,previous),previous);
             terminal=fresh.Complete?"Refresh complete":"Refresh complete with coverage limits";
             // Never replace a saved inventory with an empty or entirely retained
             // list after an inventory failure. Store warnings alone are harmless.

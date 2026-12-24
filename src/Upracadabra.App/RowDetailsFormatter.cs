@@ -2,6 +2,7 @@ using Upracadabra.Core.AppUpdates;
 using System.Text;
 using Upracadabra.Core.Catalog;
 using Upracadabra.Core.Providers;
+using Upracadabra.Platform.Windows.AppUpdates;
 
 namespace Upracadabra.App;
 public static class RowDetailsFormatter
@@ -144,15 +145,25 @@ public static class RowDetailsFormatter
             if (RowPresentation.IsIndependentReference(row, now))
                 return "WinGet can update this copy. The separate publisher release is for an unconfirmed edition.";
             if (row.Catalog.Latest?.IsApplicable == false)
-                return "WinGet must verify that the installer works with this copy before you can approve the update.";
+                return "WinGet will check that the installer works with this copy before updating.";
             return AppUpdateEligibility.CanBatch(row, now)
-                ? "Upracadabra can update this app with WinGet. You’ll review it first."
-                : "WinGet needs to check the installer for this copy. You’ll review it before installation.";
+                ? "Upracadabra can update this app with WinGet."
+                : "WinGet will check the installer for this copy before updating.";
         }
         if (RowPresentation.CanReviewPublisher(row, now))
             return row.Catalog.DisplayLatest!.Binding.PackageId == WindowsPublisherReleases.BuildTools
                 ? "Finish any builds first. Visual Studio Installer updates this copy to the latest Stable release, which may be newer than shown."
                 : "Upracadabra verifies the signed download. Finish in NVIDIA Setup. This update is for NVIDIA App only.";
+        if (RowPresentation.LocalClient(row, now) is { } client)
+            return client switch
+            {
+                UpdateClient.Firefox => "In Firefox, choose Help → About Firefox to check this copy for updates.",
+                UpdateClient.Resolve => "Back up your projects. Choose DaVinci Resolve → Check for Updates.",
+                UpdateClient.Edge => "In Edge, choose Help and feedback → About Microsoft Edge.",
+                UpdateClient.Chrome => "In Chrome, choose Help → About Google Chrome.",
+                UpdateClient.GHub => "In G HUB, open Settings and check for updates.",
+                _ => "Check for updates in the app."
+            };
         if (RowPresentation.UsesCreativeCloud(row, now))
             return "Adobe manages updates in Creative Cloud. Choose Apps → Manage updates.";
         if (row.Status == AppStatus.NoNewerDownload)

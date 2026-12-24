@@ -8,6 +8,49 @@ namespace Upracadabra.App;
 internal sealed record IndependentProviderUiCase(string Name, AppRow Row);
 internal static class IndependentProviderUiFixtures
 {
+    internal static async Task<AppRow> FirefoxClientAsync()
+    {
+        const string key = FirefoxReleaseEvidence.Key, version = "128.10.0", name = "Mozilla Firefox (x64 en-US)";
+        var app = new InstalledApp("product:" + key, name, "Mozilla", version, null, "machine", null, ["Fixture"])
+        {
+            ProductCode = key, InstallerType = "exe",
+            IdentityEvidence = [new("registry", key, name, "Mozilla", version, "machine", "64", PayloadRoot: "Fixture")]
+        };
+        var now = DateTimeOffset.UtcNow;
+        var catalog = await new ProviderCatalogResolver(new FixtureCatalog(),
+            [new FixtureFeed(MozillaReleaseProvider.Id, new FixtureClock(now))], DefaultMetadataProviders.Mappings)
+            .ResolveAsync(app, default);
+        return AppStatusEvaluator.Evaluate(app, catalog, now);
+    }
+
+    internal static AppRow ResolveClient()
+    {
+        const string name = "DaVinci Resolve", version = "19.1.20003", publisher = "Blackmagic Design";
+        const string key = "{00000001-BEEF-4123-9001-000000000003}", arp = @"ARP\Machine\X64\" + key;
+        var app = new InstalledApp("product:" + key, name, publisher, version, null, "machine", null, ["Fixture"])
+        {
+            ProductCode = key, CatalogPackageId = arp, InstallerType = "msi",
+            IdentityEvidence = [new("registry", key, name, publisher, version, "machine", "64"),
+                new("winget-arp", arp, name, publisher, version, "machine")]
+        };
+        app = InventoryReader.Merge([app]).Single();
+        var now = DateTimeOffset.UtcNow;
+        var page = new Uri("https://www.blackmagicdesign.com/support/family/davinci-resolve-and-fusion");
+        var binding = new ProviderBinding(WindowsPublisherReleases.Id, page.Host, WindowsPublisherReleases.Resolve,
+            null, app.Identity, app.Scope, null, key, null)
+        {
+            IndependentIdentity = true, ComparisonSupported = true, ReleaseChannel = "stable",
+            InstalledName = name, InstalledVersion = version, InstalledPublisher = publisher, IdentityEvidence = app.IdentityEvidence
+        };
+        var offer = new ReleaseObservation(binding, "19.1.4", VersionRelation.Greater, ObservationState.Fresh, now, null,
+            new("https://www.blackmagicdesign.com/api/support/us/downloads.json"), page, "Synthetic publisher listing");
+        var catalog = new CatalogResult(MatchConfidence.None, CheckOutcome.Unmatched, null, VersionRelation.Unknown, now, "Fixture")
+        {
+            DisplayLatest = offer, Observations = [offer], OfficialPageActions = [new(binding, page, now, offer.Evidence)]
+        };
+        return AppStatusEvaluator.Evaluate(app, catalog, now);
+    }
+
     internal static AppRow PublisherOffer(bool studio)
     {
         var now = DateTimeOffset.UtcNow;

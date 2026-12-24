@@ -79,7 +79,13 @@ public sealed partial class WindowsPublisherReleases
         if (doc.Body is not null && doc.State is ObservationState.Fresh or ObservationState.Cached)
         {
             releases ??= ParseListing(id, doc.Body, doc.CheckedAt);
-            releases.TryGetValue(id is Resolve or WindowsSdk ? installed : "stable", out latest);
+            var key = id switch
+            {
+                Resolve => ResolveBuild(installed)?.ToString(),
+                WindowsSdk => installed,
+                _ => "stable"
+            };
+            if (key is not null) releases.TryGetValue(key, out latest);
         }
         if (id == BuildTools && latest is not null && stableBuildTools?.Invoke(code, installed) != true)
             latest = null;
@@ -270,15 +276,19 @@ public sealed partial class WindowsPublisherReleases
         return latest is not null && newest >= now.UtcDateTime.AddMonths(-12) ? new() { ["stable"] = latest } : [];
     }
 
-    // Resolve MSI versions pack the two-digit patch and three-digit build
-    // together. Only compare when the Windows catalog confirms BOTH fields.
-    public static string? ResolveVersion(string? installed)
+    // Windows packs the patch and a zero-padded build together. Also accept
+    // the older zero-prefixed patch spelling. The catalog must confirm the
+    // precise four-part build in both editions before suggesting an update.
+    public static string? ResolveVersion(string? installed) => ResolveBuild(installed)?.ToString(3);
+
+    public static Version? ResolveBuild(string? installed)
     {
         if (installed is null || installed.Length > 16) return null;
-        var hits = Matches(installed, @"\A([1-9][0-9])\.(0|[1-9][0-9]?)\.([0-9]{2})[0-9]{3}\z");
+        var hits = Matches(installed, @"\A([1-9][0-9])\.(0|[1-9][0-9]?)\.(?:(0|[1-9][0-9]?)0|0([1-9]))([0-9]{3})\z");
         if (hits.Count != 1) return null;
         var part = hits[0].Groups;
-        return $"{part[1].Value}.{part[2].Value}.{int.Parse(part[3].Value, CultureInfo.InvariantCulture)}";
+        int Number(int index) => int.Parse(part[index].Value, CultureInfo.InvariantCulture);
+        return Number(5) == 0 ? null : new Version(Number(1), Number(2), Number(part[3].Success ? 3 : 4), Number(5));
     }
 
     private static Dictionary<string,string> Blackmagic(ReadOnlyMemory<byte> bytes, DateTimeOffset now)
@@ -331,7 +341,7 @@ public sealed partial class WindowsPublisherReleases
             foreach (var entry in series.Where(x => !x.Studio && stable.Contains((true, x.Version, x.Build))))
             {
                 var release = entry.Version;
-                result[FormattableString.Invariant($"{release.Major}.{release.Minor}.{release.Build:D2}{entry.Build:D3}")] = free.ToString();
+                result[new Version(release.Major, release.Minor, release.Build, entry.Build).ToString()] = free.ToString();
             }
         }
         return result;

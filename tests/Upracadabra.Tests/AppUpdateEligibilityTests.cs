@@ -94,6 +94,11 @@ public sealed class AppUpdateEligibilityTests
             Assert.Equal(2, vm.UpdateCount);
             Assert.Equal(!restart, vm.CanApplyUpdate(row));
             Assert.True(vm.CanApplyUpdate(other));
+            Assert.True(vm.TrySaveOptions(vm.Options with { ConfirmIndividualUpdates = false }));
+            var previous = vm.VisibleApps.Single(item => item.Installed.Identity == row.Installed.Identity);
+            Assert.Equal(restart ? PreviousUpdate.Restart : PreviousUpdate.ReviewIndividually, previous.FollowUp);
+            Assert.False(vm.CanStartDirectly(previous));
+            Assert.True(vm.CanStartDirectly(vm.VisibleApps.Single(item => item.Installed.Identity == other.Installed.Identity)));
         }
         finally { vm.StopDependencyChecks(); }
     }

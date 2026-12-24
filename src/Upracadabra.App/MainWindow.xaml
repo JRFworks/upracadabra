@@ -641,7 +641,7 @@
                 AutomationProperties.Name="{Binding Converter={StaticResource Row},ConverterParameter=PageActionName}" ToolTip="{Binding Converter={StaticResource Row},ConverterParameter=Summary}"
                 AutomationProperties.HelpText="{Binding Converter={StaticResource Row},ConverterParameter=Summary}">
          <DockPanel>
-          <Path DockPanel.Dock="Right" Stroke="{DynamicResource Gold}" StrokeLineJoin="Round" StrokeThickness="1.3" Data="M1,9 L9,1 M2,1 H9 V8" VerticalAlignment="Center" Margin="6,0,0,0"/>
+          <Path DockPanel.Dock="Right" Visibility="{Binding Converter={StaticResource Row},ConverterParameter=PageArrowVisible}" Stroke="{DynamicResource Gold}" StrokeLineJoin="Round" StrokeThickness="1.3" Data="M1,9 L9,1 M2,1 H9 V8" VerticalAlignment="Center" Margin="6,0,0,0"/>
           <TextBlock Text="{Binding Converter={StaticResource Row},ConverterParameter=ExternalLabel}" Foreground="{DynamicResource Gold}" FontSize="13" TextWrapping="Wrap" TextAlignment="Left"/>
          </DockPanel>
         </Button>

@@ -100,7 +100,8 @@ public partial class App : Application
             refreshCatalog: catalog.RefreshAsync, desktopStore: desktop, preferences: new ScanPreferences(data),
             groupInventory: new WindowsInventoryGroups().Find);
         return new(coordinator, new SnapshotCache(data), dependency: productionDependency,
-            desktopStore: desktop, attempts: new FileUpdateAttemptJournal(Path.Combine(data, "update-attempts")));
+            desktopStore: desktop, attempts: new FileUpdateAttemptJournal(Path.Combine(data, "update-attempts")))
+            { VerifyClient = InstalledAppLauncher.CanOpen };
     }
     internal static IInventoryReader CreateInventoryReader()
         => new FirefoxEnrichedInventory(new DesktopInventory(

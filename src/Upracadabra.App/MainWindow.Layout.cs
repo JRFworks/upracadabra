@@ -201,9 +201,9 @@ public partial class MainWindow
   {
    case DetailRoute.SelfUpdate: await RunOwnInstallAsync(row); break;
    case DetailRoute.Review:
-   case DetailRoute.PublisherSetup: await ReviewAndApplyAppUpdateAsync(row, appUpdates); break;
+   case DetailRoute.PublisherSetup: await ReviewAndApplyAppUpdateAsync(row, appUpdates, individualAction: true); break;
    case DetailRoute.Scan: await viewModel.RefreshAsync(); break;
-   default: OpenExternal(action); break;
+   default: await OpenExternalAsync(row, action); break;
   }
  }
  [StructLayout(LayoutKind.Sequential)]private struct NativeRect{public int Left,Top,Right,Bottom;}

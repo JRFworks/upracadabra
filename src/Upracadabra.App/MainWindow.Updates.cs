@@ -52,8 +52,8 @@ public partial class MainWindow
     {
         if (presentationOnly || headerClosing || ModalActive || row is null ||
             !viewModel.CanReviewOwnUpdate(row)) return;
-        var review = ModalContent.OwnUpdate(row);
-        if (!await ShowModalAsync(review) || headerClosing) return;
+        if (!viewModel.CanStartDirectly(row) && !await ShowModalAsync(ModalContent.OwnUpdate(row))) return;
+        if (headerClosing) return;
         if (!viewModel.CanReviewOwnUpdate(row))
         {
             await ShowErrorAsync("The update changed. Select Check now to verify it again.");

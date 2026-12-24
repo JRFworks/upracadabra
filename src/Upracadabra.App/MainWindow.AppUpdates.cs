@@ -15,11 +15,12 @@ public partial class MainWindow
   if(IsHarness||presentationOnly||ownUpdates.BlocksOtherUpdates||(sender as Button)?.DataContext is not AppRow row)return;
   if(row.OwnRelease is not null){await RunOwnInstallAsync(row);return;}
   if(!RowPresentation.CanReviewPublisher(row, DateTimeOffset.UtcNow) && !viewModel.CanApplyUpdate(row))return;
-  await ReviewAndApplyAppUpdateAsync(row,appUpdates);
+  await ReviewAndApplyAppUpdateAsync(row, appUpdates, individualAction: true);
  }
- private async Task ReviewAndApplyAppUpdateAsync(AppRow row,AppUpdateCoordinator updates,Func<AppUpdateReview,ModalContent>? reviewFactory=null)
+ private async Task ReviewAndApplyAppUpdateAsync(AppRow row,AppUpdateCoordinator updates,Func<AppUpdateReview,ModalContent>? reviewFactory=null, bool individualAction=false)
  {
-  if(viewModel.IsUpdatingApp||viewModel.IsRefreshing||ownUpdates.BlocksOtherUpdates||ModalActive)return;
+  if(headerClosing||viewModel.IsUpdatingApp||viewModel.IsRefreshing||ownUpdates.BlocksOtherUpdates||ModalActive)return;
+  var direct = individualAction && reviewFactory is null && viewModel.CanStartDirectly(row);
 #if !STORE_PACKAGE
   var publisher = RowPresentation.CanReviewPublisher(row, DateTimeOffset.UtcNow);
   if (publisher)
@@ -27,7 +28,8 @@ public partial class MainWindow
    if (IsHarness || presentationOnly || headerClosing || reviewFactory is not null) return;
    var action = AppDetailsAction.For(row, DateTimeOffset.UtcNow);
    if (action.Route != DetailRoute.PublisherSetup || !viewModel.CanUseDetailsAction(row, action)) return;
-   if (!await ShowModalAsync(ModalContent.PublisherSetup(row)) || headerClosing) return;
+   if (!direct && !await ShowModalAsync(ModalContent.PublisherSetup(row))) return;
+   if (headerClosing) return;
    if (!viewModel.CanUseDetailsAction(row, action))
    {
     await ShowErrorAsync("This update has changed. Select Check now to see the latest options.");
@@ -58,18 +60,24 @@ public partial class MainWindow
    }
 #endif
    var review=await updates.PrepareAsync(row,null,appUpdateCancellation.Token);
-   var reviewedContent=reviewFactory?.Invoke(review)??ModalContent.Update(review);
-   if(!await ShowPreparedReviewAsync(reviewedContent,async ct=>
+   DisplayedEffectsConsent? effects = null;
+   if (!direct || !viewModel.CanStartPreparedUpdate(row, review))
    {
-    review=await updates.PrepareAsync(row,review.SourceAgreements,ct);
-    if(review.SourceConsentRequired)throw new InvalidOperationException("Source terms could not be verified.");
-    ct.ThrowIfCancellationRequested();reviewedContent.SetReviews([new(review.Row,review,null)],review.Fingerprint);
-   },appUpdateCancellation.Token)){single=Outcome(NoStart());return;}
+    var reviewedContent=reviewFactory?.Invoke(review)??ModalContent.Update(review);
+    if(!await ShowPreparedReviewAsync(reviewedContent,async ct=>
+    {
+     review=await updates.PrepareAsync(row,review.SourceAgreements,ct);
+     if(review.SourceConsentRequired)throw new InvalidOperationException("Source terms could not be verified.");
+     ct.ThrowIfCancellationRequested();reviewedContent.SetReviews([new(review.Row,review,null)],review.Fingerprint);
+    },appUpdateCancellation.Token)){single=Outcome(NoStart());return;}
+    effects = reviewedContent.EffectsConsents.Values.SingleOrDefault();
+   }
+   if (headerClosing || appUpdateCancellation.IsCancellationRequested) { single=Outcome(NoStart());return; }
    confirmedRow=review.Row;
    var monitor=StartUpdateProgress(review.Row,1);
    attempted=true;
    var result=await updates.ConfirmAsync(review,review.Fingerprint,new Progress<AppUpdateProgress>(
-       state=>ReportUpdateProgress(monitor,review.Row,1,1,state)),appUpdateCancellation.Token,reviewedContent.EffectsConsents.Values.SingleOrDefault());
+       state=>ReportUpdateProgress(monitor,review.Row,1,1,state)),appUpdateCancellation.Token,effects);
    single=Outcome(result);
   }
   catch(OperationCanceledException)

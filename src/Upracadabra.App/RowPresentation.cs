@@ -3,6 +3,7 @@ using Upracadabra.Core.Catalog;
 using Upracadabra.Core.Providers;
 using Upracadabra.Core.Store;
 using Upracadabra.Core.Inventory;
+using Upracadabra.Platform.Windows.AppUpdates;
 namespace Upracadabra.App;
 public static class RowPresentation
 {
@@ -167,6 +168,10 @@ public static class RowPresentation
     // A newer Stable reference is a reason to check Firefox itself. Never
     // promote it to a comparable release or an executable update target.
     internal static bool NeedsFirefoxReview(AppRow row, DateTimeOffset now) =>
+        HasFirefoxReference(row, now) &&
+        NumericReleaseVersion.Compare(row.Catalog.DisplayLatest!.Version, row.Installed.InstalledVersion) == VersionRelation.Greater;
+
+    private static bool HasFirefoxReference(AppRow row, DateTimeOffset now) =>
         row is { Status: AppStatus.UnknownVersion, FollowUp: PreviousUpdate.None, OwnRelease: null,
             Installed: { Channel: null or "", HasConflictingKnownChannels: false, ConflictingVersions: false, FirefoxRelease: null },
             Catalog.DisplayLatest: { Binding: { ProviderId: MozillaReleaseProvider.Id, SourceId: "product-details.mozilla.org",
@@ -177,8 +182,7 @@ public static class RowPresentation
             && x.Binding.PackageId == reference.Binding.PackageId && !x.Binding.ComparisonSupported
             && x.Binding.Binds(row.Installed) && x.CheckedAt == reference.CheckedAt && x.IsFresh(now)
             && x.Relation == VersionRelation.Unknown && x.Version == reference.Version)
-        && StorePreferencePolicy.GetOpinion(row, now) is not (StoreCheckOutcome.Current or StoreCheckOutcome.UpdateAvailable)
-        && NumericReleaseVersion.Compare(reference.Version, row.Installed.InstalledVersion) == VersionRelation.Greater;
+        && StorePreferencePolicy.GetOpinion(row, now) is not (StoreCheckOutcome.Current or StoreCheckOutcome.UpdateAvailable);
 
     public static bool HasVisibleAvailableVersion(AppRow row) => HasVisibleAvailableVersion(row, DateTimeOffset.UtcNow);
     public static bool HasVisibleAvailableVersion(AppRow row, DateTimeOffset now) => StorePreferencePolicy.GetOpinion(row, now) switch {
@@ -201,6 +205,41 @@ public static class RowPresentation
         && (CurrentDisplay(row, now) is { Binding.ProviderId: AdobeReleases.Id, Relation: VersionRelation.Greater }
             || row.Status is AppStatus.Unmatched or AppStatus.UnknownVersion
                 && !AppStatusEvaluator.IsStale(row.Catalog, now) && GetPageUri(row, now) is null);
+
+    // Only replace manual release actions. A verified installer or a Store
+    // result for this copy always takes precedence over opening a client.
+    internal static UpdateClient? LocalClientCandidate(AppRow row, DateTimeOffset now)
+    {
+        if (row.IsStale || row.Catalog.IdentityConflict || row.OwnRelease is not null ||
+            row.FollowUp != PreviousUpdate.None || row.SharedOfficeUpdate || row.SharedRuntimeListedSeparately ||
+            row.Status is not (AppStatus.UpdateAvailable or AppStatus.UnknownVersion) ||
+            InstalledAppLauncher.Identify(row.Installed) is not { } client ||
+            StorePreferencePolicy.GetOpinion(row, now) is StoreCheckOutcome.Current or StoreCheckOutcome.UpdateAvailable ||
+            CanReviewHere(row, now) || CanReviewPublisher(row, now)) return null;
+        if (client == UpdateClient.Firefox && (HasFirefoxReference(row, now) || UseFirefoxGuide(row, now))) return client;
+        // A missing website should not prevent a verified client from opening.
+        // Require the release observation itself to match this installation.
+        if (IndependentIdentityRules.Resolve(row.Installed).Ambiguous) return null;
+        var binding = CurrentDisplay(row, now) is { Relation: VersionRelation.Greater } offer &&
+            row.Catalog.Observations.Contains(offer) && HasNewerObservation(row, now)
+            ? offer.Binding : GetPageAction(row, now)?.Binding;
+        return (client, binding?.ProviderId, binding?.PackageId) switch
+        {
+            (UpdateClient.Resolve, WindowsPublisherReleases.Id, WindowsPublisherReleases.Resolve) => client,
+            (UpdateClient.GHub, WindowsPublisherReleases.Id, WindowsPublisherReleases.GHub) => client,
+            (UpdateClient.Edge, DesktopReleases.Id, "Microsoft.Edge") => client,
+            (UpdateClient.Edge, "winget", "Microsoft.Edge") or
+            (UpdateClient.Chrome, "winget", "Google.Chrome" or "Google.Chrome.EXE") or
+            (UpdateClient.Firefox, "winget", "Mozilla.Firefox") when binding.SourceId == ManifestResolver.PublicSourceId &&
+                binding == row.Catalog.NativeBinding && row.Catalog.Confidence == MatchConfidence.High => client,
+            _ => null
+        };
+    }
+
+    internal static UpdateClient? LocalClient(AppRow row, DateTimeOffset now) =>
+        row.Catalog.LocalAppVerified ? LocalClientCandidate(row, now) : null;
+
+    internal static string ClientLabel(UpdateClient client) => client == UpdateClient.GHub ? "Open G HUB" : $"Open {client}";
 
     public static string? PublisherAction(AppRow row, DateTimeOffset now) =>
         NeedsFirefoxReview(row, now) ? "Check Firefox" :
@@ -227,6 +266,7 @@ public static class RowPresentation
     public static string PageActionLabel(AppRow row, DateTimeOffset? now = null) => OpensStore(row, now ?? DateTimeOffset.UtcNow)
         ? "Update in Store" : UseWslGuide(row, now ?? DateTimeOffset.UtcNow)
         ? "Update guide" : UsesCreativeCloud(row, now ?? DateTimeOffset.UtcNow) ? "Open Creative Cloud"
+        : LocalClient(row, now ?? DateTimeOffset.UtcNow) is { } client ? ClientLabel(client)
         : PublisherAction(row, now ?? DateTimeOffset.UtcNow) is { } label ? label : IsIndependentReference(row, now ?? DateTimeOffset.UtcNow)
         ? row.Catalog.DisplayLatest!.Binding.ComparisonSupported ? "Release reference page" : "Stable reference page"
         : UsesPackageUpdateOptions(row, now ?? DateTimeOffset.UtcNow) ? "Update options"
@@ -235,6 +275,7 @@ public static class RowPresentation
         ? $"Open Microsoft Store updates for {row.Installed.Name}"
         : UseWslGuide(row, now ?? DateTimeOffset.UtcNow) ? "Open Microsoft’s instructions for updating WSL"
         : UsesCreativeCloud(row, now ?? DateTimeOffset.UtcNow) ? $"Open Creative Cloud or Adobe’s instructions for {row.Installed.Name}"
+        : LocalClient(row, now ?? DateTimeOffset.UtcNow) is { } client ? $"{ClientLabel(client)} to check for updates"
         : NeedsFirefoxReview(row, now ?? DateTimeOffset.UtcNow) ? "Open Mozilla’s instructions to check this copy of Firefox. Release channel unconfirmed."
         : PublisherAction(row, now ?? DateTimeOffset.UtcNow) is { } label ? $"Open {label} in your browser for {row.Installed.Name}"
         : RuntimeArchitecture(row) is { } arch
@@ -251,7 +292,8 @@ public static class RowPresentation
             && x.Binding.Binds(row.Installed) && x.IsFresh(now) && x.Relation == VersionRelation.Greater);
     public static bool HasPageAction(AppRow row, DateTimeOffset now) =>
         !row.SharedOfficeUpdate && !row.SharedRuntimeListedSeparately && row.FollowUp != PreviousUpdate.Restart &&
-        !CanReviewPublisher(row, now) && (OpensStore(row, now) || UsesCreativeCloud(row, now) || GetPageUri(row, now) is not null);
+        !CanReviewPublisher(row, now) && (OpensStore(row, now) || UsesCreativeCloud(row, now) ||
+            LocalClient(row, now) is not null || GetPageUri(row, now) is not null);
     public static Uri? GetPageUri(AppRow row, DateTimeOffset now)
     {
         if (row.FollowUp == PreviousUpdate.Restart) return null;
@@ -352,6 +394,7 @@ public static class RowPresentation
         if (store == StoreCheckOutcome.UpdateAvailable) return "Update in Store";
         if (row.SharedOfficeUpdate) return "Included in Office update";
         if (row.Status == AppStatus.NoNewerDownload) return NoUpdate;
+        if (LocalClient(row, now) is { } client) return ClientLabel(client);
         if (NeedsFirefoxReview(row, now)) return "Check Firefox";
         if (CanReviewPublisher(row, now)) return "Update";
         if (!RowPresentation.CanReviewHere(row, now) && (row.Catalog.Observations.Count > 0 || row.Catalog.NativeBinding is not null))
@@ -398,13 +441,13 @@ public static class RowPresentation
         if (row.FollowUp == PreviousUpdate.Restart) return "Restart Windows before retrying this installation.";
         if (row.FollowUp == PreviousUpdate.ReviewIndividually)
             return "Check this app before retrying. Its previous update needs individual review.";
-        if (CanReviewPublisher(row, now)) return RowDetailsFormatter.NextStep(row, now);
+        if (CanReviewPublisher(row, now) || LocalClient(row, now) is not null) return RowDetailsFormatter.NextStep(row, now);
         if (AppUpdateEligibility.InstallerRestriction(row) is { } restriction) return restriction;
         if (row.Catalog.PythonSetup is not null && CanReviewHere(row, now))
-            return "Review this update individually. Python Setup will update the existing installation for all users.";
+            return "Update individually with Python Setup. This installation is shared by all users.";
         if (RowPresentation.CanReviewHere(row,now)) return AppUpdateEligibility.CanBatch(row,now)
             ? "An automatic update is available for this installation."
-            : "Review this update individually. WinGet could not confirm the installer during the scan.";
+            : "Update individually so WinGet can check the installer for this copy.";
         if (row.Status == AppStatus.NoNewerDownload) return "Microsoft’s download is no newer than the installed runtime.";
         if (row.Catalog.RuntimeDownload is not null && row.Status == AppStatus.UnknownVersion)
             return "We couldn’t verify the version available from Microsoft. Select Check now to try again.";

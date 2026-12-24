@@ -129,6 +129,9 @@ public sealed partial class WindowsPublisherTests
         Assert.Equal(id, catalog.DisplayLatest?.Binding.PackageId);
         Assert.Equal(version, RowPresentation.AvailableVersion(row, now));
         Assert.Equal(label, RowPresentation.PageActionLabel(row, now));
+        var action = AppDetailsAction.For(row with { Catalog = catalog with { LocalAppVerified = true } }, now);
+        Assert.Equal(id is Resolve or GHub ? DetailRoute.OpenApp : DetailRoute.Page, action.Route);
+        if (id == GHub) Assert.Equal("Open G HUB", action.Label);
         var page = RowPresentation.GetPageUri(row, now);
         Assert.Equal(host, page?.Host);
         Assert.False(page!.AbsolutePath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase));
@@ -203,6 +206,15 @@ public sealed partial class WindowsPublisherTests
         Assert.Null(await ReadVersion(Resolve, Combined(Entry(false, 4, 6))));
         Assert.Null(await ReadVersion(Resolve, Combined().Replace("Windows", "Mac")));
         Assert.Null(await ReadVersion(Resolve, Combined().Replace("Studio 19.1.4 Update", "Studio 19.1.4 Beta")));
+        Assert.Equal("19.1.4", await ReadVersion(Resolve, releases, "19.1.20003"));
+        Assert.Equal("19.1.4", await ReadVersion(Resolve, releases, "19.1.40005"));
+        Assert.Null(await ReadVersion(Resolve, releases, "19.1.20004"));
+        Assert.Null(await ReadVersion(Resolve, Combined(Entry(true, 2, 4)), "19.1.20004"));
+        Assert.Equal(new Version(19, 1, 2, 3), ResolveBuild("19.1.20003"));
+        Assert.Equal("19.1.2", ResolveVersion("19.1.20003"));
+        Assert.Equal("19.1.0", ResolveVersion("19.1.00004"));
+        Assert.Equal("19.1.12", ResolveVersion("19.1.120003"));
+        Assert.Null(ResolveVersion("19.1.20000"));
         Assert.Null(ResolveVersion("19.1.2003"));
     }
 

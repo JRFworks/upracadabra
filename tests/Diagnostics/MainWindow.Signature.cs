@@ -125,6 +125,10 @@ public partial class MainWindow
         var openSettings = window.ShowModalAsync(settings);
         await Capture("Settings");
         foreach (var option in settings.Body.Children.OfType<CheckBox>()) CheckSwitch(option);
+        var confirmation = settings.Body.Children.OfType<CheckBox>().Single(c => c.Content as string == "Confirm individual updates");
+        Require(confirmation.IsChecked == true, "Individual updates should start with review enabled.");
+        confirmation.IsChecked = false;
+        Require(!vm.Options.ConfirmIndividualUpdates, "The confirmation setting was not applied immediately.");
         var theme = settings.Body.Children.OfType<CheckBox>().Single(c => c.Content as string == "Dark mode");
         theme.IsChecked = true;
         window.CompleteModal(false);
@@ -193,6 +197,31 @@ public partial class MainWindow
             "The batch-only view needs selection controls without group headings.");
         await Capture("Selection-only");
         await CancelReview(1);
+        var individual = vm.GridRows.Single();
+        var direct = new SignatureUpdateBackend();
+        var oneClick = window.ReviewAndApplyAppUpdateAsync(individual, new(direct), individualAction: true);
+        await Layout();
+        Require(direct.Prepares == 2 && direct.Applies == 1 && window.currentModal is not null,
+            "One click should recheck the target, start just one update, then show results.");
+        window.CompleteModal(false);
+        await oneClick.WaitAsync(TimeSpan.FromSeconds(4));
+        await Layout();
+        async Task RequireReview(bool terms, bool fromPlan)
+        {
+            var guarded = new SignatureUpdateBackend(terms);
+            var pending = fromPlan ? window.RunPlanAsync(vm.Plan, new(guarded), new(guarded)) :
+                window.ReviewAndApplyAppUpdateAsync(individual, new(guarded), individualAction: true);
+            await Layout();
+            Require(guarded.Prepares == 1 && guarded.Applies == 0 && window.currentModal?.IsUpdatePanel == true,
+                "A required review was bypassed.");
+            window.currentModal!.CancelButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await pending.WaitAsync(TimeSpan.FromSeconds(4));
+            Require(guarded.Applies == 0, "Cancel started an update.");
+        }
+        await RequireReview(terms: false, fromPlan: true);
+        await RequireReview(terms: true, fromPlan: false);
+        Require(vm.TrySaveOptions(vm.Options with { ConfirmIndividualUpdates = true }), "Could not restore confirmations.");
+        await RequireReview(terms: false, fromPlan: false);
         vm.SearchText = "";
         vm.SourceFilter = UpdateSource.Store;
         await Layout();
@@ -341,6 +370,9 @@ public partial class MainWindow
         await vm.RefreshAsync();
         await Layout();
         Require(vm.UpdatesOnly && !window.ModalActive, "A manual check changed tabs or raised a startup dialog.");
+        await Capture("Empty-updates", 1040, 624);
+        Require(window.EmptyText.IsVisible && window.EmptyText.Text == "No updates found.",
+            "A normal empty result still warns about routine coverage gaps.");
         var partial = window.ShowStartupResultAsync();
         await Layout();
         Require(window.currentModal?.Heading == "No updates found" &&
@@ -355,12 +387,18 @@ public partial class MainWindow
             window.ScanDetailsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Capture("Scan");
             var dialog = window.currentModal!;
+            var coverage = dialog.Body.Children.OfType<Expander>().Single(e => Equals(e.Header, "Scan coverage"));
+            Require(!coverage.IsExpanded && !((StackPanel)coverage.Content).IsVisible, "Coverage was not collapsed.");
+            coverage.IsExpanded = true;
+            await Capture("Coverage");
+            Require(((StackPanel)coverage.Content).IsVisible, "Scan coverage did not expand.");
             var copy = DialogPreviewChildren(dialog).OfType<Button>().Single(b => AutomationProperties.GetName(b) == "Copy scan details to clipboard");
             Require(copy.IsVisible && copy.TranslatePoint(new(), dialog).X > dialog.ActualWidth * .75
                 && copy.TranslatePoint(new(), dialog).Y < 10, "Scan copy icon is not in the heading.");
             copy.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Require(copied != null && copied.Contains("No matching source") && copied.Contains("Scan time")
-                && copied.Contains("Source records") && copied.Contains("260") && !copied.Contains("Example app"),
+                && copied.Contains("Version results including hidden items") && copied.Contains("Source records")
+                && copied.Contains("260") && !copied.Contains("Example app"),
                 "The scan copy did not match the full aggregate report.");
             window.CompleteModal(false);
             await Layout();
@@ -394,7 +432,19 @@ public partial class MainWindow
             "Filtering lost the switch or changed tabs.");
         vm.SourceFilter = UpdateSource.All;
         vm.UpdatesOnly = true;
-        var firefox = (await IndependentProviderUiFixtures.CreateCasesAsync()).Single(x => x.Name == "unknown-firefox-channel").Row;
+        var stamp = DateTimeOffset.UtcNow;
+        var clients = MainWindowViewModel.AttachLocalClients(new([await IndependentProviderUiFixtures.FirefoxClientAsync(),
+            IndependentProviderUiFixtures.ResolveClient()], [], stamp, stamp, true), DateTimeOffset.UtcNow, _ => true, default);
+        var firefox = clients.Rows[0];
+        Load(clients.Rows);
+        vm.SelectedKey = MainWindowViewModel.RowKey(clients.Rows[1]);
+        await Capture("Built-in", 1040, 624);
+        Require(vm.GridRows.Count == 2 && vm.UpdateCount == 1 && vm.ReviewCount == 1 &&
+            vm.GridRows.All(row => AppDetailsAction.For(row, DateTimeOffset.UtcNow).Route == DetailRoute.OpenApp),
+            "Local app actions changed the confirmed count or still link to a browser.");
+        var labels = DialogPreviewChildren(window.ApplicationsGrid).OfType<TextBlock>()
+            .Where(block => block.IsVisible).Select(block => block.Text).ToArray();
+        Require(labels.Contains("Open Firefox") && labels.Contains("Open Resolve"), "Missing client launch buttons.");
         Load([firefox]);
         await Layout();
         Require(!vm.OpenStartupInventory() && window.HeadingText.Text == "1 app to check"
@@ -571,6 +621,26 @@ public partial class MainWindow
             AppBadge.Logos = original;
             CompleteModal(false);
             await open;
+        }
+    }
+
+    private sealed class SignatureUpdateBackend(bool terms = false) : IAppUpdateBackend
+    {
+        public int Prepares, Applies;
+        public Task<AppUpdateReview> PrepareAsync(AppRow row, IReadOnlyList<UpdateAgreement>? source, CancellationToken ct)
+        {
+            Prepares++;
+            var review = row.Catalog.NativeTargetProof is null ? NativeScanFixture.Prepared(row) :
+                new AppUpdateReview(row, row.Installed.Publisher, [], [], false, DateTimeOffset.UtcNow)
+                { SelectionMode = NativeSelectionMode.NativeInstalledAwareV1 };
+            if (terms) review = review with { PackageAgreements = [new("Test terms", "Synthetic example", "")] };
+            return Task.FromResult(review);
+        }
+        public Task<AppUpdateResult> ApplyAsync(AppUpdateReview review, IProgress<AppUpdateProgress> progress, CancellationToken ct)
+        {
+            Applies++;
+            return Task.FromResult(new AppUpdateResult(false, "Simulation ended.", "Cancelled")
+                { CompletionEvidence = UpdateCompletionEvidence.NoMutation });
         }
     }
 

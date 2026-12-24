@@ -34,6 +34,16 @@ public sealed class ScanPreferencesTests : IInventoryReader, ICatalogResolver
     }
 
     [Fact]
+    public void ExistingSettingsKeepConfirmationOn() => WithSettings((vm, folder) =>
+    {
+        File.WriteAllText(Path.Combine(folder.FullName, "scan-settings.json"),
+            """{"AtStartup":false,"CheckStore":true,"Animations":true,"DarkMode":true}""");
+        var saved = new ScanPreferences(folder.FullName).Current;
+        Assert.Equal(new ScanOptions(AtStartup: false, DarkMode: true), saved);
+        Assert.True(saved.ConfirmIndividualUpdates);
+    });
+
+    [Fact]
     public void BriefReaderDoesNotLoseTheNextToggleAndLongLocksKeepTheLastSavedChoice() => WithSettings((vm, folder) =>
     {
         var panel = ModalContent.Settings(vm, allowsMotion: true);
@@ -56,8 +66,8 @@ public sealed class ScanPreferencesTests : IInventoryReader, ICatalogResolver
         Assert.Equal(Visibility.Collapsed, alert.Visibility);
 
         using (File.Open(file, FileMode.Open, FileAccess.Read, FileShare.Read))
-            switches[2].IsChecked = false;
-        Assert.True(switches[2].IsChecked);
+            switches[3].IsChecked = false;
+        Assert.True(switches[3].IsChecked);
         Assert.Equal(Visibility.Visible, alert.Visibility);
         Assert.Equal(expected, vm.Options);
         Assert.Equal(expected, new ScanPreferences(folder.FullName).Current);
@@ -69,12 +79,18 @@ public sealed class ScanPreferencesTests : IInventoryReader, ICatalogResolver
     {
         var panel = ModalContent.Settings(vm, allowsMotion: true);
         var switches = panel.Body.Children.OfType<CheckBox>().ToArray();
-        Assert.Equal(new[] { "Scan when Upracadabra opens", "Check the Microsoft Store", "Play animations", "Dark mode" }, switches.Select(s => s.Content.ToString()));
-        Assert.All(switches.Take(3), s => Assert.True(s.IsChecked));
-        Assert.False(switches[3].IsChecked);
-        switches[3].IsChecked = true;
+        Assert.Equal(new[] { "Scan when Upracadabra opens", "Check the Microsoft Store", "Confirm individual updates", "Play animations", "Dark mode" }, switches.Select(s => s.Content.ToString()));
+        Assert.All(switches.Take(4), s => Assert.True(s.IsChecked));
+        switches[2].IsChecked = false;
+        Assert.False(vm.Options.ConfirmIndividualUpdates);
+        Assert.Equal(new ScanOptions(ConfirmIndividualUpdates: false), new ScanPreferences(folder.FullName).Current);
+        Assert.False(ModalContent.Settings(vm, true).Body.Children.OfType<CheckBox>().ElementAt(2).IsChecked);
+        switches[2].IsChecked = true;
+        Assert.True(new ScanPreferences(folder.FullName).Current.ConfirmIndividualUpdates);
+        Assert.False(switches[4].IsChecked);
+        switches[4].IsChecked = true;
         Assert.Equal(new ScanOptions(DarkMode: true), new ScanPreferences(folder.FullName).Current);
-        switches[3].IsChecked = false;
+        switches[4].IsChecked = false;
         Assert.DoesNotContain(panel.Body.Children.OfType<TextBlock>(), b => b.Visibility == Visibility.Visible);
         Assert.Equal("Close", panel.CancelButton.Content);
         Assert.Equal(Visibility.Collapsed, panel.ConfirmButton.Visibility);
@@ -90,12 +106,12 @@ public sealed class ScanPreferencesTests : IInventoryReader, ICatalogResolver
         switches[1].IsChecked = false;
         Assert.Equal(new ScanOptions(AtStartup: false, CheckStore: false), new ScanPreferences(folder.FullName).Current);
         switches[1].IsChecked = true;
-        switches[2].IsChecked = false;
+        switches[3].IsChecked = false;
         Assert.Equal(new ScanOptions(AtStartup: false, Animations: false), vm.Options);
         switches[0].IsChecked = true;
         Assert.Equal(new ScanOptions(Animations: false), new ScanPreferences(folder.FullName).Current);
         var reduced = ModalContent.Settings(vm, allowsMotion: false);
-        Assert.False(reduced.Body.Children.OfType<CheckBox>().ElementAt(2).IsEnabled);
+        Assert.False(reduced.Body.Children.OfType<CheckBox>().ElementAt(3).IsEnabled);
         Assert.Equal(0, reads);
     });
 

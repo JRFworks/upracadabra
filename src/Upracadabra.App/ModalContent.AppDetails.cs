@@ -9,7 +9,7 @@ namespace Upracadabra.App;
 
 // The dialog proposes a destination, never a launch permission. Recheck the
 // displayed row, destination and busy state after dismissal.
-internal enum DetailRoute { None, Review, PublisherSetup, SelfUpdate, Page, Store, CreativeCloud, Scan, WindowsUpdate }
+internal enum DetailRoute { None, Review, PublisherSetup, SelfUpdate, Page, Store, CreativeCloud, OpenApp, Scan, WindowsUpdate }
 
 internal sealed record AppDetailsAction(DetailRoute Route, string Label, Uri? Page = null)
 {
@@ -28,6 +28,7 @@ internal sealed record AppDetailsAction(DetailRoute Route, string Label, Uri? Pa
         if (RowPresentation.CanReviewHere(row, now)) return new(DetailRoute.Review, RowPresentation.NativeActionLabel(row));
         if (RowPresentation.OpensStore(row, now)) return new(DetailRoute.Store, "Update in Store");
         if (RowPresentation.UsesCreativeCloud(row, now)) return new(DetailRoute.CreativeCloud, "Open Creative Cloud");
+        if (RowPresentation.LocalClient(row, now) is { } client) return new(DetailRoute.OpenApp, RowPresentation.ClientLabel(client));
         if (RowPresentation.GetPageUri(row, now) is { } page)
             return new(DetailRoute.Page, RowPresentation.PageActionLabel(row, now) + "  ↗", page);
         if (RowPresentation.IsDesktopPreview(row)) return new(DetailRoute.None, "");
@@ -45,7 +46,8 @@ internal sealed record AppDetailsAction(DetailRoute Route, string Label, Uri? Pa
 
     internal static Uri? ProductPage(AppRow row, DateTimeOffset now) =>
         row.IsStale || row.Catalog.IdentityConflict || row.Installed.ConflictingVersions || row.Installed.HasConflictingKnownChannels
-            ? null : RowPresentation.NeedsFirefoxReview(row, now) ? FirefoxReleaseEvidence.Guide
+            ? null : RowPresentation.NeedsFirefoxReview(row, now) ||
+                RowPresentation.LocalClient(row, now) == Platform.Windows.AppUpdates.UpdateClient.Firefox ? FirefoxReleaseEvidence.Guide
             : ProviderPagePolicy.GetAction(row, now)?.Page ?? ProductPagePolicy.Sanitize(row, now)
                 ?? ComponentSupport(row, now);
 

@@ -276,6 +276,9 @@ public sealed class DesktopReleaseTests
         var patch = await Resolve(Edge,new(EdgeFeed("150.0.1000.11","150.0.1000.11")));
         Assert.Equal(AppStatus.UpdateAvailable,patch.Status);
         Assert.Equal("Update guide",RowPresentation.PageActionLabel(patch));
+        var local = patch with { Catalog = patch.Catalog with { LocalAppVerified = true } };
+        Assert.Equal("Open Edge", RowPresentation.PageActionLabel(local));
+        Assert.Equal(DetailRoute.OpenApp, AppDetailsAction.For(local, DateTimeOffset.UtcNow).Route);
         var major = await Resolve(Edge,new(EdgeFeed("160.0.0.1","160.0.0.1")));
         Assert.True(RowPresentation.IsIndependentReference(major));
         Assert.False(RowPresentation.HasNewerObservation(major,DateTimeOffset.UtcNow));

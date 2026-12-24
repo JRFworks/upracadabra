@@ -23,7 +23,7 @@ For supported installations, Upracadabra reads public release lists or product p
 
 For NVIDIA App and Visual Studio Build Tools, the desktop edition checks local installation records and signed files. If you approve an individual update, Upracadabra rechecks the publisher’s listing. For NVIDIA App, it downloads the requested version from NVIDIA into a temporary folder under your local app data. It verifies the signature and product version before opening setup and attempts to remove the file afterward. If setup is interrupted, files may remain. For Build Tools, it passes the installation path to Microsoft’s local Visual Studio Installer. Each publisher’s installer can contact its own services.
 
-For eligible Python 3.15 updates, Upracadabra reads a public WinGet installer manifest from GitHub and verifies the existing installation locally. After you confirm the update, it downloads the matching installer from python.org. Those requests identify the target version. Upracadabra checks the file’s checksum and publisher signature before starting Python Setup. Windows checks whether the runtime is in use. Upracadabra never closes your Python processes.
+For eligible Python 3.15 updates, Upracadabra reads a public WinGet installer manifest from GitHub and verifies the existing installation locally. When you start the update, it downloads the matching installer from python.org. Those requests identify the target version. Upracadabra checks the file’s checksum and publisher signature before starting Python Setup. Windows checks whether the runtime is in use. Upracadabra never closes your Python processes.
 
 For supported Visual C++ runtimes, Upracadabra may read up to 512 KB of a Microsoft installer in memory to check the version. That check doesn’t save or run the installer.
 
@@ -33,7 +33,9 @@ Each scan checks WinGet and supported publishers. Turn off **Scan when Upracadab
 
 **Decline** turns off all Store checks. You can change this in **Settings**. Turning off Store checks removes Upracadabra’s saved approval. This does not change Windows or Microsoft Store settings. If Upracadabra cannot verify the terms, it skips the Store for that scan.
 
-A publisher link opens your browser. **Windows Update** opens Windows Settings.
+**Confirm individual updates** is on by default. If you turn it off, choosing **Update** can start an individual update immediately. Scanning never starts an installation. Turning off confirmation does not accept agreements or grant Windows permissions.
+
+For supported apps with a built-in updater, Upracadabra checks local installation records, versions and publisher signatures. **Open** starts the verified app without passing any arguments. The app may contact its own services. A publisher link opens your browser. **Windows Update** opens Windows Settings.
 
 Network requests disclose your IP address to the receiving service. See the privacy statements for [Microsoft](https://privacy.microsoft.com/privacystatement) and [GitHub](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement). Other publishers apply their own policies when you check their feeds, open their websites or run their installers.
 

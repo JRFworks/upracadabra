@@ -17,6 +17,9 @@ public interface IRuntimeDownloadSource
 public sealed record CatalogResult(MatchConfidence Confidence, CheckOutcome Outcome, ReleaseMetadata? Latest,
     VersionRelation Relation, DateTimeOffset CheckedAt, string Evidence)
 {
+    // Presentation hint for this scan. Launch always requires new local evidence.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool LocalAppVerified { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public Upracadabra.Core.AppUpdates.PythonSetupProof? PythonSetup { get; init; }
     public Upracadabra.Core.AppUpdates.FirefoxVendorTarget? VendorTarget { get; init; }
